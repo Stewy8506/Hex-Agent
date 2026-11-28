@@ -166,6 +166,35 @@ class ExecutionMode(str, Enum):
     FAST_PATH = "fast_path"
 
 
+PLAN_MODE_ALLOWED_TOOLS: frozenset[str] = frozenset({
+    "read_file",
+    "list_files",
+    "search_files",
+    "query_graphify",
+    "web_search",
+    "web_extract",
+    "session_search",
+    "lsp_diagnostics",
+    "lsp_definition",
+    "lsp_references",
+    "lsp_hover",
+    "todo",
+    "clarify",
+    "write_plan",
+    "memory",
+    "delegate",
+})
+
+
+def normalize_task_mode(raw: Any) -> str:
+    mode = str(raw or "agent").strip().lower()
+    if mode == "ask":
+        mode = "plan"
+    if mode not in ("plan", "agent", "code"):
+        raise ValueError(f"Invalid mode {raw!r}: expected one of plan, agent, code")
+    return mode
+
+
 @dataclass
 class TaskBudget:
     """Execution constraints and financial/retry ceilings for autonomous task workflows."""
@@ -242,6 +271,7 @@ class TaskSubmitRequest:
     constraints: dict[str, Any] = field(default_factory=dict)
     budget: dict[str, Any] = field(default_factory=dict)
     execution_mode: str = "auto"  # 'standard' | 'fast_path' | 'auto'
+    mode: str = "agent"  # 'plan' | 'agent' | 'code'
     approval_policy: str = "default"
     idempotency_key: str | None = None
     workspace_root: str | None = None
@@ -249,3 +279,6 @@ class TaskSubmitRequest:
     skill_id: str | None = None
     parent_task_id: str | None = None
     pinned: bool = False
+
+    def __post_init__(self) -> None:
+        self.mode = normalize_task_mode(self.mode)

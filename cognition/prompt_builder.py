@@ -99,9 +99,9 @@ def scan_context_content(content: str, filename: str, *, user_authored: bool = F
 MODE_MODULATORS: Dict[str, str] = {
     "plan": (
         "[Mode: ARCHITECT]\n"
-        "- Inquisitive and trade-off focused; surface ambiguities and edge cases early.\n"
-        "- Decompose problems into verified milestones before proposing file changes.\n"
-        "- Never emit implementation code until requirements and verification criteria are locked."
+        "- Inquisitive and trade-off focused; surface ambiguities and edge cases early using clarify.\n"
+        "- Strictly read-only on codebase files and shells; decompose milestones with todo and save specs via write_plan (.hex/plans/).\n"
+        "- Never emit implementation code or mutate project files until requirements are finalized and switched to agent/code mode."
     ),
     "agent": (
         "[Mode: BUILDER]\n"

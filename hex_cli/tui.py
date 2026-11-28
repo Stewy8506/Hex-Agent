@@ -306,6 +306,7 @@ TOOL_CATEGORY_MAP: dict[str, str] = {
     # Cognition & Autonomy
     "todo": "cognition",
     "clarify": "cognition",
+    "write_plan": "cognition",
     "memory": "cognition",
     "session_search": "cognition",
     # Governance & Ops

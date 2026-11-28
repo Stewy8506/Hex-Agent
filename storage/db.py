@@ -18,7 +18,15 @@ from pathlib import Path
 from typing import Any
 
 import harness_core
-from harness_core.core.models import TaskBudget, TaskState, TaskSubmitRequest, VALID_TRANSITIONS, utcnow_iso
+from harness_core.core.models import (
+    PLAN_MODE_ALLOWED_TOOLS,
+    TaskBudget,
+    TaskState,
+    TaskSubmitRequest,
+    VALID_TRANSITIONS,
+    normalize_task_mode,
+    utcnow_iso,
+)
 from harness_core.storage.ledger_sync import LedgerSyncMixin
 
 
@@ -450,6 +458,9 @@ class LedgerStore(LedgerSyncMixin):
                         d[base_key] = val
                 elif isinstance(val, (dict, list)):
                     d[base_key] = val
+        constraints_val = d.get("constraints")
+        if isinstance(constraints_val, dict) and constraints_val.get("mode"):
+            d.setdefault("mode", constraints_val["mode"])
         return d
 
     # ------------------------------------------------------------------
@@ -477,6 +488,10 @@ class LedgerStore(LedgerSyncMixin):
             now = utcnow_iso()
             budget = TaskBudget.from_dict(req.budget).to_dict()
             constraints = dict(req.constraints or {})
+            task_mode = normalize_task_mode(req.mode)
+            constraints["mode"] = task_mode
+            if task_mode == "plan":
+                constraints.setdefault("allowed_tools", sorted(PLAN_MODE_ALLOWED_TOOLS))
             if req.workspace_root:
                 constraints["workspace_root"] = req.workspace_root
             if req.steps:

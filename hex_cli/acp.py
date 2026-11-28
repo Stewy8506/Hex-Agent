@@ -15,6 +15,7 @@ Dispatched methods:
 - session/prompt, session/cancel, session/command
 - session/history, session/historyContent, session/toolResult, session/subagents
 - session/approvalDecision
+- session/clarifyResponse
 - tools/list, tools/call, tools/policy/get, tools/policy/set
 """
 
@@ -665,7 +666,7 @@ _SUPPORTED_METHODS = (
     "session/new", "session/load", "session/list", "session/models",
     "session/prompt", "session/cancel", "session/command",
     "session/history", "session/historyContent", "session/toolResult",
-    "session/subagents", "session/approvalDecision",
+    "session/subagents", "session/approvalDecision", "session/clarifyResponse",
     "session/rename", "session/delete", "session/archive", "session/pin",
     "project/list", "project/add", "project/switch", "project/remove",
     "tools/list", "tools/call", "tools/policy/get", "tools/policy/set",
@@ -822,6 +823,7 @@ class ACPServer:
         self.sessions: dict[str, ACPSession] = {}
         self.pending_approvals: dict[str, Any] = {}
         self.approval_bridge: Any | None = None
+        self.clarify_bridge: Any | None = None
         self._lock = threading.Lock()
         self._config_lock = threading.RLock()
         self._write_lock = threading.Lock()
@@ -1655,7 +1657,6 @@ class ACPServer:
                     "session_id": sess.session_id,
                     "workspace_root": str(sess.workspace_root),
                     "model": sess.model,
-                    "mode": sess.mode,
                     "created_at": sess.created_at,
                     "updated_at": sess.updated_at,
                     "last_task_id": sess.last_task_id,
@@ -1696,16 +1697,11 @@ class ACPServer:
                         raw_updated = max(created_ts, float(path.stat().st_mtime))
                     except OSError:
                         raw_updated = created_ts
-                raw_mode = data.get("mode")
-                try:
-                    loaded_mode = _normalize_session_mode(raw_mode) if raw_mode is not None else "agent"
-                except ValueError:
-                    loaded_mode = "agent"
                 sess = ACPSession(
                     session_id=session_id,
                     workspace_root=Path(data.get("workspace_root") or self.workspace_root),
                     model=data.get("model", "default"),
-                    mode=loaded_mode,
+                    mode="agent",
                     history=history,
                     created_at=created_ts,
                     updated_at=float(raw_updated),
@@ -1736,24 +1732,35 @@ class ACPServer:
         return self._orchestrator
 
     def _wire_approval_bridge(self, orchestrator: Any) -> None:
-        """Route the gateway's approval interrupts to this server's ACP client."""
+        """Route gateway interrupts to this server's ACP client."""
         gateway = getattr(orchestrator, "gateway", None)
-        if gateway is None or getattr(gateway, "approval_bridge", None) is not None:
+        if gateway is None:
             return
-        from harness_core.client.acp_approval import AcpApprovalBridge
-        from harness_core.core.approval_lease import ApprovalLeaseManager
-        from cloud.team_approval import TeamApprovalBridge
 
-        if getattr(gateway, "approval_lease_manager", None) is None:
-            gateway.approval_lease_manager = ApprovalLeaseManager(getattr(orchestrator, "ledger", None))
-        local_bridge = AcpApprovalBridge(
-            emit=self._emit,
-            session_for_task=self._session_for_task,
-            workspace_root=self.workspace_root,
-            lease_manager=gateway.approval_lease_manager,
-        )
-        self.approval_bridge = TeamApprovalBridge(local_bridge, self._team_runtime_for_task)
-        gateway.approval_bridge = self.approval_bridge
+        if getattr(gateway, "approval_bridge", None) is None:
+            from harness_core.client.acp_approval import AcpApprovalBridge
+            from harness_core.core.approval_lease import ApprovalLeaseManager
+            from cloud.team_approval import TeamApprovalBridge
+
+            if getattr(gateway, "approval_lease_manager", None) is None:
+                gateway.approval_lease_manager = ApprovalLeaseManager(getattr(orchestrator, "ledger", None))
+            local_bridge = AcpApprovalBridge(
+                emit=self._emit,
+                session_for_task=self._session_for_task,
+                workspace_root=self.workspace_root,
+                lease_manager=gateway.approval_lease_manager,
+            )
+            self.approval_bridge = TeamApprovalBridge(local_bridge, self._team_runtime_for_task)
+            gateway.approval_bridge = self.approval_bridge
+
+        if getattr(gateway, "clarify_bridge", None) is None:
+            from harness_core.client.acp_clarify import AcpClarifyBridge
+
+            self.clarify_bridge = AcpClarifyBridge(
+                emit=self._emit,
+                session_for_task=self._session_for_task,
+            )
+            gateway.clarify_bridge = self.clarify_bridge
 
     def _team_runtime_for_task(self, task_id: str | None) -> Any:
         ledger = getattr(self._orchestrator, "ledger", None)
@@ -1860,6 +1867,8 @@ class ACPServer:
                 res = self._handle_clean_artifacts(params)
             elif method == "session/approvalDecision":
                 res = self._handle_session_approval_decision(params)
+            elif method == "session/clarifyResponse":
+                res = self._handle_session_clarify_response(params)
             elif method == "session/command":
                 res = self._handle_session_command(params)
             elif method == "session/subagents":
@@ -2220,6 +2229,36 @@ class ACPServer:
         self._validate_history_params({"sessionId": sid}, {"sessionId"})
         return sid
 
+    def _emit_todo_update(self, sess: ACPSession, todos: Any) -> None:
+        if not isinstance(todos, list):
+            return
+        wire_todos: list[dict[str, Any]] = []
+        for item in todos[:200]:
+            if not isinstance(item, dict):
+                continue
+            status = str(item.get("status") or "pending")
+            if status not in ("pending", "in_progress", "completed", "cancelled"):
+                continue
+            wire_item: dict[str, Any] = {
+                "id": str(item.get("id") or len(wire_todos) + 1),
+                "content": str(item.get("content") or item.get("task") or "")[:4000],
+                "status": status,
+            }
+            if item.get("parent") is not None:
+                wire_item["parent"] = str(item["parent"])
+            if item.get("updated_at") is not None:
+                wire_item["updatedAt"] = str(item["updated_at"])
+            wire_todos.append(wire_item)
+        self._emit({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+                "sessionId": sess.session_id,
+                "updateType": "todo",
+                "todos": wire_todos,
+            },
+        })
+
     def _handle_session_load(self, params: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(params, dict):
             raise ValueError("Session history params must be an object")
@@ -2248,6 +2287,29 @@ class ACPServer:
                 logger.warning(
                     "Could not withdraw pending approvals for %s: %s", sess.session_id, exc
                 )
+        clarify_bridge = getattr(self, "clarify_bridge", None)
+        if clarify_bridge is not None:
+            try:
+                clarify_bridge.cancel_pending(
+                    session_id=sess.session_id,
+                    reason="Session reloaded; pending clarification withdrawn.",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Could not withdraw pending clarifications for %s: %s", sess.session_id, exc
+                )
+        workspace = sess.workspace_root.resolve()
+        try:
+            todo_path = (workspace / ".hex" / "todo.json").resolve()
+            todo_path.relative_to(workspace)
+            stored_todos = json.loads(todo_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, RuntimeError) as exc:
+            logger.debug("Could not hydrate todos for %s: %s", sess.session_id, exc)
+        else:
+            if isinstance(stored_todos, list):
+                self._emit_todo_update(sess, stored_todos)
         result = {
             "sessionId": sess.session_id,
             "cwd": str(sess.workspace_root),
@@ -2310,12 +2372,30 @@ class ACPServer:
             self._persist_session(sess)
 
         if sess.running:
+            clarify_bridge = getattr(self, "clarify_bridge", None)
+            if clarify_bridge is not None and hasattr(clarify_bridge, "cancel_pending"):
+                clarify_bridge.cancel_pending(
+                    task_id=sess.last_task_id,
+                    session_id=sid,
+                    reason="Superseded by a new prompt; clarification withdrawn.",
+                )
             raise ValueError(
                 "A turn is already running in this session; wait for completion or send session/cancel."
             )
 
         if "mode" in params and params.get("mode") is not None:
+            previous_mode = sess.mode
             sess.mode = _normalize_session_mode(params.get("mode"))
+            if sess.mode != previous_mode:
+                self._emit({
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": sess.session_id,
+                        "updateType": "mode",
+                        "mode": sess.mode,
+                    },
+                })
 
         prompt_data = params.get("prompt")
         prompt_text = ""
@@ -2366,6 +2446,7 @@ class ACPServer:
             goal=prompt_text,
             project_id=compute_project_id(sess.workspace_root),
             execution_mode=exec_mode,
+            mode=sess.mode,
             workspace_root=str(sess.workspace_root),
             constraints=constraints,
         )
@@ -2451,6 +2532,25 @@ class ACPServer:
                     "durationMs": dur_ms,
                 })
                 del turn_tool_events[:-30]
+                if isinstance(payload, dict) and tool_id == "todo" and isinstance(payload.get("todos"), list):
+                    self._emit_todo_update(sess, payload["todos"])
+                elif event_type == "complete" and isinstance(payload, dict) and isinstance(payload.get("plan"), dict):
+                    plan = payload["plan"]
+                    plan_path = str(plan.get("path") or "")
+                    if plan_path.startswith(".hex/plans/") and plan_path.endswith(".md"):
+                        self._emit({
+                            "jsonrpc": "2.0",
+                            "method": "session/update",
+                            "params": {
+                                "sessionId": sess.session_id,
+                                "updateType": "plan",
+                                "plan": {
+                                    "path": plan_path,
+                                    "title": str(plan.get("title") or "Implementation Plan")[:300],
+                                    "markdown": str(plan.get("markdown") or ""),
+                                },
+                            },
+                        })
             if event_type != "start":
                 tool["taskId"] = task_id
                 ledger_call_id = payload.get("_call_id") if isinstance(payload, dict) else None
@@ -2653,6 +2753,13 @@ class ACPServer:
             except Exception as exc:
                 logger.debug("ACP cancel could not withdraw approvals for %s: %s", sid, exc)
 
+        clarify_bridge = getattr(self, "clarify_bridge", None)
+        if clarify_bridge is not None and hasattr(clarify_bridge, "cancel_pending"):
+            try:
+                clarify_bridge.cancel_pending(task_id=sess.last_task_id, session_id=sid)
+            except Exception as exc:
+                logger.debug("ACP cancel could not withdraw clarifications for %s: %s", sid, exc)
+
         # Reach the active execution: cooperative cancel flag + ledger
         # transition + CoW rollback of the uncommitted workspace layer.
         tid = sess.last_task_id
@@ -2732,6 +2839,13 @@ class ACPServer:
     def _handle_session_delete(self, params: dict[str, Any]) -> dict[str, Any]:
         sess = self._session_for_meta_update(params.get("sessionId"))
         session_id = sess.session_id
+        for bridge in (self.approval_bridge, self.clarify_bridge):
+            if bridge is not None and hasattr(bridge, "cancel_pending"):
+                bridge.cancel_pending(
+                    task_id=sess.last_task_id,
+                    session_id=session_id,
+                    reason="Session deleted; pending interaction withdrawn.",
+                )
         with self._lock:
             self.sessions.pop(session_id, None)
         path = self._session_path(session_id)
@@ -3827,6 +3941,47 @@ class ACPServer:
             "leaseTtlSeconds": outcome["lease_ttl_seconds"],
         }
 
+    def _handle_session_clarify_response(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("session/clarifyResponse params must be an object")
+        if params.keys() - {"sessionId", "clarifyId", "answer", "selectedOption", "skipped"}:
+            raise ValueError("Unknown session/clarifyResponse parameter")
+        clarify_id = params.get("clarifyId")
+        if not isinstance(clarify_id, str) or not re.fullmatch(r"clr_[A-Za-z0-9]+", clarify_id):
+            raise ValueError("clarifyId must be a valid clarification identifier")
+        answer = params.get("answer", "")
+        selected_option = params.get("selectedOption")
+        skipped = params.get("skipped", False)
+        if not isinstance(answer, str) or "\x00" in answer:
+            raise ValueError("answer must be a string")
+        if selected_option is not None and not isinstance(selected_option, str):
+            raise ValueError("selectedOption must be a string when provided")
+        if type(skipped) is not bool:
+            raise ValueError("skipped must be a boolean")
+        sid = params.get("sessionId")
+        if not isinstance(sid, str) or self._session_path(sid) is None:
+            raise ValueError("sessionId must be a valid session identifier")
+        sess = self._existing_session(sid)
+        bridge = self.clarify_bridge
+        if bridge is None:
+            raise RuntimeError("Interactive clarification is unavailable")
+        outcome = bridge.resolve(
+            clarify_id,
+            session_id=sess.session_id,
+            answer=answer,
+            selected_option=selected_option,
+            skipped=skipped,
+        )
+        if outcome.get("error"):
+            raise ValueError(str(outcome["error"]))
+        return {
+            "clarifyId": clarify_id,
+            "status": "applied" if outcome.get("applied") else (
+                outcome.get("closed_reason") or "acknowledged"
+            ),
+            "applied": bool(outcome.get("applied")),
+        }
+
     def _handle_session_tool_result(self, params: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(params, dict):
             raise ValueError("session/toolResult params must be an object")
@@ -4191,6 +4346,15 @@ class ACPServer:
         msg = f"Active mode switched to: {mode}"
         if note:
             msg = f"{msg}. {note}"
+        self._emit({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+                "sessionId": sess.session_id,
+                "updateType": "mode",
+                "mode": mode,
+            },
+        })
         return {
             "output": msg,
             "mode": mode,
@@ -4542,16 +4706,18 @@ class ACPServer:
         with self._lock:
             sessions = list(self.sessions.values())
         bridge = getattr(self, "approval_bridge", None)
+        clarify_bridge = getattr(self, "clarify_bridge", None)
         orch = self._orchestrator
 
         for sess in sessions:
             sess.cancelled = True
             tid = sess.last_task_id
-            if bridge is not None and hasattr(bridge, "cancel_pending"):
-                try:
-                    bridge.cancel_pending(task_id=tid, session_id=sess.session_id)
-                except Exception as exc:
-                    logger.debug("ACP shutdown approval withdraw failed for %s: %s", sess.session_id, exc)
+            for pending_bridge in (bridge, clarify_bridge):
+                if pending_bridge is not None and hasattr(pending_bridge, "cancel_pending"):
+                    try:
+                        pending_bridge.cancel_pending(task_id=tid, session_id=sess.session_id)
+                    except Exception as exc:
+                        logger.debug("ACP shutdown interaction withdraw failed for %s: %s", sess.session_id, exc)
             if tid and orch is not None and hasattr(orch, "cancel_task"):
                 try:
                     from harness_core.core.models import TaskState

@@ -41,12 +41,15 @@ from harness_core.gateway import ApprovalRequiredInterrupt, PolicyBlockedError, 
 from harness_core.graphify import ActiveGraphifyAdapter
 from harness_core.lsp.manager import LSPManager
 from harness_core.core.models import (
+    PLAN_MODE_ALLOWED_TOOLS,
     PlanNode,
     TaskBudget,
     TaskState,
     TaskSubmitRequest,
+    normalize_task_mode,
     select_runnable_step,
 )
+from harness_core.cognition.plan_prompt import build_plan_turn_directive
 from harness_core.capabilities.proof import Harness2ControlledAdapter, VerificationAndProofService
 from harness_core.cognition.prompt_builder import PromptBuilder
 from harness_core.providers.base import BudgetExceededError
@@ -1155,9 +1158,11 @@ class HarnessOrchestrator:
             )
 
         snap_session_id = conversation_id or self._snapshot_session_id(None, active_task_id)
+        clean_mode = normalize_task_mode(mode)
+        allowed_tools = PLAN_MODE_ALLOWED_TOOLS if clean_mode == "plan" else None
         system_directive = self.prompt_builder.build_system_prompt(
             workspace_root=effective_ws,
-            mode=mode,
+            mode=clean_mode,
             extra_rules=combined_extra_rules,
             curated_memory=curated_memory,
             session_id=snap_session_id,
@@ -1207,6 +1212,16 @@ class HarnessOrchestrator:
                         goal=goal,
                         workspace_root=str(effective_ws),
                         execution_mode="react_loop",
+                        mode=clean_mode,
+                        constraints={
+                            "surface": surface,
+                            "conversation_id": snap_session_id,
+                            "conversation_history": conversation_history or [],
+                            **(
+                                {"allowed_tools": sorted(allowed_tools)}
+                                if allowed_tools is not None else {}
+                            ),
+                        },
                     )
                 )
                 if isinstance(task_record, dict) and task_record.get("task_id"):
@@ -1544,6 +1559,8 @@ class HarnessOrchestrator:
             max_turns=max_turns,
             system_prompt=system_directive,
             moa_config=effective_moa_cfg,
+            mode=clean_mode,
+            allowed_tools=allowed_tools,
             on_event=_on_react_event if (stream_callback or tool_callback) else None,
         )
 
@@ -1576,8 +1593,9 @@ class HarnessOrchestrator:
             dialogue_turn_base=dialogue_turn_base,
         )
 
+        loop_prompt = build_plan_turn_directive(goal) if clean_mode == "plan" else goal
         session_res = loop.run(
-            prompt=goal, task_id=active_task_id, initial_messages=initial_messages or None
+            prompt=loop_prompt, task_id=active_task_id, initial_messages=initial_messages or None
         )
 
         # Record completion in ledger
@@ -3731,7 +3749,11 @@ class HarnessOrchestrator:
                 goal=str(task.get("goal") or ""),
                 workspace_root=constraints.get("workspace_root") or self.default_workspace,
                 task_id=task_id,
+                mode=normalize_task_mode(task.get("mode") or constraints.get("mode")),
                 resume_from_task_id=task_id,
+                conversation_history=constraints.get("conversation_history") or [],
+                conversation_id=constraints.get("conversation_id"),
+                surface=str(constraints.get("surface") or "tui"),
             )
         if task["status"] in (
             TaskState.PAUSED.value,

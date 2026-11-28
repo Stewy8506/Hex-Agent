@@ -20,6 +20,7 @@ from typing import Any, Callable
 import uuid
 
 from harness_core.core.moa import MoACancelledError
+from harness_core.core.models import PLAN_MODE_ALLOWED_TOOLS, normalize_task_mode
 from harness_core.cognition.context_compressor import (
     CHARS_PER_TOKEN,
     CompactionConfig,
@@ -48,6 +49,8 @@ class ReActConfig:
     on_event: Callable[[str, dict[str, Any]], None] | None = None
     moa_config: Any | None = None
     tool_definitions: list[dict[str, Any]] | None = None
+    mode: str = "agent"
+    allowed_tools: frozenset[str] | None = None
 
 
 @dataclass
@@ -689,20 +692,33 @@ class ReActLoop:
         """Return structured tool definitions for native provider tool calling."""
         cfg_defs = getattr(self.config, "tool_definitions", None)
         if isinstance(cfg_defs, list) and cfg_defs:
-            return [d for d in cfg_defs if isinstance(d, dict) and (d.get("name") or d.get("id"))]
-        gw = getattr(self, "gateway", None)
-        live_fn = getattr(gw, "live_tool_definitions", None) if gw is not None else None
-        if callable(live_fn):
+            definitions = [d for d in cfg_defs if isinstance(d, dict) and (d.get("name") or d.get("id"))]
+        else:
+            gw = getattr(self, "gateway", None)
+            live_fn = getattr(gw, "live_tool_definitions", None) if gw is not None else None
+            if not callable(live_fn):
+                return []
             try:
                 raw_defs = live_fn()
             except Exception:
                 return []
-            if isinstance(raw_defs, list):
-                return [
-                    d for d in raw_defs
-                    if isinstance(d, dict) and (d.get("name") or d.get("id"))
-                ]
-        return []
+            if not isinstance(raw_defs, list):
+                return []
+            definitions = [
+                d for d in raw_defs
+                if isinstance(d, dict) and (d.get("name") or d.get("id"))
+            ]
+
+        allowed = getattr(self.config, "allowed_tools", None)
+        mode = normalize_task_mode(getattr(self.config, "mode", "agent"))
+        if mode == "plan":
+            allowed = PLAN_MODE_ALLOWED_TOOLS if allowed is None else frozenset(allowed) & PLAN_MODE_ALLOWED_TOOLS
+        if allowed is not None:
+            definitions = [
+                d for d in definitions
+                if str(d.get("name") or d.get("id")) in allowed
+            ]
+        return definitions
 
     def _caller_accepts_tools(self) -> bool:
         """Return True if model_caller accepts a 'tools' keyword argument."""
@@ -1044,10 +1060,19 @@ class ReActLoop:
         ledger = self.gateway.ledger
         resolved = tid
         if ledger.get_task(tid) is None:
+            mode = normalize_task_mode(getattr(self.config, "mode", "agent"))
+            allowed = getattr(self.config, "allowed_tools", None)
+            if mode == "plan":
+                allowed = PLAN_MODE_ALLOWED_TOOLS if allowed is None else frozenset(allowed) & PLAN_MODE_ALLOWED_TOOLS
+            constraints: dict[str, Any] = {}
+            if allowed is not None:
+                constraints["allowed_tools"] = sorted(allowed)
             record = ledger.submit_task({
                 "goal": getattr(self, "_active_prompt", None) or f"ReAct session {self.session_id}",
                 "execution_mode": "react_loop",
                 "workspace_root": str(workspace_dir),
+                "mode": mode,
+                "constraints": constraints,
             })
             resolved = record["task_id"]
         self._gateway_task_ids[tid] = resolved

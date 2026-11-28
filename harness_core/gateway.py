@@ -19,6 +19,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from dataclasses import dataclass
@@ -42,7 +43,12 @@ from .graphify import (
 from .lsp.manager import LSPManager
 from .mcp_client import MCPClientAdapter, MCPToolDefinition, StdioMCPTransport, HttpSSEMCPTransport
 from harness_core.cognition.memory import format_jit_memories_block, query_jit_memories_for_file
-from harness_core.core.models import PolicyDecisionType, RiskClass
+from harness_core.core.models import (
+    PLAN_MODE_ALLOWED_TOOLS,
+    PolicyDecisionType,
+    RiskClass,
+    normalize_task_mode,
+)
 from harness_core.runtime.process_registry import ProcessRegistry, get_process_registry
 from harness_core.storage.sandbox import ExecutionSandbox, SandboxResult, get_default_sandbox
 from harness_core.cognition.skillspector import SkillSecurityScanner, compute_mcp_manifest_sha256
@@ -204,12 +210,20 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["add", "list", "complete", "update", "remove", "clear"],
+                    "enum": ["add", "list", "read", "complete", "update", "remove", "delete", "clear", "reset"],
                     "description": "Todo action",
                 },
                 "task": {
                     "type": "string",
                     "description": "Task description, or match text for complete/update/remove",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Alias for task when adding an item",
+                },
+                "parent": {
+                    "type": "string",
+                    "description": "Optional parent todo id",
                 },
                 "id": {"type": "string", "description": "Todo id for complete/update/remove"},
                 "index": {
@@ -218,16 +232,48 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 },
                 "status": {
                     "type": "string",
-                    "enum": ["pending", "in_progress", "completed"],
+                    "enum": ["pending", "in_progress", "completed", "cancelled"],
                     "description": "Target status for update",
                 },
                 "items": {
                     "type": "array",
-                    "items": {"type": "string"},
+                    "items": {
+                        "oneOf": [
+                            {"type": "string"},
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "id": {"type": "string"},
+                                    "task": {"type": "string"},
+                                    "content": {"type": "string"},
+                                    "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"]},
+                                    "parent": {"type": "string"},
+                                },
+                            },
+                        ]
+                    },
                     "description": "Multiple todo items for add",
                 },
             },
             "required": ["action"],
+        },
+    },
+    {
+        "id": "write_plan",
+        "name": "write_plan",
+        "description": "Write or refine a Markdown planning artifact under .hex/plans/ only (R1).",
+        "risk_class": "R1",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Plan path under .hex/plans/; omitted paths receive a UTC timestamp",
+                },
+                "title": {"type": "string", "description": "Short plan title", "default": "Implementation Plan"},
+                "markdown": {"type": "string", "description": "Complete Markdown plan content"},
+            },
+            "required": ["markdown"],
         },
     },
     {
@@ -239,7 +285,9 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "question": {"type": "string", "description": "Question to prompt user"},
-                "choices": {"type": "array", "items": {"type": "string"}, "description": "Optional multiple choice list"},
+                "options": {"type": "array", "items": {"type": "string"}, "description": "Optional multiple choice list"},
+                "context": {"type": "string", "description": "Optional context for the decision"},
+                "allow_freeform": {"type": "boolean", "description": "Allow a custom answer", "default": True},
             },
             "required": ["question"],
         },
@@ -776,6 +824,7 @@ class ToolGateway(FileToolsMixin):
         kernel_registry: KernelRegistry | None = None,
         approval_lease_manager: Any | None = None,
         approval_bridge: Any | None = None,
+        clarify_bridge: Any | None = None,
         router: Any | None = None,
         tool_policy: ToolPolicy | None = None,
     ):
@@ -793,8 +842,10 @@ class ToolGateway(FileToolsMixin):
         self.kernel_registry = kernel_registry or get_kernel_registry()
         self.approval_lease_manager = approval_lease_manager
         self.approval_bridge = approval_bridge
+        self.clarify_bridge = clarify_bridge
         self.router = router
         self._active_session_key: str = ""
+        self._tool_context = threading.local()
         self.tools: dict[str, ToolSpec] = {}
         self.mcp_servers: dict[str, dict[str, Any]] = {}
         self._register_builtin_tools()
@@ -940,6 +991,14 @@ class ToolGateway(FileToolsMixin):
                 description="Track and manage in-session execution tasks and checklist state (R0 Fast-Path eligible).",
                 risk_class=RiskClass.R0,
                 handler=self._tool_todo,
+            )
+        )
+        self.register_tool(
+            ToolSpec(
+                tool_id="write_plan",
+                description="Write or refine a Markdown planning artifact under .hex/plans/ only (R1).",
+                risk_class=RiskClass.R1,
+                handler=self._tool_write_plan,
             )
         )
         self.register_tool(
@@ -1209,6 +1268,28 @@ class ToolGateway(FileToolsMixin):
         if allowed_tools is not None and spec.tool_id not in allowed_tools:
             return (PolicyDecisionType.DENY, f"Tool '{spec.tool_id}' is not in task allowed_tools")
 
+        task_mode = normalize_task_mode(task.get("mode") or constraints.get("mode") or "agent")
+        if task_mode == "plan":
+            if spec.tool_id not in PLAN_MODE_ALLOWED_TOOLS:
+                return (
+                    PolicyDecisionType.DENY,
+                    f"Plan mode is read-only; tool '{spec.tool_id}' is not permitted",
+                )
+            if spec.tool_id == "memory":
+                action = str(args.get("action") or "list").strip().lower()
+                if action not in ("list", "read", "get") or isinstance(args.get("operations"), list):
+                    return (
+                        PolicyDecisionType.DENY,
+                        "Plan mode permits only read-only memory actions",
+                    )
+            if spec.tool_id == "delegate":
+                role = str(args.get("role") or "general").strip().lower()
+                if role not in ("researcher", "planner"):
+                    return (
+                        PolicyDecisionType.DENY,
+                        "Plan mode delegation is limited to researcher and planner roles",
+                    )
+
         if spec.risk_class == RiskClass.R4:
             return (PolicyDecisionType.DENY, "R4 actions (policy/secret mutation) are unconditionally denied to workers")
 
@@ -1464,6 +1545,8 @@ class ToolGateway(FileToolsMixin):
             if target_file.is_file():
                 before_sources[rel_p] = target_file.read_text(encoding="utf-8", errors="replace")
 
+        previous_task_id = getattr(self._tool_context, "task_id", None)
+        self._tool_context.task_id = task_id
         try:
             raw_result = spec.handler(ws_path, args)
         except Exception as exc:
@@ -1474,6 +1557,11 @@ class ToolGateway(FileToolsMixin):
             exc._hex_ledger_call_id = call_id
             exc._hex_task_id = task_id
             raise
+        finally:
+            if previous_task_id is None:
+                self._tool_context.__dict__.pop("task_id", None)
+            else:
+                self._tool_context.task_id = previous_task_id
 
         duration_ms = round((time.perf_counter() - t0) * 1000, 3)
         sanitized_result = redact_secrets(raw_result)
@@ -1579,7 +1667,7 @@ class ToolGateway(FileToolsMixin):
             }
 
         todo_file = workspace_dir / ".hex" / "todo.json"
-        valid_statuses = ("pending", "in_progress", "completed")
+        valid_statuses = ("pending", "in_progress", "completed", "cancelled")
 
         todos: list[dict[str, Any]] = []
         corrupt_error: str | None = None
@@ -1610,7 +1698,7 @@ class ToolGateway(FileToolsMixin):
         def _find_todo() -> tuple[int, dict[str, Any]] | None:
             idx = args.get("index")
             item_id = args.get("id")
-            wanted = args.get("task") or args.get("item")
+            wanted = args.get("task") or args.get("content") or args.get("item")
             if idx is not None:
                 try:
                     position = int(idx)
@@ -1625,17 +1713,17 @@ class ToolGateway(FileToolsMixin):
             if wanted:
                 needle = str(wanted).strip().lower()
                 for i, td in enumerate(todos):
-                    if str(td.get("task", "")).strip().lower() == needle:
+                    if str(td.get("task", td.get("content", ""))).strip().lower() == needle:
                         return i, td
                 for i, td in enumerate(todos):
-                    if needle and needle in str(td.get("task", "")).lower():
+                    if needle and needle in str(td.get("task", td.get("content", ""))).lower():
                         return i, td
             return None
 
         if action in ("read", "list"):
             pass
         elif action == "add":
-            new_item = args.get("item") or args.get("task")
+            new_item = args.get("item") or args.get("task") or args.get("content")
             items = args.get("items")
             to_add: list[Any] = []
             if items and isinstance(items, list):
@@ -1664,17 +1752,25 @@ class ToolGateway(FileToolsMixin):
                         if requested_id is not None and str(requested_id) not in used
                         else _fresh_id()
                     )
+                    content = str(item.get("task") or item.get("content") or item.get("text", ""))
+                    parent = item.get("parent")
                     todos.append({
                         "id": item_id,
-                        "task": str(item.get("task") or item.get("text", "")),
+                        "task": content,
+                        "content": content,
                         "status": status,
+                        **({"parent": str(parent)} if parent is not None else {}),
                         "updated_at": now,
                     })
                 else:
+                    content = str(item)
+                    parent = args.get("parent")
                     todos.append({
                         "id": _fresh_id(),
-                        "task": str(item),
+                        "task": content,
+                        "content": content,
                         "status": "pending",
+                        **({"parent": str(parent)} if parent is not None else {}),
                         "updated_at": now,
                     })
         elif action == "complete":
@@ -1692,7 +1788,7 @@ class ToolGateway(FileToolsMixin):
             todos[position] = todo_item
         elif action == "update":
             new_status = args.get("status")
-            new_task = args.get("task") or args.get("item")
+            new_task = args.get("task") or args.get("content") or args.get("item")
             found = _find_todo()
             if found is None:
                 return {
@@ -1717,6 +1813,12 @@ class ToolGateway(FileToolsMixin):
                 todo_item["status"] = status
             if new_task:
                 todo_item["task"] = str(new_task)
+                todo_item["content"] = str(new_task)
+            if "parent" in args:
+                if args.get("parent") is None:
+                    todo_item.pop("parent", None)
+                else:
+                    todo_item["parent"] = str(args["parent"])
             todo_item["updated_at"] = now
             todos[position] = todo_item
         elif action in ("clear", "reset"):
@@ -1756,18 +1858,94 @@ class ToolGateway(FileToolsMixin):
             "count": len(todos),
         }
 
-    def _tool_clarify(self, workspace_dir: Path, args: dict[str, Any]) -> dict[str, Any]:
-        question = str(args.get("question", "")).strip()
-        options = [str(opt) for opt in args.get("options", [])] if args.get("options") else []
-        context = str(args.get("context", "")).strip()
+    def _tool_write_plan(self, workspace_dir: Path, args: dict[str, Any]) -> dict[str, Any]:
+        markdown = str(args.get("markdown") or "")
+        if not markdown.strip():
+            return {"ok": False, "error": "markdown is required"}
+        if len(markdown) > 1_000_000:
+            return {"ok": False, "error": "Plan markdown exceeds the 1,000,000 character limit"}
+
+        title = str(args.get("title") or "Implementation Plan").strip()[:300] or "Implementation Plan"
+        raw_path = str(args.get("path") or "").strip()
+        if raw_path.startswith("./"):
+            raw_path = raw_path[2:]
+        if not raw_path:
+            stamp = time.strftime("%Y-%m-%d_%H%M%S", time.gmtime())
+            slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:80] or "plan"
+            raw_path = f".hex/plans/{stamp}-{slug}.md"
+        rel_path = Path(raw_path)
+        if (
+            rel_path.is_absolute()
+            or "\\" in raw_path
+            or ".." in rel_path.parts
+            or not raw_path.startswith(".hex/plans/")
+            or rel_path.suffix.lower() != ".md"
+        ):
+            return {"ok": False, "error": "Plan path must be a .md file under .hex/plans/"}
+
+        target = self._resolve_confined_path(workspace_dir, raw_path)
+        plans_root = self._resolve_confined_path(workspace_dir, ".hex/plans")
+        try:
+            target.relative_to(plans_root)
+        except ValueError as exc:
+            raise PolicyBlockedError("Plan path escapes .hex/plans/") from exc
+
+        tmp_file = target.with_name(f".{target.name}.{threading.get_ident()}.tmp")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open(tmp_file, "w", encoding="utf-8") as handle:
+                handle.write(markdown)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_file, target)
+        except OSError as exc:
+            try:
+                tmp_file.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise OSError(f"Failed to persist plan at {raw_path}: {exc}") from exc
 
         return {
             "ok": True,
-            "question": question,
-            "options": options,
-            "context": context,
-            "clarification_needed": True,
+            "plan": {
+                "path": rel_path.as_posix(),
+                "title": title,
+                "markdown": markdown,
+            },
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
+
+    def _tool_clarify(self, workspace_dir: Path, args: dict[str, Any]) -> dict[str, Any]:
+        question = str(args.get("question", "")).strip()
+        options_raw = args.get("options") or []
+        context = str(args.get("context") or "").strip()
+        if not question:
+            return {"ok": False, "error": "question is required"}
+        if len(question) > 2000 or len(context) > 4000:
+            return {"ok": False, "error": "Clarification question or context is too long"}
+        if not isinstance(options_raw, list) or len(options_raw) > 8:
+            return {"ok": False, "error": "options must be a list of at most 8 choices"}
+        options = [str(option).strip() for option in options_raw if str(option).strip()]
+        if any(len(option) > 500 for option in options):
+            return {"ok": False, "error": "Clarification options must be at most 500 characters"}
+
+        bridge = getattr(self, "clarify_bridge", None)
+        if bridge is None:
+            return {
+                "ok": False,
+                "question": question,
+                "options": options,
+                "context": context,
+                "clarification_needed": True,
+                "error": "Interactive clarification is unavailable on this surface",
+            }
+        return bridge.request_clarification(
+            task_id=getattr(self._tool_context, "task_id", None),
+            question=question,
+            options=options,
+            context=context,
+            allow_freeform=bool(args.get("allow_freeform", True)),
+        )
 
     def _tool_session_search(self, workspace_dir: Path, args: dict[str, Any]) -> dict[str, Any]:
         query = str(args.get("query", "")).strip()
@@ -2416,7 +2594,9 @@ class ToolGateway(FileToolsMixin):
         wait = args.get("wait", True)
         timeout = float(args.get("timeout", 120.0))
         budget = args.get("budget")
-        parent_task_id = args.get("task_id", "current_task")
+        parent_task_id = getattr(self._tool_context, "task_id", None) or args.get("task_id")
+        if not parent_task_id:
+            return {"ok": False, "error": "Delegation requires an active ledger task"}
 
         try:
             res = mgr.spawn_subagent(

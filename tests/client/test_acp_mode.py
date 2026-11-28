@@ -1,7 +1,8 @@
-"""Phase 1 tests for ACP session mode state, slash commands, and persistence."""
+"""Session mode state, slash commands, and restart defaults."""
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,7 +45,7 @@ class TestAcpSessionMode(unittest.TestCase):
         bad = self._req("session/new", {"cwd": str(self.ws), "mode": "godmode"})
         self.assertIn("error", bad)
 
-    def test_slash_mode_commands_switch_and_persist_across_restart(self) -> None:
+    def test_slash_mode_commands_are_live_only_and_reload_defaults_agent(self) -> None:
         sid = self._req("session/new", {"cwd": str(self.ws)})["result"]["sessionId"]
 
         inspect_res = self._req("session/command", {"sessionId": sid, "command": "/mode"})["result"]
@@ -71,12 +72,98 @@ class TestAcpSessionMode(unittest.TestCase):
         loaded = restarted.handle_request(
             {"jsonrpc": "2.0", "id": 2, "method": "session/load", "params": {"sessionId": sid}}
         )["result"]
-        self.assertEqual(loaded["mode"], "plan")
+        self.assertEqual(loaded["mode"], "agent")
 
         listed = restarted.handle_request(
             {"jsonrpc": "2.0", "id": 3, "method": "session/list", "params": {}}
         )["result"]["sessions"]
-        self.assertEqual(listed[0]["mode"], "plan")
+        self.assertEqual(listed[0].get("mode", "agent"), "agent")
+        metadata = json.loads((self.ws / ".hex" / "data" / "acp_sessions" / f"{sid}.json").read_text())
+        self.assertNotIn("mode", metadata)
+
+    def test_session_load_hydrates_workspace_todos(self) -> None:
+        sid = self._req("session/new", {"cwd": str(self.ws)})["result"]["sessionId"]
+        todo_dir = self.ws / ".hex"
+        todo_dir.mkdir(exist_ok=True)
+        (todo_dir / "todo.json").write_text(
+            json.dumps([
+                {
+                    "id": 7,
+                    "content": "Review protocol",
+                    "status": "in_progress",
+                    "parent": "6",
+                    "updated_at": "2026-11-29T00:00:00Z",
+                }
+            ]),
+            encoding="utf-8",
+        )
+        emitted: list[dict] = []
+        self.server._emit = emitted.append
+
+        loaded = self._req("session/load", {"sessionId": sid})
+        self.assertIn("result", loaded)
+        update = next(
+            message["params"] for message in emitted
+            if message.get("method") == "session/update"
+            and message["params"].get("updateType") == "todo"
+        )
+        self.assertEqual(update["todos"], [{
+            "id": "7",
+            "content": "Review protocol",
+            "status": "in_progress",
+            "parent": "6",
+            "updatedAt": "2026-11-29T00:00:00Z",
+        }])
+
+    def test_structured_todo_plan_and_mode_updates_use_protocol_shape(self) -> None:
+        sid = self._req("session/new", {"cwd": str(self.ws)})["result"]["sessionId"]
+        emitted: list[dict] = []
+        self.server._emit = emitted.append
+
+        def execute_task(task_id, stream_callback=None, tool_callback=None):
+            tool_callback(
+                "complete",
+                "todo",
+                {
+                    "ok": True,
+                    "todos": [
+                        {
+                            "id": 1,
+                            "content": "Inspect bridge",
+                            "status": "in_progress",
+                            "updated_at": "2026-11-29T00:00:00Z",
+                        }
+                    ],
+                },
+            )
+            tool_callback(
+                "complete",
+                "write_plan",
+                {
+                    "ok": True,
+                    "plan": {
+                        "path": ".hex/plans/bridge.md",
+                        "title": "Bridge",
+                        "markdown": "# Bridge",
+                    },
+                },
+            )
+            return {"status": "SUCCEEDED", "payload": {"result": "Plan ready"}}
+
+        self.orch.execute_task = execute_task
+        self._req("session/command", {"sessionId": sid, "command": "/plan"})
+        result = self._req("session/prompt", {"sessionId": sid, "prompt": "design bridge"})
+        self.assertIn("result", result)
+
+        updates = [message["params"] for message in emitted if message.get("method") == "session/update"]
+        mode_update = next(item for item in updates if item["updateType"] == "mode")
+        self.assertEqual(mode_update["mode"], "plan")
+        todo_update = next(item for item in updates if item["updateType"] == "todo")
+        self.assertEqual(todo_update["todos"][0]["id"], "1")
+        self.assertEqual(todo_update["todos"][0]["updatedAt"], "2026-11-29T00:00:00Z")
+        plan_update = next(item for item in updates if item["updateType"] == "plan")
+        self.assertEqual(plan_update["plan"]["path"], ".hex/plans/bridge.md")
+        self.assertEqual(plan_update["plan"]["markdown"], "# Bridge")
 
     def test_prompt_forwards_and_updates_session_mode(self) -> None:
         sid = self._req("session/new", {"cwd": str(self.ws)})["result"]["sessionId"]
@@ -85,6 +172,7 @@ class TestAcpSessionMode(unittest.TestCase):
         res1 = self._req("session/prompt", {"sessionId": sid, "prompt": "design schema"})
         self.assertIn("result", res1)
         self.assertEqual(self.orch.requests[0].constraints["mode"], "plan")
+        self.assertEqual(self.orch.requests[0].mode, "plan")
 
         res2 = self._req(
             "session/prompt",
@@ -92,6 +180,7 @@ class TestAcpSessionMode(unittest.TestCase):
         )
         self.assertIn("result", res2)
         self.assertEqual(self.orch.requests[1].constraints["mode"], "code")
+        self.assertEqual(self.orch.requests[1].mode, "code")
         self.assertEqual(self.server.sessions[sid].mode, "code")
 
         bad = self._req(

@@ -184,7 +184,8 @@ class TestACPServer(unittest.TestCase):
         self.assertIn("list_processes", tool_ids)
         self.assertIn("code_kernel", tool_ids)
         self.assertIn("ask_peer", tool_ids)
-        self.assertEqual(len(tools), 32)
+        self.assertIn("write_plan", tool_ids)
+        self.assertEqual(len(tools), 33)
 
         # 2. tools/call read_file
         call_req = {
