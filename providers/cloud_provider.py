@@ -981,17 +981,37 @@ class CloudModelProvider(ModelProvider):
         for msg in raw_messages:
             if not isinstance(msg, dict):
                 continue
-            role = str(msg.get("role", "user")).lower()
+            role = str(msg.get("role", "user")).strip().lower()
             if role == "tool":
-                cid = msg.get("tool_call_id") or msg.get("tool_use_id") or msg.get("call_id") or ""
+                cid = str(
+                    msg.get("tool_call_id")
+                    or msg.get("tool_use_id")
+                    or msg.get("call_id")
+                    or msg.get("id")
+                    or ""
+                ).strip()
                 content = msg.get("content")
                 if content is None:
                     content = msg.get("observation") or ""
-                out.append({
-                    "role": "tool",
-                    "tool_call_id": str(cid),
-                    "content": str(content),
-                })
+                if cid:
+                    out.append({
+                        "role": "tool",
+                        "tool_call_id": cid,
+                        "content": str(content),
+                    })
+                else:
+                    # Empty tool_call_id violates OpenAI schema; fold safely into text context.
+                    tool_name = str(
+                        msg.get("name") or msg.get("tool") or msg.get("tool_name") or "tool"
+                    )
+                    status = str(msg.get("status") or "").strip()
+                    header = f"Tool {tool_name} ({status})" if status else f"Tool {tool_name}"
+                    text_val = str(content).strip()
+                    if text_val:
+                        out.append({
+                            "role": "assistant",
+                            "content": f"[{header}]: {text_val}",
+                        })
                 continue
             if role == "assistant" and isinstance(msg.get("tool_calls"), list) and msg["tool_calls"]:
                 norm_calls: list[dict[str, Any]] = []
@@ -1009,7 +1029,7 @@ class CloudModelProvider(ModelProvider):
                         raw_args = tc.get("arguments") or tc.get("args") or {}
                         tc_args = raw_args if isinstance(raw_args, str) else json.dumps(raw_args, ensure_ascii=False)
                     if tc_name:
-                        cid = str(tc.get("id") or tc.get("call_id") or f"call_{idx}")
+                        cid = str(tc.get("id") or tc.get("call_id") or "").strip() or f"call_{idx}"
                         norm_calls.append({
                             "id": cid,
                             "type": "function",
@@ -1019,6 +1039,14 @@ class CloudModelProvider(ModelProvider):
                 if norm_calls:
                     assistant_msg["tool_calls"] = norm_calls
                 out.append(assistant_msg)
+                continue
+            if role not in ("system", "developer", "user", "assistant"):
+                text_val = str(msg.get("content") or "").strip()
+                if text_val:
+                    out.append({
+                        "role": "assistant",
+                        "content": f"[{role.capitalize()}]: {text_val}",
+                    })
                 continue
             out.append(dict(msg))
         return out
@@ -1159,13 +1187,30 @@ class CloudModelProvider(ModelProvider):
                         extracted_system.append(str(msg.get("content", "")))
                         continue
                     elif m_role == "tool":
-                        call_id = msg.get("tool_call_id") or msg.get("tool_use_id") or msg.get("id") or ""
-                        tool_content = str(msg.get("content", ""))
-                        tool_block = {
-                            "type": "tool_result",
-                            "tool_use_id": str(call_id),
-                            "content": tool_content,
-                        }
+                        call_id = str(
+                            msg.get("tool_call_id")
+                            or msg.get("tool_use_id")
+                            or msg.get("call_id")
+                            or msg.get("id")
+                            or ""
+                        ).strip()
+                        tool_content = str(
+                            msg.get("content")
+                            if msg.get("content") is not None
+                            else (msg.get("observation") or "")
+                        )
+                        if call_id:
+                            tool_block: dict[str, Any] = {
+                                "type": "tool_result",
+                                "tool_use_id": call_id,
+                                "content": tool_content,
+                            }
+                        else:
+                            tool_name = str(msg.get("name") or msg.get("tool") or msg.get("tool_name") or "tool")
+                            tool_block = {
+                                "type": "text",
+                                "text": f"[Tool {tool_name}]: {tool_content}",
+                            }
                         if formatted_messages and formatted_messages[-1].get("role") == "user" and isinstance(formatted_messages[-1].get("content"), list):
                             formatted_messages[-1]["content"].append(tool_block)
                         else:
@@ -1221,9 +1266,10 @@ class CloudModelProvider(ModelProvider):
                                     tc_name = str(fn.get("name") or tc.get("tool") or "")
                                     tc_args = self._parse_tool_args_dict(fn.get("arguments") or tc.get("args") or {})
                                     if tc_name:
+                                        tu_id = str(tc.get("id") or tc.get("call_id") or "").strip() or f"call_{idx}"
                                         blocks.append({
                                             "type": "tool_use",
-                                            "id": str(tc.get("id") or tc.get("call_id") or f"call_{idx}"),
+                                            "id": tu_id,
                                             "name": tc_name,
                                             "input": tc_args,
                                         })
@@ -1357,19 +1403,7 @@ class CloudModelProvider(ModelProvider):
                 for msg in messages_to_use:
                     if not isinstance(msg, dict):
                         continue
-                    m_role = str(msg.get("role", "user")).lower()
-                    if m_role == "tool":
-                        call_id = msg.get("tool_call_id") or msg.get("tool_use_id") or msg.get("id") or ""
-                        tool_item: dict[str, Any] = {
-                            "role": "tool",
-                            "tool_call_id": str(call_id),
-                            "content": str(msg.get("content", "")),
-                        }
-                        if msg.get("name"):
-                            tool_item["name"] = str(msg["name"])
-                        openai_messages.append(tool_item)
-                    else:
-                        openai_messages.append(dict(msg))
+                    openai_messages.append(dict(msg))
                 payload = {
                     "model": self.model_id,
                     "messages": openai_messages,

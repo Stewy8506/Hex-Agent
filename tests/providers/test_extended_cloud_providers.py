@@ -563,6 +563,40 @@ class TestExtendedCloudProviders(unittest.TestCase):
             keyed = CloudModelProvider(provider_type="openai", model_id="gpt-4o")
             self.assertFalse(keyed.is_available())
 
+    def test_empty_or_orphan_tool_call_ids_are_downgraded_safely(self) -> None:
+        """Resume/summary tool and reasoning rows without a declared tool_call_id never send empty tool_call_id."""
+        captured_payloads: list[dict] = []
+
+        def fake_transport(url: str, headers: dict[str, str], body: bytes) -> tuple[int, bytes]:
+            captured_payloads.append(json.loads(body.decode("utf-8")))
+            return 200, json.dumps({
+                "choices": [{"message": {"content": "Plan ready"}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 4},
+            }).encode("utf-8")
+
+        provider = CloudModelProvider(
+            provider_type="custom",
+            model_id="gpt-6-luna",
+            base_url="http://localhost:8000/v1",
+            http_transport=fake_transport,
+        )
+        msgs = [
+            {"role": "user", "content": "Analyze this repo."},
+            {"role": "tool", "tool": "read_file", "status": "complete", "content": "README content"},
+            {"role": "reasoning", "content": "Checking structure"},
+            {"role": "assistant", "content": "Short answer."},
+            {"role": "user", "content": "Follow up"},
+        ]
+        resp = provider.generate(messages=msgs)
+        self.assertEqual(resp.text, "Plan ready")
+        sent_msgs = captured_payloads[0]["messages"]
+        self.assertFalse(any(m.get("role") == "tool" and not m.get("tool_call_id") for m in sent_msgs))
+        self.assertFalse(any(m.get("role") == "tool" for m in sent_msgs))
+        self.assertFalse(any(m.get("role") == "reasoning" for m in sent_msgs))
+        joined = "\n".join(str(m.get("content", "")) for m in sent_msgs)
+        self.assertIn("README content", joined)
+        self.assertIn("Checking structure", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

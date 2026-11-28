@@ -237,6 +237,140 @@ def format_conversation_history(conv_history: list[Any], limit: int = 10) -> str
     return "Conversation so far:\n" + "\n".join(turns) + "\n\n"
 
 
+def _conversation_history_to_initial_messages(
+    conv_history: list[Any], limit: int = 10
+) -> list[dict[str, Any]]:
+    """Convert ACP/planner conversation history rows into valid provider chat messages.
+
+    Summary ``role="tool"`` and ``role="reasoning"`` rows produced by
+    ``build_conversation_history`` lack paired ``tool_call_id`` references and
+    must never be forwarded as bare OpenAI/Anthropic ``tool`` messages. Fold
+    them into chronological text notes attached to the assistant turn instead,
+    while preserving genuine paired native ``tool_calls`` / ``tool`` exchanges.
+    """
+    initial_messages: list[dict[str, Any]] = []
+    pending_notes: list[str] = []
+    declared_call_ids: set[str] = set()
+
+    def _flush_notes_standalone() -> None:
+        if pending_notes:
+            initial_messages.append({
+                "role": "assistant",
+                "content": "Prior turn activity:\n" + "\n".join(pending_notes),
+            })
+            pending_notes.clear()
+
+    def _format_tool_note(tool_name: str, status: str, content: str) -> str:
+        header = f"Tool {tool_name} ({status})" if status else f"Tool {tool_name}"
+        return f"- {header}: {content[:1200]}"
+
+    for entry in conv_history[-limit:]:
+        if not isinstance(entry, dict):
+            continue
+        if "role" in entry:
+            role = str(entry.get("role") or "user").strip().lower()
+            raw_content = entry.get("content")
+            content_str = str(raw_content) if raw_content is not None else ""
+            if role == "tool":
+                cid = str(
+                    entry.get("tool_call_id")
+                    or entry.get("tool_use_id")
+                    or entry.get("call_id")
+                    or ""
+                ).strip()
+                if cid and cid in declared_call_ids:
+                    msg: dict[str, Any] = {
+                        "role": "tool",
+                        "tool_call_id": cid,
+                        "content": content_str,
+                    }
+                    tool_name = entry.get("name") or entry.get("tool") or entry.get("tool_name")
+                    if tool_name:
+                        msg["name"] = str(tool_name)
+                    initial_messages.append(msg)
+                elif content_str.strip():
+                    pending_notes.append(
+                        _format_tool_note(
+                            str(entry.get("tool") or entry.get("name") or entry.get("tool_name") or "tool"),
+                            str(entry.get("status") or "complete"),
+                            content_str.strip(),
+                        )
+                    )
+                continue
+            if role == "reasoning":
+                if content_str.strip():
+                    pending_notes.append(f"- Reasoning: {content_str.strip()[:1200]}")
+                continue
+            if role == "assistant":
+                raw_tcs = entry.get("tool_calls")
+                has_tcs = isinstance(raw_tcs, list) and len(raw_tcs) > 0
+                if has_tcs:
+                    _flush_notes_standalone()
+                    for idx, tc in enumerate(raw_tcs):
+                        if isinstance(tc, dict):
+                            cid = str(tc.get("id") or tc.get("call_id") or f"call_{idx}").strip()
+                            if cid:
+                                declared_call_ids.add(cid)
+                    assistant_entry = dict(entry)
+                    assistant_entry["role"] = "assistant"
+                    initial_messages.append(assistant_entry)
+                else:
+                    combined = content_str
+                    if pending_notes:
+                        prefix = "Prior turn activity:\n" + "\n".join(pending_notes)
+                        pending_notes.clear()
+                        combined = f"{prefix}\n\n{combined}" if combined.strip() else prefix
+                    if combined.strip():
+                        initial_messages.append({"role": "assistant", "content": combined})
+                continue
+            if role in ("user", "system", "developer"):
+                if role == "user":
+                    _flush_notes_standalone()
+                if content_str.strip():
+                    initial_messages.append({"role": role, "content": content_str})
+                continue
+            if content_str.strip():
+                pending_notes.append(f"- {role.capitalize()}: {content_str.strip()[:1200]}")
+        else:
+            _flush_notes_standalone()
+            u_txt = str(entry.get("prompt") or "").strip()
+            a_txt = str(entry.get("response") or "").strip()
+            turn_notes: list[str] = []
+            for ev in (entry.get("tool_calls") or [])[-20:]:
+                if not isinstance(ev, dict):
+                    continue
+                payload = ev.get("payload", "")
+                p_txt = payload if isinstance(payload, str) else json.dumps(payload, default=str)
+                if str(p_txt).strip():
+                    turn_notes.append(
+                        _format_tool_note(
+                            str(ev.get("tool") or ev.get("toolId") or "tool"),
+                            str(ev.get("event") or ev.get("eventType") or "complete"),
+                            str(p_txt).strip(),
+                        )
+                    )
+            r_txt = str(entry.get("reasoning") or "").strip()
+            if r_txt:
+                turn_notes.append(f"- Reasoning: {r_txt[:1200]}")
+            if u_txt:
+                initial_messages.append({"role": "user", "content": u_txt})
+            if turn_notes and a_txt:
+                initial_messages.append({
+                    "role": "assistant",
+                    "content": "Prior turn activity:\n" + "\n".join(turn_notes) + "\n\n" + a_txt,
+                })
+            elif turn_notes:
+                initial_messages.append({
+                    "role": "assistant",
+                    "content": "Prior turn activity:\n" + "\n".join(turn_notes),
+                })
+            elif a_txt:
+                initial_messages.append({"role": "assistant", "content": a_txt})
+
+    _flush_notes_standalone()
+    return initial_messages
+
+
 class DemoGoalNotAchievedError(RuntimeError):
     """The explicit demo planner could not perform the requested work.
 
@@ -1004,18 +1138,9 @@ class HarnessOrchestrator:
                 )
 
         if not initial_messages and conversation_history:
-            for entry in conversation_history[-10:]:
-                if not isinstance(entry, dict):
-                    continue
-                if "role" in entry and entry.get("content"):
-                    initial_messages.append({"role": str(entry["role"]), "content": str(entry["content"])})
-                else:
-                    u_txt = str(entry.get("prompt") or "").strip()
-                    a_txt = str(entry.get("response") or "").strip()
-                    if u_txt:
-                        initial_messages.append({"role": "user", "content": u_txt})
-                    if a_txt:
-                        initial_messages.append({"role": "assistant", "content": a_txt})
+            initial_messages = _conversation_history_to_initial_messages(
+                conversation_history, limit=10
+            )
 
         # Submit task into ledger if available
         active_task_id = task_id or f"task_react_{uuid.uuid4().hex[:8]}"

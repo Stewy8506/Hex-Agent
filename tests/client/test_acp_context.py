@@ -79,6 +79,31 @@ class TestConversationHistoryRebuild(unittest.TestCase):
         self.assertIn("parser.py", block)
         self.assertIn("Reasoning: write first, then test", block)
 
+    def test_orchestrator_initial_messages_fold_summary_tool_and_reasoning_rows(self) -> None:
+        from harness_core.core.orchestrator import _conversation_history_to_initial_messages
+
+        history = build_conversation_history([
+            {
+                "prompt": "add the parser",
+                "tool_calls": [
+                    {
+                        "tool": "write_file",
+                        "event": "complete",
+                        "payload": {"ok": True, "path": "parser.py"},
+                    },
+                ],
+                "reasoning": "write first, then test",
+                "response": "Parser added.",
+            }
+        ])
+        msgs = _conversation_history_to_initial_messages(history)
+        self.assertEqual([m["role"] for m in msgs], ["user", "assistant"])
+        self.assertEqual(msgs[0]["content"], "add the parser")
+        self.assertIn("Tool write_file (complete)", msgs[1]["content"])
+        self.assertIn("parser.py", msgs[1]["content"])
+        self.assertIn("Reasoning: write first, then test", msgs[1]["content"])
+        self.assertIn("Parser added.", msgs[1]["content"])
+
 
 class TestPendingApprovalWithdrawal(unittest.TestCase):
     def test_reloaded_session_withdraws_its_pending_approval(self) -> None:
