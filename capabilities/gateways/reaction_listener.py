@@ -30,6 +30,7 @@ class ApprovalRequest:
     blast_radius: str = ""
     created_at: float = field(default_factory=time.time)
     timeout_seconds: float | None = None
+    args_fingerprint: str | None = None
 
 
 @dataclass

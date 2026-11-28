@@ -20,6 +20,7 @@ Dispatched methods:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -30,7 +31,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -620,6 +621,7 @@ class ACPSession:
     history: list[dict[str, Any]] | SQLiteHistory = field(default_factory=list)
     cancelled: bool = False
     created_at: float = field(default_factory=time.time)
+    updated_at: float = field(default_factory=time.time)
     last_task_id: str | None = None
     running: bool = False
     cancel_ack: threading.Event = field(default_factory=threading.Event)
@@ -649,6 +651,7 @@ _SUPPORTED_METHODS = (
     "session/history", "session/historyContent", "session/toolResult",
     "session/subagents", "session/approvalDecision",
     "session/rename", "session/delete", "session/archive", "session/pin",
+    "project/list", "project/add", "project/switch", "project/remove",
     "tools/list", "tools/call", "tools/policy/get", "tools/policy/set",
     "config/get", "config/set",
     "providers/list", "providers/credentials/set", "providers/credentials/delete",
@@ -657,6 +660,18 @@ _SUPPORTED_METHODS = (
     "cloud/auth/logout", "cloud/devices/list", "cloud/devices/revoke",
     "cloud/update/check", "cloud/config/evaluate",
     "cloud/signal/start", "cloud/signal/stop", "cloud/signal/status",
+    "cloud/sync/status", "cloud/sync/run",
+    "cloud/telemetry/status", "cloud/telemetry/record", "cloud/telemetry/latency",
+    "cloud/support/create", "cloud/support/list",
+    "cloud/notifications/set",
+    "cloud/vault/push", "cloud/vault/pull", "cloud/vault/status", "cloud/vault/activate",
+    "team/status", "team/start", "team/stop", "team/connect", "team/handoff",
+    "team/disconnect", "team/flush", "team/activity/status",
+    "team/scope/claim", "team/scope/release", "team/scope/renew",
+    "team/blackboard/note", "team/contract/change", "team/peer/query",
+    "team/approval/status", "team/approval/respond",
+    "team/task/offer", "team/task/claim", "team/task/list",
+    "team/conflict/report", "team/replication/doctor", "team/replication/prune",
 )
 
 HEX_CONTRACT_VERSION = 1
@@ -743,6 +758,33 @@ CONFIG_SCHEMA: dict[str, dict[str, dict[str, Any]]] = {
 }
 
 
+def _team_text(
+    params: Mapping[str, Any], key: str, *, allow_empty: bool = False
+) -> str:
+    value = params.get(key)
+    if (
+        not isinstance(value, str)
+        or (not allow_empty and not value.strip())
+        or "\x00" in value
+    ):
+        raise ValueError(f"{key} must be a valid non-empty string.")
+    return value
+
+
+def _team_optional_text(params: Mapping[str, Any], key: str) -> str | None:
+    value = params.get(key)
+    return None if value is None else _team_text(params, key)
+
+
+def _team_text_list(params: Mapping[str, Any], key: str) -> list[str] | None:
+    value = params.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise ValueError(f"{key} must be a list of strings.")
+    return [_team_text({"value": item}, "value") for item in value]
+
+
 class ACPServer:
     """HEX private ACP-style JSON-RPC 2.0 stdio server (not certified standard ACP)."""
 
@@ -774,7 +816,17 @@ class ACPServer:
         self._shutting_down = False
         self._cloud_account: Any | None = None
         self._signal_link: Any | None = None
-        self._signal_lock = threading.Lock()
+        self._transport_broker: Any | None = None
+        self._signal_lock = threading.RLock()
+        self._team_runtimes: dict[str, Any] = {}
+        self._team_lock = threading.RLock()
+        self._model_catalog_cache: dict[tuple[str, str, str, str, str], tuple[float, dict[str, Any]]] = {}
+        self._model_catalog_cache_ttl: float = 60.0
+        self._model_catalog_lock = threading.Lock()
+
+    def _invalidate_model_catalog_cache(self) -> None:
+        with self._model_catalog_lock:
+            self._model_catalog_cache.clear()
 
     @property
     def cloud_account(self) -> Any:
@@ -791,6 +843,569 @@ class ACPServer:
             "params": {"kind": kind, **fields},
         })
 
+    def _default_relay_uri(self) -> str:
+        parsed = urlsplit(self.cloud_account.base_url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("HEX cloud base URL must use HTTP or HTTPS.")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("HEX cloud base URL cannot contain credentials.")
+        scheme = "wss" if parsed.scheme == "https" else "ws"
+        return urlunsplit((scheme, parsed.netloc, "/hex/relay/v1", "", ""))
+
+    async def _serve_peer_sync(self, session: Any, _peer: Any) -> dict[str, Any]:
+        with self._sync_control({}) as control:
+            return await control.sync_with(session)
+
+    async def _serve_team(self, project_session_id: str, session: Any, peer: Any) -> dict[str, Any]:
+        with self._team_lock:
+            runtime = self._team_runtimes.get(project_session_id)
+        if runtime is None:
+            raise ValueError("The requested team session is not running.")
+        return await runtime.serve_session(session, peer)
+
+    async def _serve_peer(self, session: Any, peer: Any) -> dict[str, Any]:
+        from cloud.peer_dispatch import dispatch_peer_session
+
+        return await dispatch_peer_session(
+            session, peer, self._serve_peer_sync, self._serve_team, self._serve_key_vault
+        )
+
+    async def _serve_key_vault(self, session: Any, peer: Any, hello: Mapping[str, Any]) -> dict[str, Any]:
+        """Serve an authenticated provider-key vault push or pull request."""
+        from cloud.key_vault import (
+            KeyVaultError,
+            decode_frame,
+            encode_frame,
+            export_vault_payload,
+            get_provider_key,
+            import_vault_payload,
+        )
+
+        purpose = str(hello.get("purpose") or "")
+        if purpose == "push":
+            await session.receive()  # dispatcher replays the consumed hello; drop it
+            payload = decode_frame(await asyncio.wait_for(session.receive(), timeout=30))
+            try:
+                result = import_vault_payload(payload, from_device=peer.device_id)
+            except KeyVaultError as exc:
+                await session.send(encode_frame({"ok": False, "error": str(exc)}))
+                raise
+            await session.send(encode_frame({"ok": True, **result}))
+            self._emit_cloud_event(
+                "vault_keys_imported",
+                peer_device_record_id=peer.device_id,
+                providers=result["imported"],
+            )
+            return {"accepted": True, **result}
+        if purpose == "pull":
+            stored = [
+                provider_id
+                for provider_id in hello.get("providers") or []
+                if get_provider_key(provider_id) is not None
+            ]
+            if not stored:
+                raise KeyVaultError("No requested provider keys are stored on this device.")
+            payload = export_vault_payload(self.cloud_account.device_record_id(), stored)
+            await session.send(encode_frame(payload))
+            return {"served": sorted(payload["keys"])}
+        raise KeyVaultError("Unsupported key vault purpose.")
+
+    def _vault_peer_and_providers(self, params: dict[str, Any]) -> tuple[Any, list[str]]:
+        from cloud.key_vault import validate_provider_list
+        from cloud.p2p_transport import PeerAddress
+
+        peer_id = params.get("peer_device_id")
+        peer_key = params.get("peer_signing_public_key")
+        if not all(isinstance(value, str) and value for value in (peer_id, peer_key)):
+            raise ValueError("peer_device_id and peer_signing_public_key are required.")
+        return PeerAddress(peer_id, peer_key), validate_provider_list(params.get("providers"))
+
+    def _vault_push(self, params: dict[str, Any]) -> dict[str, Any]:
+        from cloud.key_vault import (
+            KeyVaultError,
+            build_key_vault_hello,
+            decode_frame,
+            encode_frame,
+            export_vault_payload,
+        )
+
+        peer, providers = self._vault_peer_and_providers(params)
+        self._signal_start()
+        broker = self._ensure_transport_broker()
+        device_id = self.cloud_account.device_record_id()
+        hello = build_key_vault_hello(device_id, "push", providers)
+        payload = export_vault_payload(device_id, providers)
+        if not payload["keys"]:
+            raise KeyVaultError("No stored provider keys match the requested providers.")
+
+        async def operation(session: Any) -> dict[str, Any]:
+            await session.send(encode_frame(hello))
+            await session.send(encode_frame(payload))
+            ack = decode_frame(await asyncio.wait_for(session.receive(), timeout=30))
+            if ack.get("ok") is not True:
+                raise KeyVaultError(str(ack.get("error") or "Peer rejected the provider keys."))
+            return {
+                "pushed": sorted(payload["keys"]),
+                "peer_device_record_id": peer.device_id,
+                "imported": ack.get("imported") or [],
+            }
+
+        return broker.run_with_peer(peer, operation, timeout=60.0)
+
+    def _vault_pull(self, params: dict[str, Any]) -> dict[str, Any]:
+        import asyncio
+        from cloud.key_vault import build_key_vault_hello, decode_frame, encode_frame, import_vault_payload
+
+        peer, providers = self._vault_peer_and_providers(params)
+        self._signal_start()
+        broker = self._ensure_transport_broker()
+        hello = build_key_vault_hello(self.cloud_account.device_record_id(), "pull", providers)
+
+        async def operation(session: Any) -> dict[str, Any]:
+            await session.send(encode_frame(hello))
+            payload = decode_frame(await asyncio.wait_for(session.receive(), timeout=30))
+            result = import_vault_payload(payload, from_device=peer.device_id)
+            return {**result, "peer_device_record_id": peer.device_id}
+
+        return broker.run_with_peer(peer, operation, timeout=60.0)
+
+    def _vault_status(self, _params: dict[str, Any]) -> dict[str, Any]:
+        from cloud.key_vault import stored_provider_ids
+        from harness_core.storage.vault_keychain import is_keychain_available
+
+        return {
+            "providers": stored_provider_ids(),
+            "keychain_available": is_keychain_available(),
+        }
+
+    def _vault_activate(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Copy one vaulted provider key into the local credentials store."""
+        from cloud.key_vault import KeyVaultError, get_provider_key
+
+        spec = self._provider_from_params(params)
+        env_var = self._provider_credential_env_var(spec)
+        if env_var is None:
+            raise ValueError("this provider does not support API key or token credentials")
+        provider_id = str(params.get("provider") or "").strip()
+        secret = get_provider_key(provider_id)
+        if secret is None:
+            raise KeyVaultError("No vaulted key exists for this provider.")
+        with self._config_lock:
+            previous = self._read_credentials_file()
+            updated = update_env_file_atomic(
+                self.config_dir / "credentials.env", {env_var: secret}
+            )
+            os.environ[env_var] = secret
+            provider = self._provider_status(spec, updated, self._provider_config_snapshot())
+        return {"provider": provider, "activated": True}
+
+    def _new_transport_broker(self, link: Any) -> Any:
+        from cloud.transport_broker import TransportBroker
+
+        return TransportBroker(
+            link.signaling,
+            link.send_p2p_signal,
+            self.cloud_account.peer_identity(),
+            relay_uri=self._default_relay_uri(),
+            session_handler=self._serve_peer,
+            negotiation_timeout=30.0,
+        )
+
+    def _team_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        session_id = params.get("project_session_id")
+        with self._team_lock:
+            runtimes = dict(self._team_runtimes)
+        if session_id is not None:
+            runtime = runtimes.get(str(session_id))
+            return runtime.status() if runtime is not None else {
+                "running": False, "project_session_id": session_id
+            }
+        return {
+            "running": any(runtime.status().get("running") for runtime in runtimes.values()),
+            "sessions": [runtime.status() for runtime in runtimes.values()],
+        }
+
+    def _team_start(self, params: dict[str, Any]) -> dict[str, Any]:
+        from cloud.team_runtime import TeamRuntime
+
+        team_id = params.get("team_id")
+        session_id = params.get("project_session_id")
+        if not all(isinstance(value, str) and value for value in (team_id, session_id)):
+            raise ValueError("team_id and project_session_id are required.")
+        self._signal_start()
+        broker = self._ensure_transport_broker()
+        workspace = Path(str(params.get("workspace") or self.workspace_root)).resolve()
+        ledger = getattr(self._orchestrator, "ledger", None) if workspace == self.workspace_root else None
+        if ledger is None:
+            raise ValueError("A running team session requires the workspace ledger.")
+        with self._team_lock:
+            existing = self._team_runtimes.get(session_id)
+        if existing is not None:
+            if (
+                getattr(existing, "team_id", team_id) != team_id
+                or existing.workspace_root != workspace
+            ):
+                raise ValueError("The team session is already bound to a different team or workspace.")
+            if not existing.status().get("running"):
+                broker.submit(existing.start).result(timeout=60)
+            return existing.status()
+
+        def on_event(event: dict[str, Any]) -> None:
+            self._emit_cloud_event(str(event.get("kind") or "team_event"),
+                                   project_session_id=session_id, **{
+                                       key: value for key, value in event.items()
+                                       if key not in {"kind", "project_session_id"}
+                                   })
+
+        runtime = broker.submit(lambda: TeamRuntime.create(
+            account=self.cloud_account,
+            team_id=team_id,
+            project_session_id=session_id,
+            workspace_root=workspace,
+            data_dir=workspace / ".hex" / "data",
+            ledger=ledger,
+            global_home=self.config_dir,
+            broker=broker,
+            on_event=on_event,
+        )).result(timeout=60)
+        try:
+            broker.submit(runtime.start).result(timeout=60)
+        except BaseException:
+            broker.submit(runtime.stop).result(timeout=30)
+            raise
+        with self._team_lock:
+            self._team_runtimes[session_id] = runtime
+        self._select_team_hook()
+        return runtime.status()
+
+    def _select_team_hook(self) -> None:
+        if self._orchestrator is None or not hasattr(self._orchestrator, "team_turn_hook"):
+            return
+        with self._team_lock:
+            runtimes = dict(self._team_runtimes)
+        running = any(runtime.status().get("running") for runtime in runtimes.values())
+        self._orchestrator.team_turn_hook = self._dispatch_team_turn if running else None
+        if hasattr(self._orchestrator, "team_presence_hook"):
+            self._orchestrator.team_presence_hook = self._dispatch_team_presence if running else None
+        gateway = getattr(self._orchestrator, "gateway", None)
+        if gateway is not None:
+            gateway.peer_activity_advisor = self._team_peer_advisor if running else None
+            gateway.team_ask_peer_provider = self._dispatch_team_ask_peer if running else None
+
+    def _runtime_for_task(self, task_id: str) -> Any | None:
+        ledger = getattr(self._orchestrator, "ledger", None)
+        task = ledger.get_task(task_id) if ledger is not None and task_id else None
+        constraints = task.get("constraints") if isinstance(task, Mapping) else None
+        session_id = (
+            constraints.get("team_project_session_id")
+            if isinstance(constraints, Mapping)
+            else None
+        )
+        with self._team_lock:
+            runtimes = dict(self._team_runtimes)
+        if isinstance(session_id, str) and session_id:
+            return runtimes.get(session_id)
+        if len(runtimes) == 1:
+            return next(iter(runtimes.values()))
+        return None
+
+    def _dispatch_team_presence(self, task_id: str, task_state: str) -> None:
+        from cloud.team_presence import peer_state_for_task_state
+
+        peer_state = peer_state_for_task_state(task_state)
+        if peer_state is None:
+            return
+        runtime = self._runtime_for_task(task_id)
+        if runtime is None or not runtime.status().get("running"):
+            return
+        broker = self._transport_broker
+        if broker is None:
+            return
+        broker.submit(lambda: runtime.peer_state(peer_state)).result(timeout=15)
+
+    def _dispatch_team_ask_peer(
+        self, peer_device_id: str, question: str, task_id: str
+    ) -> dict[str, Any]:
+        runtime = self._runtime_for_task(task_id)
+        if runtime is None or not runtime.status().get("running"):
+            raise ValueError("The task's team session is not running.")
+        broker = self._transport_broker
+        if broker is None:
+            raise ValueError("No authenticated team transport is running.")
+        return broker.submit(
+            lambda: runtime.ask_peer(peer_device_id, question, task_id)
+        ).result(timeout=max(runtime.peer_query_timeout + 15, 60))
+
+    def _team_peer_advisor(
+        self,
+        tool_id: str,
+        args: dict[str, Any],
+        *,
+        workspace_dir: Any = None,
+    ) -> dict[str, Any] | None:
+        if workspace_dir is None:
+            return None
+        target = Path(str(workspace_dir)).resolve()
+        with self._team_lock:
+            runtimes = list(self._team_runtimes.values())
+        runtime = next(
+            (item for item in runtimes if Path(item.workspace_root) == target),
+            None,
+        )
+        if runtime is None or not runtime.status().get("running"):
+            return None
+        graphify = getattr(self._orchestrator, "graphify", None)
+        return runtime.peer_activity_advisor(graphify=graphify).advise(tool_id, args)
+
+    def _dispatch_team_turn(self, turn: Any) -> dict[str, Any]:
+        ledger = getattr(self._orchestrator, "ledger", None)
+        task = ledger.get_task(turn.task_id) if ledger is not None else None
+        constraints = task.get("constraints") if isinstance(task, Mapping) else None
+        constraints = constraints if isinstance(constraints, Mapping) else {}
+        session_id = constraints.get("team_project_session_id")
+        workspace = constraints.get("workspace_root")
+        with self._team_lock:
+            runtimes = dict(self._team_runtimes)
+        if session_id is not None:
+            if not isinstance(session_id, str):
+                raise ValueError("The team project session id is invalid.")
+            runtime = runtimes.get(session_id)
+            if runtime is None:
+                raise ValueError("The task's team session is not running.")
+        elif len(runtimes) == 1:
+            runtime = next(iter(runtimes.values()))
+        else:
+            raise ValueError("A team project session id is required for this task.")
+        if (
+            workspace is not None
+            and Path(str(workspace)).resolve() != runtime.workspace_root
+        ):
+            raise ValueError("The task workspace does not match its team session.")
+        return runtime(turn)
+
+    def _team_prompt_session(
+        self, params: Mapping[str, Any], workspace: Path
+    ) -> str | None:
+        session_id = params.get("project_session_id")
+        if session_id is None:
+            return None
+        if not isinstance(session_id, str) or not session_id:
+            raise ValueError("project_session_id must be a non-empty string.")
+        runtime = self._team_runtime(session_id)
+        if not runtime.status().get("running"):
+            raise ValueError("The team session is not running.")
+        if runtime.workspace_root != workspace.resolve():
+            raise ValueError("The team session belongs to a different workspace.")
+        return session_id
+
+    def _team_stop(self, params: dict[str, Any]) -> dict[str, Any]:
+        session_id = str(params.get("project_session_id") or "")
+        with self._team_lock:
+            runtimes = [self._team_runtimes[session_id]] if session_id else list(self._team_runtimes.values())
+            for runtime in runtimes:
+                self._team_runtimes.pop(runtime.project_session_id, None)
+        broker = self._transport_broker
+        if broker is None:
+            return {"stopped": len(runtimes)}
+        for runtime in runtimes:
+            broker.submit(runtime.stop).result(timeout=30)
+        self._select_team_hook()
+        return {"stopped": len(runtimes)}
+
+    def _team_connect(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(str(params.get("project_session_id") or ""))
+        return runtime.connect(str(params.get("device_record_id") or ""),
+                               transport=str(params.get("transport") or "auto"))
+
+    def _team_handoff(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        target = _team_text(params, "target_device_id")
+        return self._run_team_operation(lambda: runtime.handoff(target), timeout=60.0)
+
+    def _team_disconnect(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(str(params.get("project_session_id") or ""))
+        device_id = str(params.get("device_record_id") or "")
+        broker = self._ensure_transport_broker()
+
+        async def disconnect() -> dict[str, Any]:
+            return await runtime.disconnect(device_id)
+
+        return broker.submit(disconnect).result(timeout=30)
+
+    def _team_flush(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(str(params.get("project_session_id") or ""))
+        broker = self._ensure_transport_broker()
+        return broker.submit(runtime.flush).result(timeout=120)
+
+    def _team_activity_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        limit = params.get("limit", 50)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Team activity limit must be an integer between 1 and 100.")
+        return runtime.activity_status(limit=limit)
+
+    def _team_scope_claim(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        task_id = _team_text(params, "task_id")
+        ttl = params.get("ttl_seconds", 120)
+        if type(ttl) is not int or not 1 <= ttl <= 300:
+            raise ValueError("Team scope TTL must be an integer between 1 and 300.")
+        paths = _team_text_list(params, "paths")
+        symbols = _team_text_list(params, "symbols")
+        claim_id = _team_optional_text(params, "claim_id")
+        summary = _team_optional_text(params, "summary")
+        return self._run_team_operation(lambda: runtime.claim_scope(
+            task_id,
+            paths=paths,
+            symbols=symbols,
+            ttl_seconds=ttl,
+            claim_id=claim_id,
+            summary=summary,
+        ))
+
+    def _team_scope_release(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        task_id = _team_text(params, "task_id")
+        claim_id = _team_text(params, "claim_id")
+        paths = _team_text_list(params, "paths")
+        symbols = _team_text_list(params, "symbols")
+        return self._run_team_operation(lambda: runtime.release_scope(
+            task_id, claim_id, paths=paths, symbols=symbols,
+        ))
+
+    def _team_scope_renew(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        ttl = params.get("ttl_seconds", 120)
+        if type(ttl) is not int or not 1 <= ttl <= 300:
+            raise ValueError("Team scope TTL must be an integer between 1 and 300.")
+        task_id = _team_text(params, "task_id")
+        claim_id = _team_text(params, "claim_id")
+        summary = _team_optional_text(params, "summary")
+        return self._run_team_operation(lambda: runtime.renew_scope(
+            task_id, claim_id, ttl_seconds=ttl, summary=summary,
+        ))
+
+    def _team_blackboard_note(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        pinned = params.get("pinned", False)
+        if type(pinned) is not bool:
+            raise ValueError("Team blackboard pinned must be a boolean.")
+        body = _team_text(params, "body")
+        task_id = _team_optional_text(params, "task_id")
+        return self._run_team_operation(lambda: runtime.blackboard_note(
+            body, task_id=task_id, pinned=pinned,
+        ))
+
+    def _team_contract_change(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        task_id = _team_text(params, "task_id")
+        path = _team_text(params, "path")
+        symbol = _team_text(params, "symbol")
+        before = _team_text(params, "before", allow_empty=True)
+        after = _team_text(params, "after", allow_empty=True)
+        return self._run_team_operation(lambda: runtime.contract_change(
+            task_id, path=path, symbol=symbol, before=before, after=after,
+        ))
+
+    def _team_peer_query(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        device_id = _team_text(params, "device_record_id")
+        question = _team_text(params, "question")
+        task_id = _team_text(params, "task_id")
+        timeout = max(30.0, float(getattr(runtime, "peer_query_timeout", 15.0)) + 5.0)
+        return self._run_team_operation(
+            lambda: runtime.ask_peer(device_id, question, task_id), timeout=timeout
+        )
+
+    def _team_task_offer(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        task_id = _team_text(params, "task_id")
+        goal = _team_text(params, "goal")
+        if len(goal) > 1024:
+            raise ValueError("Task-queue goals are bounded to 1024 characters.")
+        paths = _team_text_list(params, "paths")
+        symbols = _team_text_list(params, "symbols")
+        return self._run_team_operation(
+            lambda: runtime.offer_task(task_id, goal, paths=paths, symbols=symbols)
+        )
+
+    def _team_task_claim(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        paths = _team_text_list(params, "paths")
+        symbols = _team_text_list(params, "symbols")
+        task_id = _team_optional_text(params, "task_id")
+        if task_id:
+            return self._run_team_operation(
+                lambda: runtime.claim_task(task_id, paths=paths, symbols=symbols)
+            )
+        return self._run_team_operation(
+            lambda: runtime.claim_next_task(paths=paths, symbols=symbols)
+        )
+
+    def _team_task_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        limit = params.get("limit", 50)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Task-queue limit must be an integer between 1 and 100.")
+        return {"offers": runtime.offered_tasks(limit=limit)}
+
+    def _team_conflict_report(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        return self._run_team_operation(runtime.check_and_report_conflicts, timeout=60.0)
+
+    def _team_replication_doctor(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        return runtime.replication.doctor_report(deep=bool(params.get("deep")))
+
+    def _team_replication_prune(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        max_turns = params.get("max_turns")
+        if max_turns is not None and (type(max_turns) is not int or max_turns < 1):
+            raise ValueError("max_turns must be a positive integer or omitted.")
+        return runtime.replication.retention_prune(max_turns=max_turns)
+
+    def _team_approval_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        return runtime.approval_status()
+
+    def _team_approval_respond(self, params: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._team_runtime(_team_text(params, "project_session_id"))
+        request_id = _team_text(params, "request_id")
+        decision = _team_text(params, "decision")
+        if decision not in {"APPROVE", "DENY"}:
+            raise ValueError("Team approval decision must be APPROVE or DENY.")
+        return self._run_team_operation(
+            lambda: runtime.respond_approval(request_id, decision), timeout=30.0
+        )
+
+    def _run_team_operation(
+        self, factory: Callable[[], Awaitable[Any]], *, timeout: float = 30.0
+    ) -> Any:
+        return self._ensure_transport_broker().submit(factory).result(timeout=timeout)
+
+    def _team_runtime(self, session_id: str) -> Any:
+        with self._team_lock:
+            runtime = self._team_runtimes.get(session_id)
+        if runtime is None:
+            raise ValueError("The requested team session is not running.")
+        return runtime
+
+    def _stop_team_runtimes(self) -> None:
+        with self._team_lock:
+            runtimes = list(self._team_runtimes.values())
+            self._team_runtimes.clear()
+        broker = self._transport_broker
+        if broker is not None:
+            for runtime in runtimes:
+                try:
+                    broker.submit(runtime.stop).result(timeout=30)
+                except Exception as exc:
+                    logger.debug("ACP team runtime shutdown failed: %s", exc)
+        self._select_team_hook()
+
+    def _notification_push(self, notification: dict[str, Any]) -> None:
+        self._emit_cloud_event("notification", notification=notification)
+
     def _signal_start(self) -> dict[str, Any]:
         from cloud.signaling import P2PSignalingClient, SignalLink
 
@@ -800,42 +1415,190 @@ class ACPServer:
             if not device_id:
                 raise ValueError("Device not enrolled; sign in to HEX cloud first.")
             if self._signal_link is None:
-                link = SignalLink(
+                self._signal_link = SignalLink(
                     account.base_url,
                     P2PSignalingClient(device_id),
                     token_provider=account.access_token,
                     device_id_provider=account.device_record_id,
+                    ack_signer=account.peer_identity(),
                 )
-                link.start()
-                self._signal_link = link
-            return self._signal_link.status()
+                self._signal_link.signaling.on_notification(self._notification_push)
+            if self._transport_broker is None:
+                self._transport_broker = self._new_transport_broker(self._signal_link)
+            self._signal_link.start()
+            self._transport_broker.start()
+            return self._signal_status()
 
     def _signal_stop(self) -> dict[str, Any]:
         with self._signal_lock:
             link = self._signal_link
-        if link is not None:
-            link.stop()
-            return link.status()
-        return {
+            broker = self._transport_broker
+            self._signal_link = None
+            self._transport_broker = None
+        status = link.status() if link is not None else {
             "running": False,
             "connected": False,
             "attempts": 0,
             "last_error": None,
             "base_url": self.cloud_account.base_url,
         }
+        self._stop_team_runtimes()
+        if broker is not None:
+            broker.stop()
+        if link is not None:
+            link.stop()
+        status["running"] = False
+        status["connected"] = False
+        status["transport_broker"] = broker.status() if broker is not None else {
+            "running": False, "local_device_id": None, "active_tunnels": []
+        }
+        return status
 
     def _signal_status(self) -> dict[str, Any]:
         with self._signal_lock:
             link = self._signal_link
+            broker = self._transport_broker
         if link is not None:
-            return link.status()
-        return {
-            "running": False,
-            "connected": False,
-            "attempts": 0,
-            "last_error": None,
-            "base_url": self.cloud_account.base_url,
+            status = link.status()
+        else:
+            status = {
+                "running": False,
+                "connected": False,
+                "attempts": 0,
+                "last_error": None,
+                "base_url": self.cloud_account.base_url,
+            }
+        status["transport_broker"] = broker.status() if broker is not None else {
+            "running": False, "local_device_id": None, "active_tunnels": []
         }
+        return status
+
+    def _telemetry_client(self, enabled: bool = False) -> Any:
+        from cloud.telemetry import TelemetryClient
+
+        return TelemetryClient(
+            self.cloud_account.base_url,
+            enabled=enabled,
+            access_token_provider=self.cloud_account.access_token,
+        )
+
+    def _cloud_telemetry_status(self) -> dict[str, Any]:
+        import os
+
+        enabled = os.getenv("HEX_TELEMETRY_ENABLED", "").lower() in {"1", "true", "yes", "on"}
+        return {"enabled": enabled, "base_url": self.cloud_account.base_url}
+
+    def _cloud_telemetry_record(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("telemetry params must be an object.")
+        event: dict[str, Any] = {
+            "kind": str(params.get("kind") or ""),
+            "metrics": params.get("metrics") if isinstance(params.get("metrics"), dict) else {},
+        }
+        for field in ("component", "version", "os"):
+            if params.get(field) is not None:
+                event[field] = str(params[field])
+        return self._telemetry_client(enabled=bool(params.get("enabled"))).record(event)
+
+    def _cloud_telemetry_latency(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("telemetry params must be an object.")
+        return self._telemetry_client().latency(str(params.get("kind") or "model_latency"))
+
+    def _cloud_support_create(self, params: dict[str, Any]) -> dict[str, Any]:
+        from cloud.support_client import SupportClient
+
+        if not isinstance(params, dict):
+            raise ValueError("support params must be an object.")
+        client = SupportClient(
+            self.cloud_account.base_url,
+            access_token_provider=self.cloud_account.access_token,
+        )
+        return client.create_ticket(
+            str(params.get("category") or "bug"),
+            str(params.get("subject") or ""),
+            str(params.get("description") or ""),
+            diagnostic_bundle_ref=params.get("diagnostic_bundle_ref"),
+            incident_id=params.get("incident_id"),
+        )
+
+    def _cloud_support_list(self) -> dict[str, Any]:
+        from cloud.support_client import SupportClient
+
+        client = SupportClient(
+            self.cloud_account.base_url,
+            access_token_provider=self.cloud_account.access_token,
+        )
+        return {"tickets": client.list_tickets()}
+
+    def _cloud_notification_set(self, params: dict[str, Any]) -> dict[str, Any]:
+        from cloud.notifications import NotificationClient
+
+        if not isinstance(params, dict):
+            raise ValueError("notification params must be an object.")
+        client = NotificationClient(
+            self.cloud_account.base_url,
+            access_token_provider=self.cloud_account.access_token,
+        )
+        return client.set_preference(str(params.get("category") or ""), bool(params.get("enabled")))
+
+    def _ensure_transport_broker(self) -> Any:
+        with self._signal_lock:
+            if self._signal_link is None or self._transport_broker is None:
+                raise ValueError("Authenticated signaling is not started.")
+            return self._transport_broker
+
+    def _sync_control(self, params: dict[str, Any]) -> Any:
+        from cloud.sync_control import SyncControl
+
+        workspace = Path(str(params.get("workspace") or self.workspace_root)).resolve()
+        data_dir = Path(str(
+            params.get("data_dir") or workspace / ".hex" / "data"
+        )).resolve()
+        ledger = getattr(self._orchestrator, "ledger", None)
+        if workspace != self.workspace_root:
+            ledger = None
+        timeout = params.get("timeout", 120.0)
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            raise ValueError("timeout must be a finite positive number.")
+        return SyncControl(
+            workspace,
+            data_dir=data_dir,
+            global_home=self.config_dir,
+            account=self.cloud_account,
+            ledger=ledger,
+            timeout=float(timeout),
+        )
+
+    def _sync_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        with self._sync_control(params) as control:
+            return control.status()
+
+    def _sync_run(self, params: dict[str, Any]) -> dict[str, Any]:
+        import asyncio
+
+        url = params.get("url")
+        peer_id = params.get("peer_id")
+        peer_key = params.get("peer_signing_public_key")
+        if not all(isinstance(value, str) and value for value in (peer_id, peer_key)):
+            raise ValueError("peer_id and peer_signing_public_key are required.")
+        requested_transport = params.get("transport")
+        signaled = requested_transport in ("auto", "webrtc", "relay", "signaled") or params.get("signaling") is True
+        if signaled:
+            if url:
+                raise ValueError("Signaled sync cannot also specify a direct WebSocket URL.")
+            self._signal_start()
+            broker = self._ensure_transport_broker()
+            transport = requested_transport if requested_transport in ("webrtc", "relay") else "auto"
+            with self._sync_control(params) as control:
+                result = control.run_signaled(broker, peer_id, peer_key, transport=transport)
+        else:
+            if not isinstance(url, str) or not url:
+                raise ValueError("url is required for direct WebSocket sync.")
+            with self._sync_control(params) as control:
+                result = asyncio.run(control.run_websocket(url, peer_id, peer_key))
+        self._emit_cloud_event("sync_completed", **result)
+        return result
 
     def _emit(self, obj: dict[str, Any]) -> None:
         """Serialize one JSON-RPC message to stdout (thread-safe)."""
@@ -877,6 +1640,7 @@ class ACPServer:
                     "workspace_root": str(sess.workspace_root),
                     "model": sess.model,
                     "created_at": sess.created_at,
+                    "updated_at": sess.updated_at,
                     "last_task_id": sess.last_task_id,
                     "history_store": "sqlite",
                     "title": sess.title,
@@ -908,12 +1672,20 @@ class ACPServer:
                     history = SQLiteHistory(db_path, session_id)
                 else:
                     history = data.get("history") or []
+                created_ts = float(data.get("created_at") or time.time())
+                raw_updated = data.get("updated_at")
+                if raw_updated is None:
+                    try:
+                        raw_updated = max(created_ts, float(path.stat().st_mtime))
+                    except OSError:
+                        raw_updated = created_ts
                 sess = ACPSession(
                     session_id=session_id,
                     workspace_root=Path(data.get("workspace_root") or self.workspace_root),
                     model=data.get("model", "default"),
                     history=history,
-                    created_at=float(data.get("created_at") or time.time()),
+                    created_at=created_ts,
+                    updated_at=float(raw_updated),
                     last_task_id=data.get("last_task_id"),
                     title=str(data.get("title") or ""),
                     archived=bool(data.get("archived")),
@@ -947,16 +1719,34 @@ class ACPServer:
             return
         from harness_core.client.acp_approval import AcpApprovalBridge
         from harness_core.core.approval_lease import ApprovalLeaseManager
+        from cloud.team_approval import TeamApprovalBridge
 
         if getattr(gateway, "approval_lease_manager", None) is None:
             gateway.approval_lease_manager = ApprovalLeaseManager(getattr(orchestrator, "ledger", None))
-        self.approval_bridge = AcpApprovalBridge(
+        local_bridge = AcpApprovalBridge(
             emit=self._emit,
             session_for_task=self._session_for_task,
             workspace_root=self.workspace_root,
             lease_manager=gateway.approval_lease_manager,
         )
+        self.approval_bridge = TeamApprovalBridge(local_bridge, self._team_runtime_for_task)
         gateway.approval_bridge = self.approval_bridge
+
+    def _team_runtime_for_task(self, task_id: str | None) -> Any:
+        ledger = getattr(self._orchestrator, "ledger", None)
+        task = ledger.get_task(task_id) if ledger is not None and task_id else None
+        constraints = task.get("constraints") if isinstance(task, Mapping) else None
+        session_id = constraints.get("team_project_session_id") if isinstance(constraints, Mapping) else None
+        if not isinstance(session_id, str):
+            return None
+        with self._team_lock:
+            runtime = self._team_runtimes.get(session_id)
+        if runtime is None or not runtime.status().get("running"):
+            return None
+        workspace = constraints.get("workspace_root")
+        if workspace is not None and Path(str(workspace)).resolve() != runtime.workspace_root:
+            return None
+        return runtime
 
     def _session_for_task(self, task_id: str | None) -> str | None:
         if not task_id:
@@ -1009,6 +1799,14 @@ class ACPServer:
                 res = self._handle_session_archive(params)
             elif method == "session/pin":
                 res = self._handle_session_pin(params)
+            elif method == "project/list":
+                res = self._handle_project_list(params)
+            elif method == "project/add":
+                res = self._handle_project_add(params)
+            elif method == "project/switch":
+                res = self._handle_project_switch(params)
+            elif method == "project/remove":
+                res = self._handle_project_remove(params)
             elif method == "config/get":
                 res = self._handle_config_get(params)
             elif method == "config/set":
@@ -1031,6 +1829,12 @@ class ACPServer:
                 res = self._handle_tools_policy_set(params)
             elif method == "maintenance/gcPreview":
                 res = self._handle_gc_preview(params)
+            elif method == "maintenance/gcRun":
+                res = self._handle_gc_run(params)
+            elif method == "maintenance/storageBreakdown":
+                res = self._handle_storage_breakdown(params)
+            elif method == "maintenance/cleanArtifacts":
+                res = self._handle_clean_artifacts(params)
             elif method == "session/approvalDecision":
                 res = self._handle_session_approval_decision(params)
             elif method == "session/command":
@@ -1070,6 +1874,11 @@ class ACPServer:
                 if not device_record_id:
                     raise ValueError("device_record_id is required.")
                 res = self.cloud_account.revoke_device(device_record_id)
+                if device_record_id == self.cloud_account.device_record_id():
+                    try:
+                        self._signal_stop()
+                    except Exception as exc:
+                        logger.debug("Local revocation signal cleanup failed: %s", exc)
                 self._emit_cloud_event(
                     "device_revoked", device_record_id=device_record_id
                 )
@@ -1103,6 +1912,74 @@ class ACPServer:
                 res = self._signal_stop()
             elif method == "cloud/signal/status":
                 res = self._signal_status()
+            elif method == "cloud/sync/status":
+                res = self._sync_status(params)
+            elif method == "cloud/sync/run":
+                res = self._sync_run(params)
+            elif method == "cloud/telemetry/status":
+                res = self._cloud_telemetry_status()
+            elif method == "cloud/telemetry/record":
+                res = self._cloud_telemetry_record(params)
+            elif method == "cloud/telemetry/latency":
+                res = self._cloud_telemetry_latency(params)
+            elif method == "cloud/support/create":
+                res = self._cloud_support_create(params)
+            elif method == "cloud/support/list":
+                res = self._cloud_support_list()
+            elif method == "cloud/notifications/set":
+                res = self._cloud_notification_set(params)
+            elif method == "cloud/vault/push":
+                res = self._vault_push(params)
+            elif method == "cloud/vault/pull":
+                res = self._vault_pull(params)
+            elif method == "cloud/vault/status":
+                res = self._vault_status(params)
+            elif method == "cloud/vault/activate":
+                res = self._vault_activate(params)
+            elif method == "team/status":
+                res = self._team_status(params)
+            elif method == "team/start":
+                res = self._team_start(params)
+            elif method == "team/stop":
+                res = self._team_stop(params)
+            elif method == "team/connect":
+                res = self._team_connect(params)
+            elif method == "team/handoff":
+                res = self._team_handoff(params)
+            elif method == "team/disconnect":
+                res = self._team_disconnect(params)
+            elif method == "team/flush":
+                res = self._team_flush(params)
+            elif method == "team/activity/status":
+                res = self._team_activity_status(params)
+            elif method == "team/scope/claim":
+                res = self._team_scope_claim(params)
+            elif method == "team/scope/release":
+                res = self._team_scope_release(params)
+            elif method == "team/scope/renew":
+                res = self._team_scope_renew(params)
+            elif method == "team/blackboard/note":
+                res = self._team_blackboard_note(params)
+            elif method == "team/contract/change":
+                res = self._team_contract_change(params)
+            elif method == "team/peer/query":
+                res = self._team_peer_query(params)
+            elif method == "team/task/offer":
+                res = self._team_task_offer(params)
+            elif method == "team/task/claim":
+                res = self._team_task_claim(params)
+            elif method == "team/task/list":
+                res = self._team_task_list(params)
+            elif method == "team/conflict/report":
+                res = self._team_conflict_report(params)
+            elif method == "team/replication/doctor":
+                res = self._team_replication_doctor(params)
+            elif method == "team/replication/prune":
+                res = self._team_replication_prune(params)
+            elif method == "team/approval/status":
+                res = self._team_approval_status(params)
+            elif method == "team/approval/respond":
+                res = self._team_approval_respond(params)
             else:
                 return {
                     "jsonrpc": "2.0",
@@ -1146,9 +2023,19 @@ class ACPServer:
                         "initialize", "config/set", "providers/list",
                         "providers/credentials/set", "providers/credentials/delete",
                         "providers/endpoint/set", "tools/policy/set",
-                        "maintenance/gcPreview",
+                        "maintenance/gcPreview", "maintenance/gcRun",
+                        "maintenance/storageBreakdown", "maintenance/cleanArtifacts",
                         "session/toolResult", "session/load", "session/history",
-                        "session/historyContent", "session/approvalDecision"
+                        "session/historyContent", "session/approvalDecision",
+                        "project/list", "project/add", "project/switch", "project/remove",
+                        "team/activity/status", "team/scope/claim",
+                        "team/scope/release", "team/scope/renew",
+                        "team/blackboard/note", "team/contract/change",
+                        "team/peer/query", "team/handoff", "team/approval/status",
+                        "team/approval/respond", "team/task/offer",
+                        "team/task/claim", "team/task/list",
+                        "team/conflict/report", "team/replication/doctor",
+                        "team/replication/prune",
                     } and isinstance(exc, (ValueError, TypeError)) else -32000,
                     "message": str(exc),
                 },
@@ -1370,8 +2257,8 @@ class ACPServer:
     def _append_history(self, sess: ACPSession, record: dict[str, Any]) -> None:
         with self._persist_lock:
             sess.history.append(record)
-            if not isinstance(sess.history, SQLiteHistory):
-                self._persist_session(sess)
+            sess.updated_at = time.time()
+            self._persist_session(sess)
 
     def _handle_session_prompt(self, params: dict[str, Any]) -> dict[str, Any]:
         if type(params.get("pagedResponse", False)) is not bool:
@@ -1435,16 +2322,20 @@ class ACPServer:
         from harness_core.storage import compute_project_id
 
         exec_mode = str(params.get("execution_mode") or "react_loop")
+        team_session_id = self._team_prompt_session(params, sess.workspace_root)
+        constraints = {
+            "surface": "acp",
+            "conversation_id": sess.session_id,
+            "conversation_history": conversation_history,
+        }
+        if team_session_id is not None:
+            constraints["team_project_session_id"] = team_session_id
         task_req = TaskSubmitRequest(
             goal=prompt_text,
             project_id=compute_project_id(sess.workspace_root),
             execution_mode=exec_mode,
             workspace_root=str(sess.workspace_root),
-            constraints={
-                "surface": "acp",
-                "conversation_id": sess.session_id,
-                "conversation_history": conversation_history,
-            },
+            constraints=constraints,
         )
         sub_res = self.orchestrator.submit_task(task_req)
         task_id = sub_res["task_id"]
@@ -1761,6 +2652,7 @@ class ACPServer:
                 "cwd": str(sess.workspace_root),
                 "model": sess.model,
                 "created_at": sess.created_at,
+                "updated_at": sess.updated_at,
                 "turns": len(sess.history),
                 "title": sess.title,
                 "archived": sess.archived,
@@ -1776,6 +2668,13 @@ class ACPServer:
                     if sess is not None:
                         sess_list.append(summary(sess))
                     del sess
+        sess_list.sort(
+            key=lambda item: (
+                bool(item.get("pinned")),
+                float(item.get("updated_at") or item.get("created_at") or 0.0),
+            ),
+            reverse=True,
+        )
         return {"sessions": sess_list}
 
     def _session_for_meta_update(self, session_id: Any) -> ACPSession:
@@ -1840,6 +2739,111 @@ class ACPServer:
             "sessionId": sess.session_id,
             "archived": sess.archived,
             "pinned": sess.pinned,
+        }
+
+    # --- Project registry & workspace switching -----------------------------
+
+    def _switch_workspace(self, target_path: Path) -> None:
+        resolved = target_path.resolve()
+        with self._lock:
+            if any(s.running for s in self.sessions.values()):
+                raise ValueError("Cannot switch projects while a turn is running.")
+            if resolved == self.workspace_root:
+                return
+            self.workspace_root = resolved
+            self.sessions.clear()
+            self.pending_approvals.clear()
+            self.approval_bridge = None
+            self._orchestrator = None
+
+    @staticmethod
+    def _project_initialized(path: Path) -> bool:
+        return (path / ".hex" / "config.yaml").is_file()
+
+    def _handle_project_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("project/list params must be an object")
+        from harness_core.storage.project_registry import ProjectRegistry
+
+        registry = ProjectRegistry()
+        projects = registry.list_projects()
+        return {
+            "projects": [p.to_dict() for p in projects],
+            "activeWorkspace": str(self.workspace_root),
+            "initialized": self._project_initialized(self.workspace_root),
+        }
+
+    def _handle_project_add(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("project/add params must be an object")
+        raw_path = params.get("path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            raise ValueError("path must be a non-empty string")
+        target = Path(raw_path).expanduser().resolve()
+        if not target.exists() or not target.is_dir():
+            raise ValueError(f"Project directory does not exist: {target}")
+        raw_name = params.get("name")
+        name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
+        switch = bool(params.get("switch", True))
+
+        from harness_core.storage.project_registry import ProjectRegistry
+
+        registry = ProjectRegistry()
+        rec = registry.register_project(target, name=name)
+        if switch:
+            self._switch_workspace(Path(rec.path))
+        return {
+            "project": rec.to_dict(),
+            "activeWorkspace": str(self.workspace_root),
+            "initialized": self._project_initialized(self.workspace_root),
+        }
+
+    def _handle_project_switch(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("project/switch params must be an object")
+        target = params.get("path") or params.get("id")
+        if not isinstance(target, str) or not target.strip():
+            raise ValueError("path or id must be a non-empty string")
+
+        from harness_core.storage.project_registry import ProjectRegistry
+
+        registry = ProjectRegistry()
+        rec = registry.get_project(target.strip())
+        if rec is None:
+            candidate = Path(target).expanduser().resolve()
+            if not candidate.exists() or not candidate.is_dir():
+                raise ValueError(f"Project not found: {target}")
+            rec = registry.register_project(candidate)
+        else:
+            candidate = Path(rec.path).resolve()
+            if not candidate.exists() or not candidate.is_dir():
+                raise ValueError(f"Project directory does not exist: {candidate}")
+            registry.touch_active(candidate)
+            rec = registry.get_project(str(candidate)) or rec
+
+        self._switch_workspace(Path(rec.path))
+        return {
+            "project": rec.to_dict(),
+            "activeWorkspace": str(self.workspace_root),
+            "initialized": self._project_initialized(self.workspace_root),
+        }
+
+    def _handle_project_remove(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("project/remove params must be an object")
+        target = params.get("path") or params.get("id")
+        if not isinstance(target, str) or not target.strip():
+            raise ValueError("path or id must be a non-empty string")
+
+        from harness_core.storage.project_registry import ProjectRegistry
+
+        registry = ProjectRegistry()
+        removed = registry.remove_project(target.strip())
+        projects = registry.list_projects()
+        return {
+            "removed": removed is not None,
+            "projects": [p.to_dict() for p in projects],
+            "activeWorkspace": str(self.workspace_root),
         }
 
     # --- DX3 settings surface (config/get + config/set) ---------------------
@@ -2107,7 +3111,15 @@ class ACPServer:
                 self.config_dir / "credentials.env", {env_var: credential}
             )
             os.environ[env_var] = credential
+            router = getattr(self._orchestrator, "router", None)
+            cp = getattr(router, "cloud_provider", None)
+            if cp is not None and self._active_provider_id(self._provider_config_snapshot()) == spec.id:
+                if hasattr(cp, "api_key"):
+                    cp.api_key = credential
+                if getattr(cp, "_antigravity_delegate", None) is not None:
+                    cp._antigravity_delegate.access_token = credential
             provider = self._provider_status(spec, updated, self._provider_config_snapshot())
+        self._invalidate_model_catalog_cache()
         return {"provider": provider, "changed": previous.get(env_var) != credential}
 
     def _handle_provider_credential_delete(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -2124,6 +3136,7 @@ class ACPServer:
             if env_var in previous and os.environ.get(env_var) == previous[env_var]:
                 os.environ.pop(env_var, None)
             provider = self._provider_status(spec, updated, self._provider_config_snapshot())
+        self._invalidate_model_catalog_cache()
         return {"provider": provider, "changed": env_var in previous}
 
     def _handle_provider_endpoint_set(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -2153,6 +3166,7 @@ class ACPServer:
                 os.environ.pop(env_var, None)
             self._apply_active_provider_endpoint(spec)
             provider = self._provider_status(spec, updated, config)
+        self._invalidate_model_catalog_cache()
         return {
             "provider": provider,
             "changed": previous.get(env_var) != base_url,
@@ -2273,6 +3287,47 @@ class ACPServer:
                 merged = merge(latest)
             write_config_yaml_atomic(cfg_file, merged)
             model_updates = normalized.get("model", {})
+            if "cloud_provider" in model_updates:
+                prov_val = model_updates["cloud_provider"]
+                if prov_val:
+                    os.environ["HEX_CLOUD_PROVIDER"] = str(prov_val)
+                else:
+                    os.environ.pop("HEX_CLOUD_PROVIDER", None)
+            if "cloud_model_id" in model_updates:
+                mid_val = model_updates["cloud_model_id"]
+                if mid_val:
+                    os.environ["HEX_CLOUD_MODEL_ID"] = str(mid_val)
+                else:
+                    os.environ.pop("HEX_CLOUD_MODEL_ID", None)
+            if "local_model_id" in model_updates:
+                lid_val = model_updates["local_model_id"]
+                if lid_val:
+                    os.environ["HEX_LOCAL_MODEL_ID"] = str(lid_val)
+                else:
+                    os.environ.pop("HEX_LOCAL_MODEL_ID", None)
+            if "reasoning_effort" in model_updates:
+                eff_val = model_updates["reasoning_effort"]
+                if eff_val:
+                    os.environ["HEX_REASONING_EFFORT"] = str(eff_val)
+                else:
+                    os.environ.pop("HEX_REASONING_EFFORT", None)
+            if "profile" in model_updates:
+                prof_val = model_updates["profile"]
+                if prof_val:
+                    os.environ["HEX_MODEL_PROFILE"] = str(prof_val)
+                else:
+                    os.environ.pop("HEX_MODEL_PROFILE", None)
+            if "compressor_mode" in model_updates:
+                comp_val = model_updates["compressor_mode"]
+                if comp_val:
+                    os.environ["HEX_COMPRESSOR_MODE"] = str(comp_val)
+                else:
+                    os.environ.pop("HEX_COMPRESSOR_MODE", None)
+            if "cloud_provider" in model_updates and "cloud_base_url" not in model_updates:
+                os.environ.pop("HEX_CLOUD_BASE_URL", None)
+                if isinstance(merged.get("model"), dict):
+                    merged["model"].pop("cloud_base_url", None)
+                    write_config_yaml_atomic(cfg_file, merged)
             if "cloud_base_url" in model_updates:
                 endpoint = model_updates["cloud_base_url"]
                 if endpoint:
@@ -2284,6 +3339,36 @@ class ACPServer:
                 spec = get_provider_spec(self._active_provider_id(merged))
                 if spec is not None:
                     self._apply_active_provider_endpoint(spec, endpoint)
+
+            live_router = getattr(self._orchestrator, "router", None)
+            if live_router is not None and model_updates:
+                if "profile" in model_updates and model_updates["profile"]:
+                    live_router.profile = str(model_updates["profile"])
+                if "compressor_mode" in model_updates and model_updates["compressor_mode"]:
+                    live_router.compressor_mode = str(model_updates["compressor_mode"])
+                if "reasoning_effort" in model_updates:
+                    live_router.reasoning_effort = model_updates["reasoning_effort"]
+                    cp_obj = getattr(live_router, "cloud_provider", None)
+                    if cp_obj is not None and hasattr(cp_obj, "reasoning_effort"):
+                        cp_obj.reasoning_effort = model_updates["reasoning_effort"]
+                if "cloud_provider" in model_updates or "cloud_base_url" in model_updates:
+                    active_prov = self._active_provider_id(merged)
+                    target_mid = model_updates.get("cloud_model_id") or getattr(
+                        live_router, "cloud_model_id", None
+                    )
+                    target_url = model_updates.get("cloud_base_url")
+                    if active_prov and hasattr(live_router, "switch_cloud_provider"):
+                        try:
+                            live_router.switch_cloud_provider(
+                                active_prov,
+                                model_id=str(target_mid) if target_mid else None,
+                                base_url=target_url,
+                            )
+                        except Exception as exc:
+                            logger.warning("Live provider switch failed: %s", exc)
+                elif "cloud_model_id" in model_updates and model_updates["cloud_model_id"]:
+                    live_router.set_active_model(str(model_updates["cloud_model_id"]))
+            self._invalidate_model_catalog_cache()
             return {**self._settings_view(), "changed": sorted(changed)}
 
     def _handle_session_models(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -2305,14 +3390,42 @@ class ACPServer:
                 pt = cp.provider_type
                 provider_type = str(getattr(pt, "value", pt)).lower()
                 api_key = getattr(cp, "api_key", None)
-        if provider_type not in ("antigravity", "anthropic", "openai", "gemini", "local"):
+        if not provider_type or provider_type == "custom":
             provider_type = (os.getenv("HEX_CLOUD_PROVIDER") or "antigravity").lower()
         provider_label = getattr(cp, "provider_id", None) or provider_type
+        disc_base = getattr(cp, "base_url", None) if (cp is not None and provider_type != "antigravity") else None
+        active = getattr(router, "cloud_model_id", None) or getattr(sess, "model", None) or ""
+        force_refresh = bool(params.get("forceRefresh") or params.get("force_refresh"))
+        key_hash = hashlib.sha256((api_key or "").encode("utf-8")).hexdigest()[:16] if api_key else ""
+        cache_key = (
+            str(provider_label),
+            str(provider_type),
+            str(disc_base or ""),
+            key_hash,
+            str(getattr(router, "local_model_id", "") or ""),
+        )
+        if not force_refresh:
+            now = time.monotonic()
+            with self._model_catalog_lock:
+                cached = self._model_catalog_cache.get(cache_key)
+                if cached is not None and (now - cached[0]) < self._model_catalog_cache_ttl:
+                    payload = cached[1]
+                    return {
+                        "sessionId": sid,
+                        "activeModel": active,
+                        "provider": payload["provider"],
+                        "models": list(payload["models"]),
+                    }
 
         models: list[dict[str, Any]] = []
         errors: list[str] = []
         try:
-            for mid, disp in fetch_available_models(provider_type, api_key=api_key):
+            disc_items = (
+                fetch_available_models(provider_type, api_key=api_key, base_url=disc_base)
+                if disc_base
+                else fetch_available_models(provider_type, api_key=api_key)
+            )
+            for mid, disp in disc_items:
                 models.append({
                     "id": mid, "displayName": disp,
                     "provider": provider_label, "isLocal": False,
@@ -2337,7 +3450,12 @@ class ACPServer:
             )
             raise ValueError(f"No models discovered from the configured providers. {detail}")
 
-        active = getattr(router, "cloud_model_id", None) or getattr(sess, "model", None) or ""
+        if not errors:
+            with self._model_catalog_lock:
+                self._model_catalog_cache[cache_key] = (
+                    time.monotonic(),
+                    {"provider": provider_label, "models": list(models)},
+                )
         result: dict[str, Any] = {
             "sessionId": sid,
             "activeModel": active,
@@ -2456,16 +3574,7 @@ class ACPServer:
         reclaim. Never deletes, vacuums, or materializes a runtime."""
         if not isinstance(params, dict):
             raise ValueError("maintenance/gcPreview params must be an object")
-        live = self._orchestrator
-        gc = getattr(live, "gc", None) if live is not None else None
-        if gc is None:
-            from harness_core.storage.gc import GarbageCollector
-
-            gc = GarbageCollector(
-                self.workspace_root / ".hex" / "data",
-                ledger=getattr(live, "ledger", None),
-                workspace_root=self.workspace_root,
-            )
+        gc = self._resolve_gc()
         report = gc.run_sweep(dry_run=True)
         data = report.to_dict()
         return {
@@ -2482,6 +3591,79 @@ class ACPServer:
             "durationMs": int(data["duration_ms"]),
             "errors": [str(error) for error in data["errors"]],
         }
+
+    def _resolve_gc(self) -> Any:
+        live = self._orchestrator
+        gc = getattr(live, "gc", None) if live is not None else None
+        if gc is None:
+            from harness_core.storage.gc import GarbageCollector
+
+            gc = GarbageCollector(
+                self.workspace_root / ".hex" / "data",
+                ledger=getattr(live, "ledger", None),
+                workspace_root=self.workspace_root,
+            )
+        return gc
+
+    def _handle_gc_run(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Execute retention garbage collection sweep when explicitly confirmed."""
+        if not isinstance(params, dict):
+            raise ValueError("maintenance/gcRun params must be an object")
+        if params.get("confirm") is not True:
+            raise ValueError("maintenance/gcRun requires confirm=true")
+        gc = self._resolve_gc()
+        full_vacuum = bool(params.get("fullVacuum", False))
+        report = gc.run_sweep(dry_run=False, full_vacuum=full_vacuum)
+        data = report.to_dict()
+        return {
+            "dryRun": False,
+            "totalBytesReclaimed": int(data["total_bytes_reclaimed"]),
+            "totalReclaimedHuman": str(data["total_reclaimed_human"]),
+            "workspacesDeleted": int(data["workspaces_deleted"]),
+            "workspacesBytes": int(data["workspaces_bytes"]),
+            "snapshotsDeleted": int(data["snapshots_deleted"]),
+            "snapshotsBytes": int(data["snapshots_bytes"]),
+            "casBlobsDeleted": int(data["cas_blobs_deleted"]),
+            "casBytes": int(data["cas_bytes"]),
+            "vacuumMode": str(data["vacuum_mode"]),
+            "durationMs": int(data["duration_ms"]),
+            "errors": [str(error) for error in data["errors"]],
+        }
+
+    def _handle_storage_breakdown(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Return disk breakdown for `.hex/data` and active workspace build caches."""
+        if not isinstance(params, dict):
+            raise ValueError("maintenance/storageBreakdown params must be an object")
+        from harness_core.storage.maintenance import inspect_storage_and_caches
+
+        ws_raw = params.get("workspaceRoot") or params.get("workspace_root")
+        ws = Path(str(ws_raw)).resolve() if ws_raw else self.workspace_root
+        gc = self._resolve_gc()
+        return inspect_storage_and_caches(gc.data_dir, ws)
+
+    def _handle_clean_artifacts(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Preview or safely delete derived build caches inside the workspace."""
+        if not isinstance(params, dict):
+            raise ValueError("maintenance/cleanArtifacts params must be an object")
+        dry_run = bool(params.get("dryRun", True))
+        confirm = bool(params.get("confirm", False))
+        if not dry_run and not confirm:
+            raise ValueError("maintenance/cleanArtifacts requires confirm=true when dryRun=false")
+        ws_raw = params.get("workspaceRoot") or params.get("workspace_root")
+        ws = Path(str(ws_raw)).resolve() if ws_raw else self.workspace_root
+        targets_raw = params.get("targets") or []
+        if not isinstance(targets_raw, list):
+            raise ValueError("maintenance/cleanArtifacts targets must be a list")
+        force = bool(params.get("force", False))
+
+        from harness_core.storage.maintenance import clean_build_artifacts
+
+        return clean_build_artifacts(
+            ws,
+            targets=[str(t) for t in targets_raw if str(t).strip()] or None,
+            dry_run=dry_run,
+            force=force,
+        )
 
     def _ensure_tools_call_task(self) -> str:
         """Ledger task backing direct tools/call so gateway policy always applies."""
@@ -3278,6 +4460,10 @@ class ACPServer:
         if self._shutting_down:
             return summary
         self._shutting_down = True
+        try:
+            self._signal_stop()
+        except Exception as exc:
+            logger.debug("ACP shutdown signal cleanup failed: %s", exc)
 
         with self._lock:
             sessions = list(self.sessions.values())

@@ -217,6 +217,57 @@ class TestReActLoopResilience(unittest.TestCase):
         self.assertEqual(attempts_b, 1)
         self.assertEqual(session_b.retry_count, 0)
 
+    def test_retry_emits_model_retry_event_and_honors_cancel(self) -> None:
+        """Verify model_retry events emit progress details and backoff aborts on cancel."""
+        events: list[tuple[str, dict]] = []
+        attempts = 0
+
+        def transient_then_ok(messages: list[dict]) -> str:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise ProviderUnavailableError("Cloud provider 'gemini' returned HTTP 503: High demand")
+            return "<finish>Recovered</finish>"
+
+        loop = ReActLoop(
+            model_caller=transient_then_ok,
+            config=ReActConfig(
+                max_turns=2,
+                max_retries=2,
+                initial_retry_delay=0.01,
+                backoff_factor=1.5,
+                retry_jitter=0.0,
+                on_event=lambda name, data: events.append((name, data)),
+            ),
+        )
+        res = loop.run("Recover with progress")
+        self.assertTrue(res.success)
+        retry_events = [d for name, d in events if name == "model_retry"]
+        self.assertEqual(len(retry_events), 1)
+        self.assertEqual(retry_events[0]["attempt"], 1)
+        self.assertIn("HTTP 503", retry_events[0]["error"])
+
+        # Verify backoff aborts promptly when cancel_check flips True
+        cancel_flag = {"cancelled": False}
+
+        def always_503(messages: list[dict]) -> str:
+            cancel_flag["cancelled"] = True
+            raise ProviderUnavailableError("Cloud provider 'gemini' returned HTTP 503: UNAVAILABLE")
+
+        cancel_loop = ReActLoop(
+            model_caller=always_503,
+            config=ReActConfig(
+                max_turns=2,
+                max_retries=3,
+                initial_retry_delay=5.0,
+                retry_jitter=0.0,
+            ),
+            cancel_check=lambda: cancel_flag["cancelled"],
+        )
+        c_res = cancel_loop.run("Cancel during retry sleep")
+        self.assertFalse(c_res.success)
+        self.assertEqual(c_res.termination_reason, "canceled")
+
 
 class TestAnthropicThinkingAndToolTranslation(unittest.TestCase):
     """Test suite for Anthropic thinking block preservation/suppression and tool_result translation."""

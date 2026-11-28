@@ -211,6 +211,53 @@ class TestMultiTurnReActLoop(unittest.TestCase):
         self.assertEqual(tool_msgs[0]["name"], "read_file")
         self.assertEqual(tool_msgs[1]["name"], "write_file")
 
+    def test_peer_activity_suffix_is_appended_to_tool_observations(self) -> None:
+        peer_block = {
+            "relevance": "direct-overlap",
+            "peers": [{
+                "peer": "dev_peer", "relevance": "direct-overlap", "state": "RUNNING",
+                "claims": ["src/parser.py"], "contract_changes": [],
+            }],
+            "guidance": "Avoid editing while the peer claim is active.",
+        }
+
+        def mock_model(messages: list[dict]) -> str:
+            if mock_model.turn == 0:
+                mock_model.turn = 1
+                return (
+                    '<thought>Read the parser</thought>\n<tool_call>\n'
+                    '{"name": "read_file", "arguments": {"path": "src/parser.py"}}\n</tool_call>'
+                )
+            mock_model.turn = 2
+            return "<finish>done</finish>"
+
+        mock_model.turn = 0
+
+        def handle_read(ws: Path, args: dict) -> dict:
+            return {"ok": True, "content": "value = 1", "peer_activity": peer_block}
+
+        mock_gateway = MagicMock()
+        mock_gateway.tools = {
+            "read_file": ToolSpec(
+                tool_id="read_file", description="", risk_class=RiskClass.R0, handler=handle_read
+            ),
+        }
+
+        loop = ReActLoop(
+            model_caller=mock_model,
+            gateway=mock_gateway,
+            config=ReActConfig(max_turns=5),
+        )
+
+        session = loop.run("Read the parser file")
+        self.assertTrue(session.success)
+        tool_msgs = [m for m in loop.messages if m.get("role") == "tool"]
+        self.assertEqual(len(tool_msgs), 1)
+        self.assertIn('<observation tool="read_file">', tool_msgs[0]["observation"])
+        self.assertIn('<peer_activity relevance="direct-overlap">', tool_msgs[0]["observation"])
+        self.assertIn("Peer dev_peer — state RUNNING", tool_msgs[0]["observation"])
+        self.assertIn("value = 1", tool_msgs[0]["observation"])
+
     def test_natural_final_answer_termination(self) -> None:
         """Test termination when the model gives an answer without calling any tools."""
         def mock_model(messages: list[dict]) -> str:

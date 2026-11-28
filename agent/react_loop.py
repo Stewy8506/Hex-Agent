@@ -761,6 +761,8 @@ class ReActLoop:
 
         attempt = 0
         while True:
+            if self._is_cancelled():
+                raise MoACancelledError("Task cancelled")
             try:
                 return self._invoke_caller(messages)
             except Exception as exc:
@@ -773,7 +775,23 @@ class ReActLoop:
                         {"retry_count": self.retry_count},
                     )
                 delay = initial_delay * (backoff_factor ** attempt) + random.uniform(0, jitter)
-                time.sleep(delay)
+                err_preview = " ".join(str(exc).splitlines())[:160]
+                self._emit_event(
+                    "model_retry",
+                    {
+                        "attempt": attempt + 1,
+                        "max_retries": max_retries,
+                        "delay_seconds": round(delay, 2),
+                        "error": err_preview,
+                    },
+                )
+                remaining = max(0.0, float(delay))
+                while remaining > 0.0:
+                    if self._is_cancelled():
+                        raise MoACancelledError("Task cancelled during retry backoff")
+                    slice_sec = min(0.1, remaining)
+                    time.sleep(slice_sec)
+                    remaining -= slice_sec
                 attempt += 1
 
     @staticmethod
@@ -1878,7 +1896,17 @@ class ReActLoop:
                             pass
                     obs_content = f"<observation tool=\"{tool_res.name}\">\nError: {obs_payload}{avoid_hint}\n</observation>"
                 else:
-                    obs_content = f"<observation tool=\"{tool_res.name}\">\n{obs_payload}\n</observation>"
+                    peer_block_suffix = ""
+                    if isinstance(tool_res.output, dict) and tool_res.output.get("peer_activity"):
+                        try:
+                            from cloud.team_presence import render_peer_activity_block
+
+                            peer_block_suffix = (
+                                "\n\n" + render_peer_activity_block(tool_res.output["peer_activity"])
+                            )
+                        except Exception:
+                            peer_block_suffix = ""
+                    obs_content = f"<observation tool=\"{tool_res.name}\">\n{obs_payload}{peer_block_suffix}\n</observation>"
 
                 self.messages.append(
                     {

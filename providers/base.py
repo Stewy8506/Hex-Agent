@@ -176,6 +176,38 @@ def build_gemini_contents_and_system(
     return [{"role": "user", "parts": parts}], system_prompt
 
 
+def _sanitize_gemini_schema(schema: Any) -> Any:
+    """Ensure tool parameter schemas satisfy Gemini's FunctionDeclaration rules.
+
+    Gemini rejects ``type: "array"`` schemas that omit ``items`` (or pass an
+    empty ``items: {}``) as well as JSON-Schema meta keys like ``$schema``.
+    """
+    if not isinstance(schema, dict):
+        return schema
+    out: dict[str, Any] = {}
+    for key, val in schema.items():
+        if key in ("$schema", "$id"):
+            continue
+        if key == "additionalProperties" and isinstance(val, bool):
+            continue
+        if key == "properties" and isinstance(val, dict):
+            out[key] = {pk: _sanitize_gemini_schema(pv) for pk, pv in val.items()}
+        elif key == "items":
+            out[key] = _sanitize_gemini_schema(val)
+        elif key in ("anyOf", "oneOf", "allOf") and isinstance(val, list):
+            out[key] = [_sanitize_gemini_schema(item) for item in val]
+        else:
+            out[key] = val
+
+    schema_type = out.get("type")
+    is_array = isinstance(schema_type, str) and schema_type.strip().lower() == "array"
+    if is_array:
+        items = out.get("items")
+        if not isinstance(items, dict) or not items:
+            out["items"] = {"type": "string"}
+    return out
+
+
 def format_gemini_tools_and_config(
     norm_tools: list[dict[str, Any]],
     tool_choice: Any | None = None,
@@ -188,7 +220,7 @@ def format_gemini_tools_and_config(
                 {
                     "name": t["name"],
                     "description": t["description"],
-                    "parameters": t["parameters"],
+                    "parameters": _sanitize_gemini_schema(t["parameters"]),
                 }
                 for t in norm_tools
             ]

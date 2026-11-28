@@ -202,6 +202,16 @@ class ProjectRegistry:
 
         return None
 
+    def remove_project(self, name_or_path: str) -> ProjectRecord | None:
+        """Remove a project entry from the global registry without touching files on disk."""
+        rec = self.get_project(name_or_path)
+        if rec is None:
+            return None
+        removed = self._projects.pop(rec.path, None)
+        if removed is not None:
+            self._save()
+        return removed
+
     def find_name_matches(self, name: str) -> list[ProjectRecord]:
         """Return display-name matches so callers can explain ambiguous selection."""
         needle = name.strip().lower()

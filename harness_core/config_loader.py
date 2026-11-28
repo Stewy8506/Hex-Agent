@@ -449,6 +449,13 @@ def load_hex_environment(
                         if raw_beta is True or str(raw_beta).strip().lower() in ("true", "1", "yes", "on")
                         else "false"
                     )
+                if "telemetry_opt_in" in cloud_section:
+                    raw_telemetry = cloud_section["telemetry_opt_in"]
+                    cfg_props["HEX_TELEMETRY_ENABLED"] = (
+                        "true"
+                        if raw_telemetry is True or str(raw_telemetry).strip().lower() in ("true", "1", "yes", "on")
+                        else "false"
+                    )
 
     for k, v in cfg_props.items():
         if override or k not in os.environ or not os.environ[k].strip():

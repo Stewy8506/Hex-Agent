@@ -19,6 +19,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -162,6 +163,65 @@ class TestHexDoctor(unittest.TestCase):
             self.assertTrue(report.is_healthy)
             self.assertEqual(report.warnings, 3)
             self.assertEqual(report.errors, 0)
+
+
+    def test_credentials_are_presence_only_and_bundle_is_deterministic(self) -> None:
+        import zipfile
+        from harness_core.client.doctor import build_diagnostic_bundle, validate_diagnostic_archive
+
+        secret = "sk-doctor-test-secret-1234567890"
+        with patch.dict(os.environ, {"OPENAI_API_KEY": secret}):
+            checks = self.doctor.check_credentials()
+            rendered = "\n".join(check.message for check in checks)
+            self.assertIn("value hidden", rendered)
+            self.assertNotIn(secret[:4], rendered)
+            self.assertNotIn(secret[-4:], rendered)
+
+            report = DoctorReport(checks=[DoctorCheckResult(
+                name="Fixture", category="python", status="warning",
+                message=(
+                    f"key={secret} Bearer {secret} {secret} "
+                    f"https://user:pass@example.invalid/path?api_key={secret} "
+                    f"workspace={self.ws} home={Path.home()}"
+                ),
+            )])
+            first = build_diagnostic_bundle(report, self.ws / "first.zip", workspace_root=self.ws)
+            second = build_diagnostic_bundle(report, self.ws / "second.zip", workspace_root=self.ws)
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            validate_diagnostic_archive(first)
+            self.assertEqual(first.stat().st_mode & 0o777, 0o600)
+            with zipfile.ZipFile(first) as archive:
+                self.assertEqual(archive.namelist(), ["manifest.json", "report.json"])
+                content = archive.read("report.json").decode()
+                self.assertNotIn(secret, content)
+                self.assertNotIn("user:pass", content)
+                self.assertIn("<workspace>", content)
+                self.assertIn("<home>", content)
+                self.assertIn("<redacted-url>", content)
+
+    def test_bundle_rejects_secret_filenames_and_secret_bytes(self) -> None:
+        import zipfile
+        from harness_core.client.doctor import DiagnosticBundleError, validate_diagnostic_archive
+
+        secret = "sk-archive-test-secret-1234567890"
+        with patch.dict(os.environ, {"OPENAI_API_KEY": secret}):
+            for name, data in (("credentials.env", b"safe"), ("report.json", secret.encode())):
+                path = self.ws / "unsafe.zip"
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr(name, data)
+                with self.assertRaisesRegex(DiagnosticBundleError, "filename" if name != "report.json" else "secret scan"):
+                    validate_diagnostic_archive(path)
+
+    def test_doctor_bundle_cli_is_local_only(self) -> None:
+        target = self.ws / "cli.zip"
+        with patch("harness_core.client.doctor.HexDoctor.run_diagnostics", return_value=DoctorReport()), \
+             patch("harness_core.client.doctor.build_diagnostic_bundle", return_value=target), \
+             patch("pathlib.Path.read_bytes", return_value=b"fixture"):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = cli_main(["doctor", "--workspace", str(self.ws), "--bundle", str(target), "--no-color"])
+        self.assertEqual(code, 0)
+        self.assertIn("local only; not uploaded", output.getvalue())
 
 
 class TestRecipeDetection(unittest.TestCase):

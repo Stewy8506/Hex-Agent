@@ -1,41 +1,46 @@
 # `tests`
 
-**Python subsystem unit, integration, contract, and packaging test suites (`151` `test_*.py` files across `16` subpackages).**
+Python subsystem unit, integration, protocol-contract, privacy, and packaging tests for HEX Agent.
 
-Configured via `[tool.pytest.ini_options] testpaths = ["tests"]` in [`pyproject.toml`](../pyproject.toml).
+Pytest is configured in [`pyproject.toml`](../pyproject.toml) with `testpaths = ["tests"]`. Test files are grouped by subsystem; exact file and test counts intentionally live in test output rather than this document.
 
 ## Structure
 
 | Subpackage / Folder | Focus |
 | :--- | :--- |
-| `fixtures/acp_wire/` | Canonical JSONL wire traces (`turn_nonstreamed.jsonl`, `turn_streamed.jsonl`) captured from `hex_cli/acp.py` and shared with Rust client test suites. |
-| `capabilities/` (12) | Browser/vision, path authority, Discord/Telegram gateways, mobile reaction listener, Git autopilot, GitHub Actions, voice TTS/STT, web search, webhooks. |
-| `client/` (29) | CLI, ACP server/context/config/feed fidelity/session management/wire contract (`test_acp_wire_contract.py --regenerate`), REPL console, Rust TUI launcher, auto-setup, doctor, pure ASGI/HTTP server, command catalog parity. |
-| `cloud/` (5) | `hex-backend` integration, Ed25519 signed envelopes, cloud sessions, WebSocket `SignalLink`, update & remote config evaluation. |
-| `cognition/` (17) | A-MEM CRUD, AST-scoped JIT memory & staleness, curated memory caps, PromptBuilder 5-slot KV-cache freezing, repetition sentry, context compressor, soul manager, reflection, title synthesis. |
-| `configuration/` (1) | Config YAML / `.env` loading and overrides (`test_config_parsing.py`). |
-| `core/` (23) | Orchestrator state transitions, ReAct loop/cancellation/resilience, MoA, approval leases & bindings, subagent delegation/deadlines, DAG replanning, durable compaction, journal replay, mandatory gateway boundary, reasoning effort. |
-| `integration/` (13) | End-to-end ACP approval bridge, Antigravity OAuth, CoW recursion/sync, Harness2 benchmark adapter & sweeps, memory isolation, audit & two-tier compression benchmarks. |
-| `lsp/` (2) | Zero-dependency LSP stdio client and gateway repair integration. |
-| `models/` (3) | `CredentialPool` 429 rotation/blackholing, local inference socket probes, `model_metadata` lookups. |
-| `packaging/` (4) | Install contract, wheel/editable mapping checks, `hex uninstall`, and version identity parity. |
-| `platform/` (2) | Shared `SystemDiagnostics`/`HardwareProfile` services and cross-platform shell resolution. |
-| `providers/` (4) | Antigravity OAuth/provider, extended 26-provider specs, local/MLX providers. |
-| `runtime/` (4) | Persistent `CodeKernel`, `ProcessRegistry`, `TaskScheduler`, `DaemonInstaller`, `WorkerDaemon`. |
-| `skills/` (6) | Bundled skill resource resolution, env hardening, `SkillCompiler`, `verify:` hooks, SkillSpector AST + OSV scanning. |
-| `storage/` (14) | Dual SQLite/PostgreSQL ledger, claim transactions, CoW providers, Alembic migrations, GC, sandbox isolation, FTS5 search, backup, timeline rewind, OS Keychain vault. |
-| `tools/` (12) | Confined filesystem tools, code kernel & process gateway tools, Graphify AST/polyglot blast radius, MCP client & discovery. |
+| `fixtures/acp_wire/` | Canonical JSONL traces captured from `hex_cli/acp.py` and replayed by the Python and Rust client suites. |
+| `capabilities/` | Browser/vision, path authority, chat gateways, Git automation, GitHub Actions, search, webhooks, and other capability boundaries. |
+| `client/` | CLI and ACP behavior: sessions, projects, providers, configuration, Teams, vault, cloud services, notifications, feed fidelity, tool policy, retention, wire contracts, console/TUI behavior, production HTTP/SSE, diagnostics, and command-catalog parity. |
+| `cloud/` | Backend clients, signed envelopes, device trust, signaling, WebSocket/QUIC/WebRTC/relay transports, personal ledger/cognition sync, registry/integrations, privacy clients, Teams runtime/control plane/scopes/fast lane/approvals/outbox/replication/history/transport, and provider-key vault. |
+| `cognition/` | A-MEM CRUD, AST-scoped memory and staleness, memory lifecycle, prompt construction, repetition detection, context compaction, identity, reflection, and title synthesis. |
+| `configuration/` | YAML and environment loading, overrides, and configuration boundaries. |
+| `core/` | Orchestrator transitions, ReAct execution/cancellation/resilience, MoA, approval leases, subagents, DAG replanning, compaction, journal replay, mandatory gateway enforcement, and reasoning effort. |
+| `integration/` | End-to-end approval, provider, CoW, benchmark-adapter, memory-isolation, audit, and compression flows. |
+| `lsp/` | stdio language-server client and gateway repair integration. |
+| `models/` | Credential-pool rotation/blackholing, local inference discovery, and model metadata. |
+| `packaging/` | Wheel/editable package mappings, installer contract, uninstall behavior, and version identity. |
+| `platform/` | Hardware/system diagnostics and cross-platform shell resolution. |
+| `providers/` | Provider authentication, provider catalog, local/MLX integrations, endpoint behavior, and the dormant inference gateway. |
+| `runtime/` | Code kernel, process registry, scheduler, OS daemon installer, and worker lifecycle. |
+| `skills/` | Bundled resources, environment hardening, skill compilation and verification hooks, SkillSpector AST/OSV gates, and quarantine behavior. |
+| `storage/` | SQLite/PostgreSQL ledger behavior, claims and fencing, CoW providers, migrations, GC, sandbox isolation, search, backup, project registry, timeline rewind, and OS-keychain storage. |
+| `tools/` | Confined filesystem/process/code-kernel tools, Graphify AST and blast-radius analysis, and MCP discovery/journaling. |
 
 ## Running Tests
 
 ```bash
-# Requires editable install from repository root:
+# Requires an editable install from the repository root.
 python -m pip install -e ".[full]"
 
-# Run full Python suite
+# Full Python suite
 python -m pytest tests -v
 
-# Run a single subsystem or regenerate shared ACP fixtures
+# Focused subsystem
 python -m pytest tests/client/ -v
+python -m pytest tests/cloud/ -v
+
+# Regenerate shared ACP wire fixtures
 python tests/client/test_acp_wire_contract.py --regenerate
 ```
+
+Rust tests stay with their crates. Run `cargo test -p hex-protocol` and, from the sibling desktop repository, `cargo test -p hex-desktop`. The desktop's GPUI tests verify protocol and interaction logic; native visual quality remains manual QA.

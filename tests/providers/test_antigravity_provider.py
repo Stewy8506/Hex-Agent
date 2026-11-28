@@ -446,6 +446,62 @@ class TestAntigravityOAuthAndProvider(unittest.TestCase):
         self.assertEqual(resolved.access_token, "ya29.fresh_pkce_tok")
         self.assertEqual(resolved.project_id, "fresh-pkce-proj")
 
+    def test_resolve_credential_adopts_unexpired_ide_over_expired_hex_auth(self) -> None:
+        """Expired antigravity_auth.json yields to an active IDE state.vscdb token and records refresh errors."""
+        vscdb_path = self.root / "state.vscdb"
+        conn = sqlite3.connect(vscdb_path)
+        conn.execute("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value BLOB)")
+        conn.execute(
+            "INSERT INTO ItemTable (key, value) VALUES (?, ?)",
+            ("antigravityUnifiedStateSync.oauthToken", "ya29.ide_fresh_tok:1//ide_refresh_tok"),
+        )
+        conn.commit()
+        conn.close()
+
+        auth_file = self.root / "antigravity_auth.json"
+        expired_cred = AntigravityCredential(
+            access_token="ya29.expired_file_tok",
+            refresh_token="1//expired_file_refresh",
+            expires_at_ms=int((time.time() - 3600) * 1000),
+            project_id="stale-proj",
+            source="env",
+        )
+
+        def fail_refresh(url: str, headers: dict[str, str], body: bytes | None, method: str) -> tuple[int, bytes]:
+            return 400, b'{"error":"invalid_request","error_description":"Could not determine client ID"}'
+
+        mgr = AntigravityOAuthManager(
+            auth_file=auth_file,
+            ide_db_paths=[vscdb_path],
+            external_auth_paths=[],
+            http_transport=fail_refresh,
+            allow_keychain=False,
+        )
+        mgr.save_credential(expired_cred)
+
+        with patch.dict(os.environ, {}, clear=True):
+            resolved = mgr.resolve_credential(auto_refresh=True)
+        self.assertIsNotNone(resolved)
+        assert resolved is not None
+        self.assertEqual(resolved.access_token, "ya29.ide_fresh_tok")
+        self.assertIn("antigravity_ide_vscdb", resolved.source)
+        self.assertFalse(resolved.is_expired())
+
+        # Without IDE fallback, expired token records last_refresh_error
+        mgr_no_ide = AntigravityOAuthManager(
+            auth_file=auth_file,
+            ide_db_paths=[],
+            external_auth_paths=[],
+            http_transport=fail_refresh,
+            allow_keychain=False,
+        )
+        with patch.dict(os.environ, {}, clear=True):
+            stale_resolved = mgr_no_ide.resolve_credential(auto_refresh=True)
+        self.assertIsNotNone(stale_resolved)
+        assert stale_resolved is not None
+        self.assertTrue(stale_resolved.is_expired())
+        self.assertIn("Could not determine client ID", mgr_no_ide.last_refresh_error or "")
+
 
 if __name__ == "__main__":
     unittest.main()

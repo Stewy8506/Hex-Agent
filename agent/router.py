@@ -286,6 +286,13 @@ class TwoTierModelRouter:
             resolved_cloud_model.lower().startswith(("antigravity/", "google/antigravity-"))
         ):
             self.cloud_provider = AntigravityModelProvider(model_id=resolved_cloud_model)
+        elif resolved_provider_type in ("hex_gateway", "hex-gateway", "hex_gateway_provider"):
+            from cloud.session import CloudAccountManager
+            from harness_core.providers.hex_gateway_provider import HexGatewayProvider
+
+            self.cloud_provider = HexGatewayProvider(
+                access_token_provider=CloudAccountManager().access_token
+            )
         elif resolved_provider_type:
             # Explicit provider configured by user; respect authoritative choice
             self.cloud_provider = CloudModelProvider(
@@ -428,8 +435,17 @@ class TwoTierModelRouter:
         norm = provider_type.strip().lower()
         target_model = model_id or self.cloud_model_id
         target_base_url = base_url or os.getenv("HEX_CLOUD_BASE_URL")
+        if self.profile == "local" and norm not in ("local", "ollama", "lmstudio"):
+            self.profile = "hybrid"
         if norm in ("antigravity", "google-antigravity", "google_antigravity", "agy"):
             self.cloud_provider = AntigravityModelProvider(model_id=target_model)
+        elif norm in ("hex_gateway", "hex-gateway", "hex_gateway_provider"):
+            from cloud.session import CloudAccountManager
+            from harness_core.providers.hex_gateway_provider import HexGatewayProvider
+
+            self.cloud_provider = HexGatewayProvider(
+                access_token_provider=CloudAccountManager().access_token
+            )
         else:
             self.cloud_provider = CloudModelProvider(
                 provider_type=norm,

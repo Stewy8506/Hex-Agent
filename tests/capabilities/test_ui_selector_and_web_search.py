@@ -70,6 +70,19 @@ class TestUISelector(unittest.TestCase):
             val = prompt_secret(prompt="Secret: ", stream_in=in_buf, stream_out=out_buf)
         self.assertEqual(val, "super-secret-key-123")
 
+    def test_prompt_secret_strips_bracketed_paste_ansi(self) -> None:
+        fake_stdin = MagicMock()
+        fake_stdin.isatty.return_value = True
+        fake_stdin.fileno.return_value = 0
+        fake_stdout = io.StringIO()
+        pasted = list("\x1b[200~sk-live-pasted-999\x1b[201~\n")
+        with patch("termios.tcgetattr", return_value=[]), patch("termios.tcsetattr"), patch("tty.setraw"):
+            with patch("sys.stdin.read", side_effect=pasted):
+                val = prompt_secret(prompt="Secret: ", stream_in=fake_stdin, stream_out=fake_stdout)
+        self.assertEqual(val, "sk-live-pasted-999")
+        self.assertNotIn("200~", val)
+        self.assertNotIn("00~", val)
+
     def test_interactive_select_option_navigation(self) -> None:
         fake_stdin = MagicMock()
         fake_stdin.isatty.return_value = True

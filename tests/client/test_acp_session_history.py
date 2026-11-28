@@ -51,7 +51,11 @@ def test_exact_legacy_migration_restart_list_and_sequence(tmp_path):
     ] + [{"role": "user", "content": "other shape", "response": None}]
     path = legacy(server, "legacy", records)
     listed = request(server, "session/list", {})["result"]["sessions"]
-    assert listed == [{
+    assert len(listed) == 1
+    assert isinstance(listed[0]["updated_at"], float)
+    assert listed[0]["updated_at"] >= 42.5
+    listed_without_updated = [{k: v for k, v in listed[0].items() if k != "updated_at"}]
+    assert listed_without_updated == [{
         "sessionId": "legacy",
         "cwd": str(tmp_path.resolve()),
         "model": "test-model",
@@ -657,3 +661,30 @@ def test_cancel_during_paged_final_delivery_never_restores_a_huge_ready_delta(tm
     assert response["result"]["content"][0]["text"] == source[:4096] + "\n[Full response: /history-turn 0 response]"
     assert len(json.dumps(response).encode("utf-8")) < 64 * 1024
     assert sess.history[-1]["response"] == source
+
+
+def test_updated_at_changes_only_on_prompt_not_load_or_metadata(tmp_path):
+    orch = RecordingOrchestrator()
+    server = ACPServer(orchestrator=orch, workspace_root=tmp_path)
+    sess = ACPSession(
+        session_id="old_chat",
+        workspace_root=tmp_path,
+        created_at=1000.0,
+        updated_at=2000.0,
+        history=[{"prompt": "hi", "response": "hello", "status": "completed", "duration": 1.2}],
+    )
+    server.sessions["old_chat"] = sess
+    server._persist_session(sess)
+
+    # Opening / loading / listing / renaming / pinning must not bump updated_at.
+    request(server, "session/load", {"sessionId": "old_chat"})
+    request(server, "session/rename", {"sessionId": "old_chat", "title": "Renamed"})
+    request(server, "session/pin", {"sessionId": "old_chat", "pinned": False})
+    listed_before = request(server, "session/list", {})["result"]["sessions"]
+    assert listed_before[0]["updated_at"] == 2000.0
+
+    # Sending a prompt advances updated_at.
+    with patch.object(orch, "execute_task", return_value={"status": "SUCCEEDED", "deliverable": "ok"}):
+        request(server, "session/prompt", {"sessionId": "old_chat", "prompt": "next"})
+    listed_after = request(server, "session/list", {})["result"]["sessions"]
+    assert listed_after[0]["updated_at"] > 2000.0

@@ -39,7 +39,7 @@ from harness_core.providers.registry import (
     get_provider_spec,
     list_providers,
 )
-from harness_core.client.ui_selector import prompt_secret, select_option
+from harness_core.client.ui_selector import prompt_secret, sanitize_pasted_input, select_option
 
 
 HEX_BANNER = r"""
@@ -51,6 +51,29 @@ HEX_BANNER = r"""
   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝
   HEX Agent
 """
+
+
+def _prompt_custom_base_url(default_url: str, display_name: str) -> str:
+    """Prompt for a custom OpenAI-compatible base URL with scheme and /v1 checks."""
+    fallback = default_url or "http://localhost:8000/v1"
+    while True:
+        entered = sanitize_pasted_input(
+            input(f"  Enter {display_name} Base URL (default: {fallback}): ")
+        ).strip()
+        candidate = (entered or fallback).rstrip("/")
+        if candidate.startswith(("http://", "https://")):
+            url_lower = candidate.lower()
+            looks_local = any(
+                h in url_lower for h in ("localhost", "127.0.0.1", "0.0.0.0", ":11434", ":1234", ":8000", ":8080", ":5000")
+            )
+            if looks_local and not url_lower.endswith("/v1"):
+                ans = sanitize_pasted_input(
+                    input(f"  Local server URL '{candidate}' doesn't end with /v1. Add /v1? [Y/n]: ")
+                ).strip().lower()
+                if ans in ("", "y", "yes"):
+                    candidate = f"{candidate}/v1"
+            return candidate
+        print(f"  ✖ Invalid URL '{candidate}' — must start with http:// or https://.")
 
 
 def _probe_antigravity_token(token: str) -> bool:
@@ -161,7 +184,10 @@ def run_onboard_wizard(
     else:
         print("  Local Acceleration: Host CPU (Cross-platform standard)")
     if ag_cred and (ag_cred.access_token or ag_cred.refresh_token):
-        print(f"  Antigravity Quota:  Detected ({ag_cred.source}) — Ready for subscription quota routing")
+        if ag_cred.is_expired():
+            print(f"  Antigravity Quota:  Expired ({ag_cred.source}) — Re-authentication required")
+        else:
+            print(f"  Antigravity Quota:  Detected ({ag_cred.source}) — Ready for subscription quota routing")
     else:
         print("  Antigravity Quota:  Ready to link via `hex auth antigravity`")
     print("=" * 64)
@@ -264,7 +290,7 @@ def run_onboard_wizard(
         telegram_token = ""
         discord_token = ""
         if not target_provider and not existing_provider:
-            if ag_cred and (ag_cred.access_token or ag_cred.refresh_token):
+            if ag_cred and not ag_cred.is_expired() and (ag_cred.access_token or ag_cred.refresh_token):
                 cloud_provider = "antigravity"
                 cloud_model_id = "gemini-2.5-pro"
                 model_profile = "antigravity_hybrid" if profile.is_apple_silicon else "antigravity"
@@ -481,19 +507,30 @@ def run_onboard_wizard(
                 print(f"  ✓ Retaining currently configured provider: {cloud_provider} ({cloud_model_id})\n")
             elif selected_provider_key == "antigravity":
                 cloud_provider = "antigravity"
+                cloud_base_url = ""
                 model_profile = "antigravity_hybrid" if profile.is_apple_silicon else "antigravity"
                 provider_title = "Google Antigravity"
 
                 if antigravity_token:
                     if ag_cred and ag_cred.access_token:
                         antigravity_token = ag_cred.access_token
+                    ag_is_expired = bool(ag_cred and ag_cred.is_expired())
                     tok_preview = antigravity_token[:12] if len(antigravity_token) > 12 else antigravity_token
+                    keep_label = (
+                        f"Use stored Antigravity session ({tok_preview}... — EXPIRED, re-auth needed)"
+                        if ag_is_expired
+                        else f"Use currently configured Antigravity session ({tok_preview}...)"
+                    )
                     auth_options: list[tuple[str, str]] = [
-                        ("keep", f"Use currently configured Antigravity session ({tok_preview}...)"),
+                        ("keep", keep_label),
                         ("browser", "Sign in with Google in browser (Browser PKCE OAuth 2.0)"),
                         ("manual", "Enter OAuth token manually (ya29... / 1//...)"),
                     ]
-                    a_idx = select_option("Google Antigravity Authentication:", auth_options, default_index=0)
+                    a_idx = select_option(
+                        "Google Antigravity Authentication:",
+                        auth_options,
+                        default_index=1 if ag_is_expired else 0,
+                    )
                     chosen_auth = auth_options[a_idx][0]
 
                     if chosen_auth == "keep":
@@ -502,9 +539,18 @@ def run_onboard_wizard(
                                 refreshed = ag_mgr.resolve_credential(auto_refresh=True)
                                 if refreshed and refreshed.access_token:
                                     antigravity_token = refreshed.access_token
+                                    ag_cred = refreshed
+                                    ag_is_expired = refreshed.is_expired()
                             except Exception:
                                 pass
-                        print("  ✓ Keeping currently configured Antigravity session.\n")
+                        if ag_is_expired:
+                            err_hint = getattr(ag_mgr, "last_refresh_error", None)
+                            if err_hint:
+                                print(f"  ⚠ Stored session is expired and could not auto-refresh: {err_hint}")
+                            else:
+                                print("  ⚠ Keeping expired Antigravity session; live API calls may return 401.\n")
+                        else:
+                            print("  ✓ Keeping currently configured Antigravity session.\n")
                     elif chosen_auth == "browser":
                         ag_client_id = (
                             os.getenv("HEX_ANTIGRAVITY_CLIENT_ID")
@@ -613,13 +659,15 @@ def run_onboard_wizard(
                     print(f"  ✓ Active model selected: {cloud_model_id}\n")
                 else:
                     print(f"  ℹ [Offline/Manual Entry] Live model discovery was unavailable for {provider_title}.")
-                    default_mid = existing_model_id or "gemini-3-flash"
+                    same_ag_mid = existing_model_id if existing_provider == "antigravity" else ""
+                    default_mid = same_ag_mid or "gemini-2.5-pro"
                     manual_mid = input(f"  Enter {provider_title} Model ID (default: {default_mid}): ").strip()
                     cloud_model_id = manual_mid or default_mid
                     print(f"  ✓ Active model configured (offline mode): {cloud_model_id}\n")
 
             elif selected_provider_key == "local":
                 cloud_provider = "local"
+                cloud_base_url = ""
                 model_profile = "local"
                 provider_title = "Local"
 
@@ -661,7 +709,11 @@ def run_onboard_wizard(
                 )
                 provider_title = spec.display_name
                 cloud_provider = spec.id
-                model_profile = "local" if spec.is_local else ("hybrid" if profile.is_apple_silicon else "cloud")
+                model_profile = (
+                    "local"
+                    if spec.id == "local"
+                    else ("hybrid" if profile.is_apple_silicon else "cloud")
+                )
 
                 # Resolve existing key
                 current_key = spec.resolve_api_key()
@@ -672,7 +724,22 @@ def run_onboard_wizard(
                             break
 
                 # Handle API Key
-                if spec.is_local:
+                if spec.id == "custom":
+                    env_name = spec.env_vars[0] if spec.env_vars else "HEX_CUSTOM_API_KEY"
+                    if not current_key:
+                        api_key = prompt_secret(
+                            f"Enter {spec.display_name} API Key ({env_name}, or press Enter if none): "
+                        )
+                    else:
+                        k_prev = f"...{current_key[-4:]}" if len(current_key) >= 4 else "configured"
+                        new_key = prompt_secret(
+                            f"Enter {spec.display_name} API Key (Press Enter to keep {k_prev}, or '-' to clear): "
+                        )
+                        if new_key.strip() == "-":
+                            api_key = ""
+                        else:
+                            api_key = new_key.strip() if new_key.strip() else current_key
+                elif spec.is_local:
                     api_key = current_key or ""
                 else:
                     if spec.signup_url:
@@ -696,15 +763,15 @@ def run_onboard_wizard(
                     gemini_key = api_key
 
                 # Handle Base URL
-                if spec.id in ("custom", "ollama", "lmstudio") or (existing_base_url and existing_provider == spec.id):
-                    def_url = existing_base_url or spec.default_base_url or ""
+                same_provider_base_url = existing_base_url if existing_provider == spec.id else ""
+                if spec.id in ("custom", "ollama", "lmstudio") or same_provider_base_url:
+                    def_url = same_provider_base_url or spec.default_base_url or ""
                     if spec.id == "custom":
-                        entered_url = input(
-                            f"  Enter {spec.display_name} Base URL (default: {def_url or 'http://localhost:8000/v1'}): "
-                        ).strip()
-                        cloud_base_url = entered_url or def_url or "http://localhost:8000/v1"
+                        cloud_base_url = _prompt_custom_base_url(def_url, spec.display_name)
                     elif spec.is_local:
-                        entered_url = input(f"  Enter {spec.display_name} Base URL (Press Enter for '{def_url}'): ").strip()
+                        entered_url = sanitize_pasted_input(
+                            input(f"  Enter {spec.display_name} Base URL (Press Enter for '{def_url}'): ")
+                        ).strip()
                         cloud_base_url = entered_url or def_url
                     else:
                         cloud_base_url = def_url
@@ -720,7 +787,10 @@ def run_onboard_wizard(
                         discovered_models = fetch_available_models(spec.id, api_key=api_key)
                 except Exception as exc:
                     print(f"  ⚠ Live model query failed: {exc}")
-                    discovered_models = list(spec.curated_models) if spec and spec.curated_models else []
+                    if spec.id == "custom":
+                        discovered_models = []
+                    else:
+                        discovered_models = list(spec.curated_models) if spec and spec.curated_models else []
 
                 model_options = []
                 if existing_model_id and existing_provider == spec.id:
@@ -733,15 +803,23 @@ def run_onboard_wizard(
                 for mid, mlabel in (discovered_models or []):
                     if mid != existing_model_id:
                         model_options.append((mid, mlabel))
+                if model_options and spec.id == "custom":
+                    model_options.append(("__manual__", "Enter a model ID manually..."))
 
+                same_provider_mid = existing_model_id if existing_provider == spec.id else ""
                 if model_options:
                     m_idx = select_option(f"Select Primary {provider_title} Model:", model_options, default_index=0)
                     chosen_mid = model_options[m_idx][0]
-                    cloud_model_id = existing_model_id if chosen_mid == "keep" else chosen_mid
+                    if chosen_mid == "__manual__":
+                        default_mid = same_provider_mid or spec.default_model
+                        manual_mid = input(f"  Enter {provider_title} Model ID (default: {default_mid}): ").strip()
+                        cloud_model_id = manual_mid or default_mid
+                    else:
+                        cloud_model_id = existing_model_id if chosen_mid == "keep" else chosen_mid
                     print(f"  ✓ Active model selected: {cloud_model_id}\n")
                 else:
                     print(f"  ℹ [Offline/Manual Entry] Live model discovery was unavailable for {provider_title}.")
-                    default_mid = existing_model_id or spec.default_model
+                    default_mid = same_provider_mid or spec.default_model
                     manual_mid = input(f"  Enter {provider_title} Model ID (default: {default_mid}): ").strip()
                     cloud_model_id = manual_mid or default_mid
                     print(f"  ✓ Active model configured (offline mode): {cloud_model_id}\n")
@@ -906,6 +984,8 @@ def run_onboard_wizard(
     creds_dict["HEX_COMPRESSOR_MODE"] = compressor_mode
     if cloud_base_url:
         creds_dict["HEX_CLOUD_BASE_URL"] = cloud_base_url
+    else:
+        creds_dict.pop("HEX_CLOUD_BASE_URL", None)
     if antigravity_token:
         creds_dict["HEX_ANTIGRAVITY_TOKEN"] = antigravity_token
     if ag_cred and ag_cred.refresh_token:
@@ -916,8 +996,11 @@ def run_onboard_wizard(
         creds_dict["OPENAI_API_KEY"] = openai_key
     if gemini_key:
         creds_dict["GEMINI_API_KEY"] = gemini_key
-    if active_provider_key and active_provider_key_var:
-        creds_dict[active_provider_key_var] = active_provider_key
+    if active_provider_key_var:
+        if active_provider_key:
+            creds_dict[active_provider_key_var] = active_provider_key
+        elif cloud_provider == "custom":
+            creds_dict.pop(active_provider_key_var, None)
     if reasoning_effort:
         creds_dict["HEX_REASONING_EFFORT"] = reasoning_effort
     creds_dict["HEX_WEB_SEARCH_PROVIDER"] = web_search_provider
@@ -997,6 +1080,13 @@ webhooks:
     import yaml as _yaml
 
     template_data = _yaml.safe_load(config_yaml)
+    if not cloud_base_url and config_file.is_file():
+        try:
+            existing_on_disk = parse_config_yaml(config_file)
+            if isinstance(existing_on_disk.get("model"), dict) and "cloud_base_url" in existing_on_disk["model"]:
+                template_data.setdefault("model", {})["cloud_base_url"] = ""
+        except Exception:
+            pass
     update_config_yaml(config_file, template_data, header="# HEX Agent Configuration")
 
     # Hydrate current running process environment immediately
@@ -1008,6 +1098,8 @@ webhooks:
         print("✓ Model setup completed successfully!")
         print(f"  • Primary Provider: {cloud_provider}")
         print(f"  • Selected Model:   {cloud_model_id}")
+        if cloud_base_url:
+            print(f"  • Endpoint URL:     {cloud_base_url}")
         print(f"  • Profile:          {model_profile}")
         print(f"  • Configuration:    {config_file}")
         print("=" * 64)

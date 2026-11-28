@@ -25,7 +25,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 logger = logging.getLogger(__name__)
 
@@ -261,6 +261,7 @@ class HarnessOrchestrator:
         moa_config: Any | None = None,
         demo_mode: bool = False,
         config_dir: Path | str | None = None,
+        team_turn_hook: Any | None = None,
     ):
         if str(data_dir) == ":memory:":
             self._temp_mem_dir = tempfile.TemporaryDirectory(prefix="harness_mem_")
@@ -279,6 +280,8 @@ class HarnessOrchestrator:
             pass
         self.repair_patch_generator = repair_patch_generator
         self.webhook_notifier = webhook_notifier
+        self.team_turn_hook = team_turn_hook
+        self.team_presence_hook: Any | None = None
         if self.webhook_notifier is None:
             from harness_core.capabilities.webhooks import notification_categories
             from harness_core.config_loader import parse_config_yaml
@@ -505,6 +508,7 @@ class HarnessOrchestrator:
                 attempt_id=attempt_id,
                 terminal_reason="Canceled by operator; execution stopped at a cooperative checkpoint",
             )
+            self._notify_team_state(task_id, TaskState.CANCELED.value)
         return task or self.ledger.get_task(task_id)
 
     def shutdown(self) -> None:
@@ -1068,6 +1072,7 @@ class HarnessOrchestrator:
                     ledger_ref.transition_task(
                         active_task_id, TaskState.RUNNING, reason_code="REACT_LOOP_START"
                     )
+                    self._notify_team_state(active_task_id, TaskState.RUNNING.value)
             except Exception:
                 pass
         elif hasattr(self, "ledger") and self.ledger is not None and not resuming_same_task:
@@ -1092,16 +1097,126 @@ class HarnessOrchestrator:
                         TaskState.RUNNING,
                         reason_code="REACT_LOOP_START",
                     )
+                    self._notify_team_state(active_task_id, TaskState.RUNNING.value)
             except Exception:
                 pass
 
         # Build model caller with router and deterministic fallback
         demo = bool(self.demo_mode if demo_mode is None else demo_mode)
+        turn_stream_state = {"plain_emitted": False, "saw_think": False}
+
+        class _ReActStreamFilter:
+            """Streams `<think>` reasoning and plain/finish answer deltas live
+            while suppressing XML `<tool_call>` blocks."""
+
+            def __init__(self, sink: Callable[[str], None]) -> None:
+                from harness_core.cognition.memory import StreamingContextScrubber
+
+                self._sink = sink
+                self._scrubber = StreamingContextScrubber()
+                self._buf = ""
+                self._mode = "normal"  # "normal" | "think" | "tool_call"
+                self.plain_emitted = False
+                self.saw_think = False
+
+            def _emit_plain(self, text: str) -> None:
+                cleaned = self._scrubber.feed(text)
+                if cleaned:
+                    self.plain_emitted = True
+                    self._sink(cleaned)
+
+            def _emit_think(self, text: str) -> None:
+                if text:
+                    self.saw_think = True
+                    self._sink(f"<think>{text}</think>")
+
+            def feed(self, chunk: str) -> None:
+                if not chunk:
+                    return
+                self._buf += chunk
+                while self._buf:
+                    if self._mode == "tool_call":
+                        end_idx = self._buf.lower().find("</tool_call>")
+                        if end_idx == -1:
+                            if len(self._buf) > 16:
+                                self._buf = self._buf[-16:]
+                            break
+                        self._buf = self._buf[end_idx + len("</tool_call>"):]
+                        self._mode = "normal"
+                        continue
+
+                    if self._mode == "think":
+                        lower = self._buf.lower()
+                        end_idx = -1
+                        end_len = 0
+                        for tag in ("</think>", "</thought>"):
+                            idx = lower.find(tag)
+                            if idx != -1 and (end_idx == -1 or idx < end_idx):
+                                end_idx = idx
+                                end_len = len(tag)
+                        if end_idx == -1:
+                            safe_len = max(0, len(self._buf) - 10)
+                            if safe_len:
+                                self._emit_think(self._buf[:safe_len])
+                                self._buf = self._buf[safe_len:]
+                            break
+                        self._emit_think(self._buf[:end_idx])
+                        self._buf = self._buf[end_idx + end_len:]
+                        self._mode = "normal"
+                        continue
+
+                    lower = self._buf.lower()
+                    tags = [
+                        ("<think>", "think"),
+                        ("<thought>", "think"),
+                        ("<tool_call>", "tool_call"),
+                        ("<finish>", "finish_open"),
+                        ("</finish>", "finish_close"),
+                    ]
+                    next_idx = -1
+                    next_kind = ""
+                    next_len = 0
+                    for tag, kind in tags:
+                        idx = lower.find(tag)
+                        if idx != -1 and (next_idx == -1 or idx < next_idx):
+                            next_idx = idx
+                            next_kind = kind
+                            next_len = len(tag)
+                    if next_idx == -1:
+                        # Hold back short potential partial tag prefix at `<`
+                        lt = self._buf.rfind("<")
+                        if lt != -1 and len(self._buf) - lt < 12:
+                            if lt > 0:
+                                self._emit_plain(self._buf[:lt])
+                                self._buf = self._buf[lt:]
+                            break
+                        self._emit_plain(self._buf)
+                        self._buf = ""
+                        break
+                    if next_idx > 0:
+                        self._emit_plain(self._buf[:next_idx])
+                    self._buf = self._buf[next_idx + next_len:]
+                    if next_kind in ("think", "tool_call"):
+                        self._mode = next_kind
+
+            def flush(self) -> None:
+                if self._buf:
+                    if self._mode == "think":
+                        self._emit_think(self._buf)
+                    elif self._mode == "normal":
+                        self._emit_plain(self._buf)
+                    self._buf = ""
+                rem = self._scrubber.flush()
+                if rem:
+                    self.plain_emitted = True
+                    self._sink(rem)
 
         def _react_model_caller(
             messages: list[dict[str, Any]],
             tools: list[dict[str, Any]] | None = None,
         ) -> Any:
+            turn_stream_state["plain_emitted"] = False
+            turn_stream_state["saw_think"] = False
             # 1. Try router if available and configured with active provider.
             # Without explicit demo mode, inference unavailable/outage/empty must
             # fail loudly rather than fabricate completion (B03).
@@ -1123,6 +1238,11 @@ class HarnessOrchestrator:
                                 if last_user:
                                     break
                         prompt_str = last_user or goal or ReActLoop._format_messages_to_prompt(messages)
+                        stream_filter = (
+                            _ReActStreamFilter(stream_callback)
+                            if stream_callback is not None
+                            else None
+                        )
                         call_kwargs: dict[str, Any] = {
                             "prompt": prompt_str,
                             "task_class": "agent_loop",
@@ -1134,12 +1254,19 @@ class HarnessOrchestrator:
                             "messages": messages,
                             "compress_logs": False,
                         }
+                        if stream_filter is not None:
+                            call_kwargs["stream_callback"] = stream_filter.feed
                         if tools:
                             call_kwargs["tools"] = tools
                         decision, model_resp = router.execute_routed_request(**call_kwargs)
+                        if stream_filter is not None:
+                            stream_filter.flush()
+                            turn_stream_state["saw_think"] = stream_filter.saw_think
+                            turn_stream_state["plain_emitted"] = stream_filter.plain_emitted
                         resp_text = (getattr(model_resp, "text", "") or "").strip() if model_resp else ""
                         resp_tcs = getattr(model_resp, "tool_calls", None) if model_resp else None
                         if isinstance(resp_tcs, list) and resp_tcs:
+                            turn_stream_state["plain_emitted"] = False
                             return model_resp
                         if resp_text:
                             return resp_text
@@ -1255,16 +1382,28 @@ class HarnessOrchestrator:
 
         def _on_react_event(event_type: str, data: dict[str, Any]) -> None:
             if event_type == "reasoning" and stream_callback is not None:
-                thought_txt = str(data.get("thought") or "").strip()
-                if thought_txt:
-                    stream_callback(f"<think>{thought_txt}</think>")
+                if not turn_stream_state["saw_think"]:
+                    thought_txt = str(data.get("thought") or "").strip()
+                    if thought_txt:
+                        stream_callback(f"<think>{thought_txt}</think>")
+            elif event_type == "model_retry" and stream_callback is not None:
+                attempt = data.get("attempt", 1)
+                max_r = data.get("max_retries", 3)
+                delay_s = data.get("delay_seconds", 0.5)
+                err_txt = str(data.get("error") or "transient error").strip()
+                stream_callback(
+                    f"<think>Provider call failed ({err_txt}); retrying ({attempt}/{max_r}) in {delay_s}s...</think>"
+                )
             elif event_type == "answer" and stream_callback is not None:
-                ans_txt = str(data.get("text") or "")
-                if ans_txt:
-                    from harness_core.cognition.memory import sanitize_context
-                    cleaned_ans = sanitize_context(ans_txt)
-                    if cleaned_ans:
-                        stream_callback(cleaned_ans)
+                if turn_stream_state["plain_emitted"]:
+                    turn_stream_state["plain_emitted"] = False
+                else:
+                    ans_txt = str(data.get("text") or "")
+                    if ans_txt:
+                        from harness_core.cognition.memory import sanitize_context
+                        cleaned_ans = sanitize_context(ans_txt)
+                        if cleaned_ans:
+                            stream_callback(cleaned_ans)
             elif event_type == "tool_start" and tool_callback is not None:
                 tool_callback("start", str(data.get("name") or ""), data.get("arguments") or {})
             elif event_type == "tool_end" and tool_callback is not None:
@@ -1347,6 +1486,7 @@ class HarnessOrchestrator:
                             reason_code="REACT_LOOP_SUCCESS",
                             terminal_reason=session_res.final_answer[:500] if session_res.final_answer else "Completed",
                         )
+                        self._notify_team_state(active_task_id, TaskState.SUCCEEDED.value)
                     else:
                         self.ledger.transition_task(
                             active_task_id,
@@ -1354,6 +1494,7 @@ class HarnessOrchestrator:
                             reason_code="REACT_LOOP_FAILED",
                             terminal_reason=session_res.termination_reason,
                         )
+                        self._notify_team_state(active_task_id, TaskState.FAILED.value)
                 if session_res.final_answer and hasattr(self.ledger, "conn") and self.ledger.conn is not None:
                     try:
                         with self.ledger._lock:
@@ -1616,6 +1757,7 @@ class HarnessOrchestrator:
             fencing_token=fencing_token,
             payload={"lane": "R0_R1_FAST_PATH"},
         )
+        self._notify_team_state(task_id, TaskState.RUNNING.value)
 
         goal = (task.get("goal") or "").strip()
         requested_steps = (task.get("constraints") or {}).get("requested_steps")
@@ -1667,6 +1809,7 @@ class HarnessOrchestrator:
         except PolicyBlockedError as exc:
             self._check_execution_fence(fence_check)
             self.ledger.update_attempt(attempt_id, status="FAILED", failure_class="POLICY_BLOCKED")
+            self._notify_team_state(task_id, TaskState.FAILED.value)
             return self.ledger.transition_task(
                 task_id,
                 TaskState.FAILED,
@@ -1780,7 +1923,7 @@ class HarnessOrchestrator:
             attempt_id=attempt_id,
             fencing_token=fencing_token,
         )
-        self.proof_service.run_verification_and_build_proof(
+        verification = self.proof_service.run_verification_and_build_proof(
             task_id=task_id,
             attempt_id=attempt_id,
             base_snapshot_path=source_ws,
@@ -1807,7 +1950,7 @@ class HarnessOrchestrator:
                 pass
 
         self._check_execution_fence(fence_check)
-        return self.ledger.transition_task(
+        completed = self.ledger.transition_task(
             task_id,
             TaskState.SUCCEEDED,
             reason_code="FAST_PATH_VERIFIED",
@@ -1816,6 +1959,15 @@ class HarnessOrchestrator:
             fencing_token=fencing_token,
             payload={"result": synthesized_text} if synthesized_text else {},
         )
+        self._notify_team_state(task_id, TaskState.SUCCEEDED.value)
+        self._commit_verified_team_turn(
+            task_id=task_id,
+            attempt_id=attempt_id,
+            workspace_dir=source_ws,
+            base_snapshot_path=source_ws,
+            proof=verification["proof"],
+        )
+        return completed
 
     def generate_repair_patch(
         self,
@@ -2176,6 +2328,45 @@ class HarnessOrchestrator:
 
         return new_plan
 
+    def _notify_team_state(self, task_id: str, task_state: str) -> None:
+        """Publish a bounded peer-state activity for real task transitions.
+
+        Fire-and-forget: team presence must never break local execution.
+        """
+        if self.team_presence_hook is None:
+            return
+        try:
+            self.team_presence_hook(task_id, task_state)
+        except Exception as exc:
+            logger.debug("Team presence hook skipped state %s: %s", task_state, exc)
+
+    def _commit_verified_team_turn(
+        self,
+        *,
+        task_id: str,
+        attempt_id: str,
+        workspace_dir: Path | str,
+        base_snapshot_path: Path | str,
+        proof: Mapping[str, Any],
+    ) -> dict[str, Any] | None:
+        if self.team_turn_hook is None:
+            return None
+        from cloud.team_outbox import VerifiedTeamTurn
+
+        try:
+            return self.team_turn_hook(
+                VerifiedTeamTurn(
+                    task_id=task_id,
+                    attempt_id=attempt_id,
+                    workspace_dir=workspace_dir,
+                    base_snapshot_path=base_snapshot_path,
+                    proof=proof,
+                )
+            )
+        except Exception as exc:
+            logger.warning("Verified team turn was not delivered (%s)", type(exc).__name__)
+            return {"status": "queued", "error_type": type(exc).__name__}
+
     def export_workspace_delta(self, task_id: str, attempt_ws: Path | str) -> dict[str, Any]:
         """Exports workspace delta into a deterministic CAS tar.gz archive and records artifact in ledger."""
         ws_path = Path(attempt_ws).resolve()
@@ -2244,12 +2435,9 @@ class HarnessOrchestrator:
         if not archive_path.is_file():
             raise FileNotFoundError(f"CoW delta archive file missing on disk: {archive_path}")
 
-        reconstructed_sha = self.cow.import_delta_archive(archive_path, target_path)
-        expected_sha = task.get("active_workspace_tree_sha")
-        if expected_sha and reconstructed_sha != expected_sha:
-            raise ValueError(
-                f"Tree SHA mismatch during workspace reconstruction: expected {expected_sha}, got {reconstructed_sha}"
-            )
+        reconstructed_sha = self.cow.import_delta_archive(
+            archive_path, target_path, expected_tree_sha=task.get("active_workspace_tree_sha")
+        )
         return reconstructed_sha
 
     def _run_compiler_preflight(self, attempt_ws: Path, modified_files: list[str]) -> dict[str, Any]:
@@ -2542,12 +2730,10 @@ class HarnessOrchestrator:
         if delta_artifacts and Path(delta_artifacts[-1]["uri"]).is_file():
             latest_delta = delta_artifacts[-1]
             archive_path = Path(latest_delta["uri"]).resolve()
-            reconstructed_tree_sha = self.cow.import_delta_archive(archive_path, attempt_ws)
             expected_sha = task.get("active_workspace_tree_sha") or (latest_chk.get("workspace_tree_sha") if latest_chk else None)
-            if expected_sha and reconstructed_tree_sha != expected_sha:
-                raise ValueError(
-                    f"Tree SHA mismatch during workspace reconstruction: expected {expected_sha}, got {reconstructed_tree_sha}"
-                )
+            reconstructed_tree_sha = self.cow.import_delta_archive(
+                archive_path, attempt_ws, expected_tree_sha=expected_sha
+            )
             base_tree_sha = reconstructed_tree_sha
             base_snap = self.cow.create_snapshot(attempt_ws, label=f"reconstructed_{task_id}")
             base_snap_path = base_snap.snapshot_path
@@ -3358,7 +3544,7 @@ class HarnessOrchestrator:
             logger.warning("Post-task memory promotion check failed: %s", e)
 
         self._check_execution_fence(fence_check)
-        return self.ledger.transition_task(
+        completed = self.ledger.transition_task(
             task_id,
             TaskState.SUCCEEDED,
             reason_code="PROOF_VERIFIED",
@@ -3370,6 +3556,15 @@ class HarnessOrchestrator:
                 "repair_attempts": repair_attempt,
             },
         )
+        self._notify_team_state(task_id, TaskState.SUCCEEDED.value)
+        self._commit_verified_team_turn(
+            task_id=task_id,
+            attempt_id=attempt_id,
+            workspace_dir=attempt_ws,
+            base_snapshot_path=base_snap_path,
+            proof=ver_outcome["proof"],
+        )
+        return completed
 
     # ------------------------------------------------------------------
     # Pause, Resume, Cancel, and Speculative Branching (`fork`)

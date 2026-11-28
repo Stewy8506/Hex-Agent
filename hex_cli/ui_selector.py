@@ -13,9 +13,25 @@ from __future__ import annotations
 import getpass
 import io
 import os
+import re
 import shutil
 import sys
 from typing import Any, Sequence
+
+_BRACKETED_PASTE_RE = re.compile(r"\x1b\[\s*200~|\x1b\[\s*201~")
+
+
+def sanitize_pasted_input(value: str) -> str:
+    """Strip terminal bracketed-paste control markers from pasted input."""
+    return _BRACKETED_PASTE_RE.sub("", value) if isinstance(value, str) and value else ""
+
+
+def _fit_terminal_width(text: str, cols: int, margin: int = 3) -> str:
+    """Truncate text so a single terminal line never wraps onto a second row."""
+    max_len = max(10, cols - margin)
+    if len(text) > max_len:
+        return text[: max_len - 3] + "..."
+    return text
 
 
 class SelectorCancelledError(Exception):
@@ -173,12 +189,8 @@ def select_option(
             # Visible window slice
             for idx in range(window_start, window_start + window_size):
                 marker = "[•]" if idx == current else "[ ]"
-                lbl = labels[idx]
-                prefix = f"  {marker} "
-                avail = max(10, term_cols - len(prefix) - 2)
-                if len(lbl) > avail:
-                    lbl = lbl[: avail - 3] + "..."
-                lines.append(f"{prefix}{lbl}")
+                line = _fit_terminal_width(f"  {marker} {labels[idx]}", term_cols)
+                lines.append(line)
 
             # Bottom scroll indicator
             rem = total - (window_start + window_size)
@@ -189,17 +201,15 @@ def select_option(
         else:
             for idx, lbl in enumerate(labels):
                 marker = "[•]" if idx == current else "[ ]"
-                prefix = f"  {marker} "
-                avail = max(10, term_cols - len(prefix) - 2)
-                if len(lbl) > avail:
-                    lbl = lbl[: avail - 3] + "..."
-                lines.append(f"{prefix}{lbl}")
+                line = _fit_terminal_width(f"  {marker} {lbl}", term_cols)
+                lines.append(line)
         return lines
 
     # Interactive TTY loop
     out_stream.write(f"\033[?25l")  # Hide cursor
     try:
-        out_stream.write(f"◈ {title}\n")
+        safe_title = _fit_terminal_width(f"◈ {title}", term_cols, margin=2)
+        out_stream.write(f"\r\033[K{safe_title}\n")
         frame_lines = _render_frame()
         for fl in frame_lines:
             out_stream.write(f"{fl}\n")
@@ -306,12 +316,7 @@ def select_multiple(
             for idx in range(window_start, window_start + window_size):
                 marker = "[✓]" if idx in selected else "[ ]"
                 highlight = "► " if idx == current else "  "
-                lbl = labels[idx]
-                prefix = f"{highlight}{marker} "
-                avail = max(10, term_cols - len(prefix) - 2)
-                if len(lbl) > avail:
-                    lbl = lbl[: avail - 3] + "..."
-                lines.append(f"{prefix}{lbl}")
+                lines.append(_fit_terminal_width(f"{highlight}{marker} {labels[idx]}", term_cols))
 
             rem = total - (window_start + window_size)
             if rem > 0:
@@ -322,17 +327,13 @@ def select_multiple(
             for idx, lbl in enumerate(labels):
                 marker = "[✓]" if idx in selected else "[ ]"
                 highlight = "► " if idx == current else "  "
-                lbl = labels[idx]
-                prefix = f"{highlight}{marker} "
-                avail = max(10, term_cols - len(prefix) - 2)
-                if len(lbl) > avail:
-                    lbl = lbl[: avail - 3] + "..."
-                lines.append(f"{prefix}{lbl}")
+                lines.append(_fit_terminal_width(f"{highlight}{marker} {lbl}", term_cols))
         return lines
 
     out_stream.write(f"\033[?25l")  # Hide cursor
     try:
-        out_stream.write(f"◈ {title} (Space to toggle, Enter to confirm)\n")
+        safe_title = _fit_terminal_width(f"◈ {title} (Space to toggle, Enter to confirm)", term_cols, margin=2)
+        out_stream.write(f"\r\033[K{safe_title}\n")
         frame_lines = _render_frame()
         for fl in frame_lines:
             out_stream.write(f"{fl}\n")
@@ -396,10 +397,10 @@ def prompt_secret(
 
     if not hasattr(in_stream, "isatty") or not in_stream.isatty():
         try:
-            return getpass.getpass(prompt=prompt)
+            return sanitize_pasted_input(getpass.getpass(prompt=prompt)).strip()
         except Exception:
             line = in_stream.readline()
-            return line.strip()
+            return sanitize_pasted_input(line).strip()
 
     import termios
     import tty
@@ -411,10 +412,24 @@ def prompt_secret(
     old_settings = termios.tcgetattr(fd)
     chars: list[str] = []
 
+    def _consume_escape_sequence() -> None:
+        nxt = sys.stdin.read(1)
+        if not nxt:
+            return
+        if nxt == "[":
+            while True:
+                b = sys.stdin.read(1)
+                if not b or (0x40 <= ord(b) <= 0x7E):
+                    break
+        elif nxt == "O":
+            _ = sys.stdin.read(1)
+
     try:
         tty.setraw(fd)
         while True:
             ch = sys.stdin.read(1)
+            if not ch:
+                break
             if ch in ("\r", "\n"):
                 out_stream.write("\n")
                 out_stream.flush()
@@ -428,9 +443,8 @@ def prompt_secret(
                 out_stream.write("\n")
                 out_stream.flush()
                 raise SelectorCancelledError("Input cancelled by user.")
-            elif ch == "\x1b":  # Ignore escape sequences
-                _ = sys.stdin.read(1)
-                _ = sys.stdin.read(1)
+            elif ch == "\x1b":  # Ignore full ANSI / bracketed-paste escape sequences
+                _consume_escape_sequence()
             else:
                 chars.append(ch)
                 out_stream.write(mask_char)
@@ -438,4 +452,4 @@ def prompt_secret(
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
 
-    return "".join(chars).strip()
+    return sanitize_pasted_input("".join(chars)).strip()

@@ -534,6 +534,35 @@ class TestExtendedCloudProviders(unittest.TestCase):
         self.assertIn("name='hex'", mlx_prompts[0])
         self.assertIn("read_file", mlx_prompts[0])
 
+    def test_keyless_custom_and_local_http_providers_are_available_and_dispatch(self) -> None:
+        """Providers with requires_api_key=False work without an API key while keyed providers require one."""
+        with patch.dict(os.environ, {}, clear=True):
+            for ptype, b_url in (
+                ("custom", "http://localhost:8000/v1"),
+                ("ollama", "http://localhost:11434/v1"),
+                ("lmstudio", "http://localhost:1234/v1"),
+            ):
+                prov = CloudModelProvider(provider_type=ptype, model_id="local-qwen", base_url=b_url)
+                self.assertTrue(prov.is_available(), f"{ptype} should be available without API key")
+                seen_headers: list[dict[str, str]] = []
+
+                class _FakeResp:
+                    status = 200
+                    def read(self) -> bytes:
+                        return json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode("utf-8")
+                    def __enter__(self):
+                        return self
+                    def __exit__(self, *args):
+                        return False
+
+                with patch("urllib.request.urlopen", side_effect=lambda req, timeout=30.0: (seen_headers.append(dict(req.headers)), _FakeResp())[1]):
+                    res = prov.generate("Ping")
+                self.assertEqual(res.text, "ok")
+                self.assertNotIn("Authorization", seen_headers[0])
+
+            keyed = CloudModelProvider(provider_type="openai", model_id="gpt-4o")
+            self.assertFalse(keyed.is_available())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,18 +14,182 @@ Diagnoses and self-heals:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import platform
+import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
+import urllib.parse
 import urllib.request
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 
 from harness_core.platform.diagnostics import DoctorCheckResult, SystemDiagnostics
+
+
+_SECRET_NAME_RE = re.compile(r"(?:api[_-]?key|token|password|passwd|secret|credential|private[_-]?key)", re.I)
+_SECRET_ASSIGNMENT_RE = re.compile(
+    r"\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|"
+    r"credential|private[_-]?key|authorization)\b\s*[:=]\s*[\"']?([^\s,\"'}]+)",
+    re.I,
+)
+_KNOWN_SECRET_RE = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"AIza[A-Za-z0-9_-]{30,}|ya29\.[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b"
+)
+_URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.I)
+_SENSITIVE_QUERY_RE = re.compile(
+    r"(?:[?&](?:api[_-]?key|access[_-]?token|token|signature|sig|password|secret)="
+    r"|[?&][^=]*key=)", re.I
+)
+
+
+class DiagnosticBundleError(RuntimeError):
+    """A diagnostic bundle failed its credential-safety gate."""
+
+
+def _environment_secrets() -> tuple[str, ...]:
+    return tuple(
+        value for name, value in os.environ.items()
+        if _SECRET_NAME_RE.search(name) and value and len(value) >= 4
+    )
+
+
+def redact_sensitive_text(value: str) -> str:
+    def redact_url(match: re.Match[str]) -> str:
+        url = match.group(0)
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.username is not None or parsed.password is not None or _SENSITIVE_QUERY_RE.search(url):
+            return "<redacted-url>"
+        return url
+
+    text = _URL_RE.sub(redact_url, value)
+    text = _SECRET_ASSIGNMENT_RE.sub(
+        lambda m: m.group(0)[:m.start(1) - m.start(0)] + "<redacted>", text
+    )
+    text = re.sub(r"(?i)\bBearer\s+[^\s,;\"']+", "Bearer <redacted>", text)
+    text = _KNOWN_SECRET_RE.sub("<redacted-token>", text)
+    text = re.sub(
+        r"-----BEGIN (?:[A-Z ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----.*?"
+        r"-----END (?:[A-Z ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----",
+        "<redacted-private-key>", text, flags=re.S,
+    )
+    for secret in sorted(_environment_secrets(), key=len, reverse=True):
+        text = text.replace(secret, "<redacted-secret>")
+    return text
+
+
+def _redact_bundle_value(value: Any, path_replacements: tuple[tuple[str, str], ...]) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: _redact_bundle_value(item, path_replacements)
+            for key, item in value.items()
+            if not _SECRET_NAME_RE.search(str(key)) or key in {"has_access_token", "has_refresh_token"}
+        }
+    if isinstance(value, list):
+        return [_redact_bundle_value(item, path_replacements) for item in value]
+    if isinstance(value, str):
+        for path, replacement in path_replacements:
+            value = value.replace(path, replacement)
+        return redact_sensitive_text(value)
+    return value
+
+
+def _contains_secret(data: bytes) -> bool:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeError:
+        return any(secret.encode("utf-8") in data for secret in _environment_secrets())
+    if any(secret in text for secret in _environment_secrets()):
+        return True
+    if _KNOWN_SECRET_RE.search(text) or re.search(r"(?i)\bBearer\s+(?!<redacted>)", text):
+        return True
+    if re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----", text):
+        return True
+    for match in _SECRET_ASSIGNMENT_RE.finditer(text):
+        if match.group(1) not in {"<redacted>", "<redacted-secret>", "<redacted-token>"}:
+            return True
+    return any(
+        parsed.username is not None or parsed.password is not None or _SENSITIVE_QUERY_RE.search(match.group(0))
+        for match in _URL_RE.finditer(text)
+        for parsed in [urllib.parse.urlsplit(match.group(0))]
+    )
+
+
+def validate_diagnostic_archive(path: Path | str) -> None:
+    """Reject unexpected entries, unsafe filenames, or credential-bearing bytes."""
+    with zipfile.ZipFile(path) as archive:
+        for info in archive.infolist():
+            if _SECRET_NAME_RE.search(info.filename) or info.filename.endswith((".env", ".log", ".pem")):
+                raise DiagnosticBundleError("Unsafe diagnostic archive filename.")
+            if _contains_secret(archive.read(info)):
+                raise DiagnosticBundleError("Diagnostic archive failed its secret scan.")
+        if archive.namelist() != ["manifest.json", "report.json"]:
+            raise DiagnosticBundleError("Unexpected diagnostic archive entries.")
+
+
+def build_diagnostic_bundle(
+    report: DoctorReport,
+    destination: Path | str,
+    *,
+    workspace_root: Path | str | None = None,
+) -> Path:
+    """Write a deterministic archive containing redacted diagnostics only."""
+    destination = Path(destination)
+    if destination.suffix.lower() != ".zip":
+        raise DiagnosticBundleError("Diagnostic bundle destination must end in .zip.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    workspace = Path(workspace_root).resolve() if workspace_root else Path.cwd().resolve()
+    replacements = (
+        (str(Path(workspace_root)), "<workspace>") if workspace_root else (str(workspace), "<workspace>"),
+        (str(workspace), "<workspace>"),
+        (str(Path.home()), "<home>"),
+    )
+    replacements = tuple(dict.fromkeys(replacements))
+    payload = _redact_bundle_value(report.to_dict(), replacements)
+    report_bytes = json.dumps(payload, sort_keys=True, indent=2, allow_nan=False).encode("utf-8") + b"\n"
+    manifest = {
+        "schema_version": 1,
+        "files": [{
+            "name": "report.json",
+            "size": len(report_bytes),
+            "sha256": hashlib.sha256(report_bytes).hexdigest(),
+        }],
+        "redaction": "credentials, secret-bearing URLs, home and workspace paths",
+    }
+    manifest_bytes = json.dumps(manifest, sort_keys=True, indent=2).encode("utf-8") + b"\n"
+    if _contains_secret(report_bytes) or _contains_secret(manifest_bytes):
+        raise DiagnosticBundleError("Diagnostic report contains credential material; bundle was not written.")
+
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix=".doctor-", suffix=".zip", dir=destination.parent, delete=False) as handle:
+            temporary = Path(handle.name)
+        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_STORED) as archive:
+            for name, data in (("manifest.json", manifest_bytes), ("report.json", report_bytes)):
+                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_STORED
+                info.external_attr = (stat.S_IFREG | 0o600) << 16
+                archive.writestr(info, data)
+        os.chmod(temporary, 0o600)
+        with temporary.open("rb") as handle:
+            os.fsync(handle.fileno())
+        validate_diagnostic_archive(temporary)
+        os.replace(temporary, destination)
+        temporary = None
+        return destination
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
 
 @dataclass
 class DoctorReport:
@@ -191,15 +355,14 @@ class HexDoctor(SystemDiagnostics):
         found_cloud = 0
         for env_var, label in cloud_tokens:
             token = os.environ.get(env_var)
-            if token and len(token) > 8:
+            if token:
                 found_cloud += 1
-                masked = f"{token[:4]}...{token[-4:]}"
                 results.append(
                     DoctorCheckResult(
                         name=f"Credential: {env_var}",
                         category="credentials",
                         status="ok",
-                        message=f"{label} configured ({masked})",
+                        message=f"{label} configured via environment (value hidden)",
                     )
                 )
             else:

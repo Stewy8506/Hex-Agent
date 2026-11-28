@@ -1,10 +1,14 @@
 # HEX Harness — Backend Integration Plan (`hex-backend` ↔ `Harness`)
 
-**Version:** 1.1  
-**Date:** 2026-11-22  
+**Version:** 1.2  
+**Updated:** 2026-11-28  
+**Status:** Client integration phases A–C and 1–6 implemented and tested  
 **Companion PRD:** `../hex-backend/PRD.md`  
 **Backend Repository:** `../hex-backend` (Phases 1–6 implemented & tested)  
-**Target Codebase:** `Harness` (`hex-ai` v0.22.0, `crates/hex-protocol`, `crates/hex-tui`) and the sibling `Hex-App` desktop repository
+**Target Codebase:** `Harness` (`hex-ai`, `crates/hex-protocol`, `crates/hex-tui`) and the sibling `Hex-App` desktop repository  
+**Normative Teams design:** [`TEAMS_ARCHITECTURE.md`](TEAMS_ARCHITECTURE.md)
+
+This document records the delivered client integration and its deviations from the original plan. For the shipped Team transport, bundle schema, roles, and limitations, use `TEAMS_ARCHITECTURE.md`; the backend PRD remains a product-requirements document.
 
 ---
 
@@ -23,21 +27,39 @@ This document defines the full client-side architecture, Team Mesh collaboration
 
 ```text
 Harness/
-├── cloud/                            # Client integration package (Phase 1–3 core implemented)
-│   ├── __init__.py                   # [Implemented] Package exports
-│   ├── auth_client.py                # [Implemented] Client-side encrypted device IDs (dev_enc_v1:) + auth HTTP client
-│   ├── signaling.py                  # [Implemented] P2P peer discovery, revocations, live kill switches, host leases
-│   ├── updater.py                    # [Implemented] Signed 8-component manifest verifier + rollback.json tracker
-│   ├── remote_config.py              # [Implemented] Signed feature flag & routing merger (local denials always win)
-│   ├── team_mesh.py                  # [Implemented] TeamMeshCoordinator, host_epoch fencing, TurnCommitBundle ACKs
-│   ├── p2p_transport.py              # [Implemented] Authenticated E2EE framing + loopback/WS/WSS; QUIC/WebRTC/relay pending
-│   ├── sync_engine.py                # [Implemented] Bidirectional ledger/cognition sync over loopback and WebSocket
-│   ├── registry_client.py            # [Planned] Sparse-index skill/plugin/tool installer + SkillSpector gate bridge
-│   ├── cloud_tasks.py                # [Planned] Ephemeral cloud worker dispatch & E2EE diff retrieval
-│   ├── telemetry.py                  # [Planned] Opt-in operational-only telemetry (strict prompt/code exclusion)
-│   └── support_client.py             # [Planned] Support ticket submission & redacted `hex doctor --bundle` attach
+├── cloud/                            # Client integration package (implemented)
+│   ├── auth_client.py                # Client-side encrypted device IDs + auth HTTP client
+│   ├── session.py                    # Keychain-backed account/session lifecycle
+│   ├── signaling.py                  # Discovery, revocations, kill switches, host leases, ACKs
+│   ├── updater.py                    # Signed 8-component manifest verifier + rollback tracker
+│   ├── remote_config.py              # Signed feature flags/routing with local-denial precedence
+│   ├── p2p_transport.py              # Authenticated E2EE framing + in-memory/WS/WSS/QUIC
+│   ├── webrtc_transport.py           # Device-pinned WebRTC DataChannels
+│   ├── relay_transport.py            # Ticket-paired, zero-persistence ciphertext relay
+│   ├── transport_broker.py           # Signal-driven WebRTC/relay negotiation + revocation
+│   ├── sync_contract.py              # Shared sync envelope/canonical JSON contract
+│   ├── sync_engine.py                # Bidirectional ledger/cognition personal sync
+│   ├── sync_control.py               # ACP sync status/run and persistent signaled sessions
+│   ├── cognition_sync.py             # Cognition manifests, tombstones, gated skill activation
+│   ├── registry_client.py            # Sparse-index installer + SkillSpector gate bridge
+│   ├── integrations_client.py        # OAuth catalogue/PKCE/connect/rotate/health/disconnect
+│   ├── cloud_tasks.py                # Cloud task dispatch, retrieval, and worker lifecycle
+│   ├── telemetry.py                  # Opt-in operational-only telemetry
+│   ├── notifications.py              # Notification preference client
+│   ├── support_client.py             # Support tickets + redacted doctor bundle attachments
+│   ├── team_mesh.py                  # Signed bundles/ACKs and host_epoch fencing
+│   ├── team_runtime.py               # Roster, peer links, queue, vault, hooks, and status
+│   ├── team_transport.py             # Versioned Team control messages and chunking
+│   ├── team_scope.py                 # Locked next-turn reservation against verified leases
+│   ├── team_outbox.py                # Durable verified-turn staging
+│   ├── team_replication.py           # Delta/proof/ledger/cognition validation and pruning
+│   ├── team_history.py               # Signed turn/receipt archive
+│   ├── team_fastlane.py              # Signed activity, soft scopes, blackboard, peer answers
+│   ├── team_presence.py              # Orchestrator presence mapping
+│   ├── team_approval.py              # Signed one-time Team approval requests/decisions
+│   └── key_vault.py                  # OS-keychain provider-key payloads and peer transfer checks
 ├── providers/
-│   └── hex_gateway_provider.py       # [Planned - Phase 6] Dormant OpenAI-compatible adapter for hex-backend inference
+│   └── hex_gateway_provider.py       # [Implemented - dormant] OpenAI-compatible adapter for hex-backend inference
 ├── crates/hex-protocol/src/
 │   ├── backend.rs                    # [Implemented] Shared Rust wire types: DeviceEnrollment, ServerPubkey, HostLease, ReleaseManifest, SignedEnvelope
 │   └── p2p.rs                        # [Implemented] Shared Rust wire types: SyncEnvelope, TurnCommitBundle (canonical digest), ElectionVote
@@ -49,21 +71,23 @@ Harness/
 
 ## 3. Existing `Harness` Module Integration Map
 
-| Existing `Harness` Module | Required Integration Hook | Connected `hex-backend` System |
+| Existing `Harness` Module | Delivered Integration | Connected `hex-backend` System |
 | :--- | :--- | :--- |
-| `storage/vault_keychain.py` | Store device Ed25519 signing keypair, `encrypted_device_id`, account root key, and rotating session/OAuth credentials in OS Keychain. | **#1 Identity & Auth**, **#7 Integrations** |
-| `storage/db.py` (`ledger.db`) | Add cursor-based delta export/import (`export_events_since(seq)`, `merge_remote_chain(events)`) using SHA-256 hash chaining + `branch_id` soft-branching on conflict. | **#5 Memory Sync**, **Team Mesh** |
-| `storage/cow.py` & `storage/gc.py` | Package post-turn filesystem diffs as deterministic CAS delta tarballs / git bundles; pin the latest replicated turn snapshot on Replica Peers so GC never evicts failover state. | **Team Mesh (Post-Turn Replication)** |
-| `capabilities/proof.py` | Sign each completed turn's `ProofArtifact` Merkle root with the Primary Host's Ed25519 device key so peers cryptographically verify every replicated turn. | **Team Mesh**, **#10 Security** |
-| `agent/orchestrator.py` | Add a `TurnCommitHook` on `VERIFYING -> COMPLETED` to broadcast `TurnCommitBundle`s to team peers; support `ExecutionMode` (`LOCAL`, `TEAM_PRIMARY_HOST`, `TEAM_REPLICA_PEER`, `CLOUD_WORKER`). | **Team Mesh**, **#4 Cloud Tasks** |
-| `agent/approval_lease.py` | Validate remote R0–R4 tool approval decisions from team peers against their Team RBAC role (`owner`/`admin`/`developer` allowed; `observer` denied). | **#1 RBAC**, **Team Mesh** |
-| `cognition/memory.py` & `cognition/soul.py` | Emit change notifications on `USER.md`, `SOUL.md`, `MEMORY.md`, `GUARDRAILS.md`; invoke A-MEM CRUD reconciliation (`ADD`/`UPDATE`/`DELETE`/`NOOP`) on concurrent P2P edits. | **#5 Memory Sync** |
-| `cognition/skillspector.py` & `skill_engine/` | Mandatory local `SkillSpector` scan on every skill received via P2P sync or installed from the sparse-index registry before activating in `~/.hex/skills/`. | **#5 Memory Sync**, **#6 Registry** |
-| `harness_core/config_loader.py` & `models/model_metadata.py` | Merge verified remote config profiles, feature flags, emergency kill switches, and provider routing weights with `~/.hex/config.yaml` (local security denials always win). | **#3 Feature Flags & Remote Config** |
-| `agent/router.py` & `providers/` | Register dormant `HexGatewayProvider` (disabled when `inference_gateway.enabled = false`) for future rented GPU (`self_hosted_gpu`) or managed upstream (`upstream_proxy`) serving with KV-cache sticky routing (`prefix_cache_key`). | **#13 Model Serving Gateway** |
-| `hex_cli/acp.py` & `crates/hex-protocol/` | Abstract ACP JSON-RPC 2.0 transport across stdio/Unix socket (local), E2EE P2P tunnel (Team Primary Host), and HTTPS/WSS (Cloud Worker). | **Team Mesh**, **#4 Cloud Tasks** |
-| `hex_cli/cli.py` & `hex_cli/doctor.py` | Add CLI subcommands (`hex auth`, `hex devices`, `hex sync`, `hex team`, `hex update`, `hex registry`, `hex support`) and `hex doctor --bundle` redacted diagnostic archive. | **#1, #2, #5, #6, #9, #12** |
-| `Hex-App` | Replace `PLAN.md` "Coming soon" placeholders: account footer, device/sync status, Team session panel + Primary Host badge, location chips (`This Mac` / `Peer Host` / `Cloud`), update banner, and notification bell. | **#1, #2, #4, #11, Team Mesh** |
+| `storage/vault_keychain.py` | Persist device signing material, encrypted device ID, account/session credentials, OAuth envelopes, and provider-key vault entries in OS Keychain services. | **#1 Identity & Auth**, **#7 Integrations**, **Teams vault** |
+| `storage/db.py` & `storage/ledger_sync.py` | Cursor-based event export/import, base-hash verification, idempotent replay, atomic merge, and isolated branches for divergent chains. | **Personal Sync**, **Team Mesh** |
+| `storage/cow.py` | Snapshot workspaces, export/import bounded delta archives, exclude sensitive paths, and optionally report conflicts through `JujutsuWorkspaceAdapter`. | **Team Mesh (Post-Turn Replication)** |
+| `cloud/team_replication.py` | Preserve the base snapshot and pending journal; prune bounded history and orphaned staging; report integrity/disk usage. | **Team Mesh recovery** |
+| `capabilities/proof.py` | Produce signed proof artifacts whose author, task, session/epoch/turn, and Merkle root are verified during replication. | **Team Mesh**, **#10 Security** |
+| `agent/orchestrator.py` | Invoke `team_turn_hook` only after verified completion and `team_presence_hook` on state changes. Execution remains `STANDARD` or `FAST_PATH`. | **Team Mesh**, **#4 Cloud Tasks** |
+| `cloud/team_approval.py` & `cloud/team_runtime.py` | Verify signed exact-invocation requests/decisions and enforce `owner`/`admin`/`developer` eligibility; deny `observer`. | **#1 RBAC**, **Team Mesh** |
+| `agent/approval_lease.py` | Continue to own local temporal/session leases independently of remote Team decisions. | **Local approval policy** |
+| `cloud/cognition_sync.py` | Version manifests for `USER.md`, `SOUL.md`, `MEMORY.md`, `GUARDRAILS.md`, and workspace skills; preserve conflicting edits and deletion tombstones. | **Personal cognition sync**, **Team replication** |
+| `cognition/skillspector.py` & `skill_engine/` | Scan every received or registry-installed skill before activation; retain candidate/quarantine handling. | **Personal Sync**, **#6 Registry** |
+| `harness_core/config_loader.py` & `models/model_metadata.py` | Merge verified remote profiles, flags, kill switches, and routing with local configuration; local security denials win. Model metadata remains an offline probe. | **#3 Feature Flags & Remote Config** |
+| `agent/router.py` & `providers/hex_gateway_provider.py` | Provide a dormant OpenAI-compatible gateway for `self_hosted_gpu` or `upstream_proxy`, forwarding validated `prefix_cache_key` only when enabled. | **#13 Model Serving Gateway** |
+| `hex_cli/acp.py`, `cloud/sync_control.py` & `crates/hex-protocol/` | Serve typed ACP over stdio; run personal sync and Team control over authenticated E2EE sessions; use HTTPS for backend services. | **Team Mesh**, **Personal Sync**, **#4 Cloud Tasks** |
+| `hex_cli/cli.py` & `hex_cli/doctor.py` | Provide `hex cloud`, `hex cloud task`, `hex cloud worker`, `hex cloud integrations`, `hex registry`, `hex telemetry`, `hex support`, `hex notifications`, `hex sync`, `hex team`, and redacted `hex doctor --bundle`. | **#1, #2, #4–#7, #9, #11, #12** |
+| `Hex-App` | Deliver account/device controls, update/config checks, notifications, Teams status/activity/approvals/handoff, task queue, conflicts, and provider-key vault. | **#1, #2, #4, #11, Team Mesh** |
 
 ---
 
@@ -79,22 +103,23 @@ Teams are created and managed via `hex-backend` (`/v1/teams`, `/v1/teams/{team_i
 | **`developer`** | No | Yes | Yes | Yes | Automatic failover only | Yes |
 | **`observer`** | No | No | **No (excluded)** | **No (read-only)** | No | Yes |
 
-### 4.2 Single Primary Host Execution Model
-- Each shared project session (`project_session_id` + `repo_fingerprint`) has **exactly one** active Primary Host device at any moment, governed by a cryptographically signed `HostLease` (`host_epoch`, `primary_device_record_id`, `last_committed_turn_seq`).
-- **`TEAM_PRIMARY_HOST` mode**: Runs `agent/orchestrator.py`, CoW sandboxes (`storage/cow.py`), local/cloud model routers, and tools on the Primary Host computer, exposing its ACP JSON-RPC 2.0 stream over direct E2EE P2P tunnels to connected teammates.
-- **`TEAM_REPLICA_PEER` mode**: Teammate devices attach their `hex-desktop` / `hex-tui` to the Primary Host's ACP-over-P2P stream to submit prompts, inspect live diffs/thoughts, and cast RBAC-validated R0–R4 tool approvals while maintaining a synchronized local shadow workspace.
+### 4.2 Peer-Executed, Coordinator-Sequenced Model
+- Each shared project session (`project_session_id` + `repo_fingerprint`) has exactly one active Primary Host under a signed `HostLease` (`host_epoch`, `primary_device_record_id`, `last_committed_turn_seq`).
+- Each teammate runs their own local orchestrator, copy-on-write workspace, model router, and tool gateway. Hex Desktop attaches to that local ACP server over stdio; Teams control does not expose a remote ACP stream over an ALPN protocol.
+- `TEAM_PRIMARY_HOST` and `TEAM_REPLICA_PEER` are logical `TeamMeshCoordinator` states. They do not extend `ExecutionMode`, which remains `STANDARD` and `FAST_PATH`.
+- A local turn is packaged only after verification. A replica peer submits its signed turn to the Coordinator; the Coordinator validates, obtains the backend commit receipt, applies it, and fans it out.
+- Signed fast-lane activity provides advisory file/symbol scopes, contracts, blackboard notes, peer queries, and task offers. These hints do not replace local tool policy or hard filesystem isolation.
 
 ### 4.3 Post-Turn Atomic Replication (`VERIFYING -> COMPLETED`)
-After every completed work turn on the Primary Host:
-1. `agent/orchestrator.py` fires its `TurnCommitHook` and packages a `TurnCommitBundle`:
-   - `project_session_id`, `host_epoch`, `turn_seq`
-   - `cow_delta_sha256` (deterministic CoW/git filesystem diff or CAS delta tarball)
-   - `ledger_chain_tip` + new `ledger.db` `task_events` range
-   - `memory_delta_sha256` (updated `.hex/MEMORY.md` / `.hex/memories/GUARDRAILS.md`)
-   - `proof_merkle_root` (`capabilities/proof.py` `ProofArtifact` root)
-2. Primary Host streams the `TurnCommitBundle` and binary delta directly over E2EE P2P to all connected Replica Peers.
-3. Each Replica Peer validates `host_epoch == current_epoch` and `turn_seq > last_applied_turn_seq` via `cloud/team_mesh.py`, applies the delta to its pinned shadow workspace, merges `ledger.db` events, and sends `turn_ack(project_session_id, turn_seq)` to `hex-backend` `/v1/signal`.
-4. Primary Host records the turn checkpoint with `POST /v1/sessions/{project_session_id}/turn-commit` (fenced by `host_epoch` and `primary_device_record_id`) and receives a signed checkpoint receipt.
+After a verified local completion, `agent/orchestrator.py` invokes `team_turn_hook`. `cloud/team_runtime.py` and `cloud/team_outbox.py` package and durably stage the turn.
+
+1. The signed `TurnCommitBundle` contains exactly `project_session_id`, `host_epoch`, `turn_seq`, `cow_delta_sha256`, `ledger_chain_tip`, `memory_delta_sha256`, and `proof_merkle_root`. The signed envelope separately identifies `author_device_record_id` and `protocol_version`.
+2. The bundle digest is SHA-256 over canonical JSON. The separate payload contains the base workspace tree hash, base64 delta archive, signed proof, complete ledger delta, and cognition manifest.
+3. The Coordinator validates the author signature, role/device trust, session/epoch/sequence, archive/proof/ledger/cognition hashes, and base-tree continuity before applying the staged delta.
+4. The backend records the exact next turn under the active lease and returns a signed receipt. Peers verify that receipt and send signed turn ACKs through signaling.
+5. `TeamHistory` archives the signed bundle, payload, and receipt. Reapplying identical content is idempotent; conflicting reuse of a sequence/digest is rejected.
+
+The canonical schema and limits are specified in [`TEAMS_ARCHITECTURE.md`](TEAMS_ARCHITECTURE.md). Replication does not use Jujutsu change IDs, Git pack bundles, or BLAKE3.
 
 ### 4.4 Host Death Detection, Randomized Failover & Graceful Handoff
 - **Heartbeat & Failure Detection**: Primary Host emits `HEARTBEAT(host_epoch, turn_seq)` every 3 seconds. If missed for more than 10 seconds, connected Replica Peers send `request_failover` over `/v1/signal` (or `POST /v1/sessions/{id}/failover`).
@@ -112,7 +137,8 @@ After every completed work turn on the Primary Host:
 ### 5.1 Auth, Encrypted Device Enrollment & Personal P2P Sync
 - Client generates an Ed25519 device keypair and computes `encrypted_device_id = dev_enc_v1:...` client-side (`cloud/auth_client.py`) before calling `POST /v1/devices/register`; enrollment requires signing a single-use nonce from `POST /v1/devices/challenge` to prove private-key possession.
 - Rotating refresh credentials detect reuse and revoke the entire token family; revoking a device (`POST /v1/devices/{id}/revoke`) immediately broadcasts `device_revoked` / `peer_revoked` over `/v1/signal` so sibling devices drop its P2P tunnel.
-- Personal multi-device sync runs over three multiplexed P2P streams: `ledger-sync` (hash-chained `ledger.db`), `cognition-sync` (`USER.md`, `SOUL.md`, `MEMORY.md`, `GUARDRAILS.md`, `~/.hex/skills/` gated by `SkillSpector`), and opt-in `workspace-sync`.
+- Personal multi-device sync currently negotiates two capabilities: `ledger-sync` (hash-chained `ledger.db` events and dialogue turns) and `cognition-sync` (`USER.md`, `SOUL.md`, `MEMORY.md`, `GUARDRAILS.md`, and `~/.hex/skills/` gated by `SkillSpector`). The shared `SyncStream` enum reserves `workspace`, but `SyncEngine` does not advertise or execute a personal workspace-sync capability. Workspace deltas are replicated through verified Team turns.
+- `hex sync status` reports capabilities and peer cursors; `hex sync run` performs an encrypted exchange with a pinned WebSocket peer. ACP exposes `cloud/sync/status` and `cloud/sync/run`. Persistent signaled WebRTC and relay sessions are also available through `cloud/sync_control.py`.
 
 ### 5.2 Independent 8-Component Updates, Feature Flags & Kill Switches
 - `POST /v1/releases/check` and `GET /v1/releases/manifest/{channel}` return signed envelopes covering all 8 components (`hex-core`, `hex-desktop`, `hex-tui`, `hex-protocol`, `hex-cli`, `hex-skills-builtin`, `hex-graphify`, `hex-skillspector-rules`), enforcing `min_supported_version`, cross-component `requires` compatibility, and yanked-version rollbacks (`~/.hex/rollback.json`).
@@ -164,11 +190,15 @@ After every completed work turn on the Primary Host:
 - [x] Add cursor-based ledger/dialogue export and import with base-hash verification, idempotent replay, atomic merges, and isolated hash-verified branches for divergent remote chains (`storage/ledger_sync.py`).
 - [x] Add versioned cognition/memory manifests with three-way conflict preservation, deletion tombstones, safe skill packaging, and staged SkillSpector-gated activation/candidate/quarantine handling (`cloud/cognition_sync.py`).
 - [x] Add authenticated Ed25519/X25519 handshake, directional AES-GCM framing, replay protection, and an in-memory loopback (`cloud/p2p_transport.py`).
-- [x] Implement `cloud/sync_engine.py`: deterministic peer roles, workspace/capability negotiation, task catalogs, paged ledger acknowledgements, cognition acknowledgements, persistent per-peer cursors, conflict reporting, and encrypted two-instance loopback/WebSocket tests.
+- [x] Implement `cloud/sync_engine.py`: deterministic peer roles, workspace/capability negotiation, task catalogs, paged ledger acknowledgements, cognition acknowledgements, persistent per-peer cursors, conflict reporting, and encrypted two-instance loopback/WebSocket/QUIC tests.
 - [x] Add a real WebSocket transport with loopback-only plaintext WS, certificate-verified WSS, mandatory client peer pinning, optional server allowlists, bounded connections, and encrypted `sync_engine.py` network tests (`cloud/p2p_transport.py`).
-- [ ] Add QUIC/WebRTC transports and a stateless encrypted relay fallback in `cloud/p2p_transport.py`.
-- [ ] Add `hex sync` CLI/ACP wiring and expose the shared sync engine through the control plane.
-- [x] Add cloud package to `pyproject.toml` and wire CLI subcommands (`hex cloud status/register/login/logout/devices/revoke`); `hex sync` remains pending.
+- [x] Add a QUIC transport with mandatory certificate verification and device pinning, `hex-p2p-v1` ALPN, one length-delimited encrypted stream per connection, optional server allowlists, bounded lifecycle cleanup, and incremental `sync_engine.py` network tests (`cloud/p2p_transport.py`).
+- [x] Add WebRTC DataChannels with non-trickle SDP exchange, caller-supplied STUN/STUNS, device pinning, bounded frame chunking/backpressure, and encrypted `sync_engine.py` network tests (`cloud/webrtc_transport.py`).
+- [x] Add a stateless ticket-paired relay with 256-bit capabilities, loopback-only plaintext or verified WSS, opaque ciphertext forwarding, strict control-message validation, lifecycle limits, and encrypted `sync_engine.py` network tests (`cloud/relay_transport.py`).
+- [x] Automate WebRTC SDP and relay-ticket negotiation through authenticated signaling, with direct-transport fallback (`cloud/transport_broker.py`).
+- [x] Shut down long-lived peer tunnels immediately on device revocation or an active connectivity kill switch (`cloud/transport_broker.py`).
+- [x] Add `hex sync` CLI/ACP wiring and expose the shared sync engine through the control plane, including persistent signaled WebRTC/relay sessions (`cloud/sync_control.py`, `hex_cli/commands/sync.py`).
+- [x] Add cloud package to `pyproject.toml` and wire CLI subcommands (`hex cloud status/register/login/logout/devices/revoke`, `hex sync status/run`).
 
 ### Phase 2: Component Updater & Remote Configuration
 - [x] Implement `cloud/updater.py` (signed manifest verifier, compatibility gate, rollback checkpoints).
@@ -177,17 +207,17 @@ After every completed work turn on the Primary Host:
 
 ### Phase 3: Team Mesh, Post-Turn Replication & Failover
 - [x] Implement `cloud/team_mesh.py` (`TeamMeshCoordinator`, monotonic `host_epoch` fencing, `TurnCommitBundle` validation).
-- [ ] Add `TurnCommitHook` in `agent/orchestrator.py` and CoW/git delta packager in `storage/cow.py`.
-- [ ] Wire `agent/approval_lease.py` for RBAC-checked remote team approvals and add `hex team` CLI commands.
-- [ ] Add `crates/hex-protocol/src/{backend,p2p}.rs` and wire `Hex-App` Team UI, Host badge, and location chips.
+- [x] Add the verified-turn hook in `agent/orchestrator.py` (`team_turn_hook` + `_commit_verified_team_turn`), presence hook, CoW delta packager in `storage/cow.py`, durable outbox, sequence allocator, replication service, history archive, retention pruning, and doctor.
+- [x] Implement signed exact-invocation Team approvals in `cloud/team_approval.py` / `cloud/team_runtime.py` (`owner`/`admin`/`developer` allowed; `observer` denied) while retaining local leases in `agent/approval_lease.py`; add `hex team` control-plane commands.
+- [x] Add typed `crates/hex-protocol` models and wire the `Hex-App` Team UI: session/roster/Coordinator status, approvals, handoff, soft scopes, activity, blackboard, peer queries, shared task queue, conflict reporting, provider-key vault, replication doctor, and pruning.
 
 ### Phase 4: Skill/Plugin Registry & Integrations
-- [ ] Implement `cloud/registry_client.py` (sparse-index search, signed install manifests, local `SkillSpector` check).
-- [ ] Connect `capabilities/gateways/` and OAuth connectors to `hex-backend` `/v1/integrations/*`.
+- [x] Implement `cloud/registry_client.py` (sparse-index search, signed install manifests, local `SkillSpector` check).
+- [x] Connect OAuth connectors to `hex-backend` `/v1/integrations/*`: `cloud/integrations_client.py` (catalogue, PKCE start/callback, connect, list, rotate, health, disconnect — tokens never returned to clients), `hex cloud integrations` CLI, and live-backend e2e tests; chat gateways resolve connector state through the same client.
 
 ### Phase 5: Cloud Workers, Telemetry, Notifications & Support
-- [ ] Implement `cloud/cloud_tasks.py`, `cloud/telemetry.py`, `cloud/support_client.py`, and `hex doctor --bundle`.
-- [ ] Wire live WebSocket notifications from `cloud/signaling.py` into `Hex-App` & `hex-tui`.
+- [x] Implement `cloud/cloud_tasks.py`, `cloud/telemetry.py`, `cloud/support_client.py`, and `hex doctor --bundle`.
+- [x] Wire live WebSocket notifications from `cloud/signaling.py` into `Hex-App` (`cloud/event` push channel). `hex-tui` remains out of scope.
 
 ### Phase 6: Optional Managed Model Serving & Inference Gateway (Dormant on Day 1)
-- [ ] Add dormant `providers/hex_gateway_provider.py` wired to `agent/router.py` (bypassed unless `inference_gateway.enabled = true`), forwarding `prefix_cache_key` for KV-cache sticky routing on rented GPUs.
+- [x] Add dormant `providers/hex_gateway_provider.py` wired to `agent/router.py` (bypassed unless `HEX_INFERENCE_GATEWAY_ENABLED=true`), forwarding `prefix_cache_key` for KV-cache sticky routing on rented GPUs.

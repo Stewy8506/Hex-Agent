@@ -78,7 +78,13 @@ class LiveBackend:
         self.port = _free_port()
         import uvicorn
 
-        config = uvicorn.Config(self.app, host="127.0.0.1", port=self.port, log_level="warning")
+        config = uvicorn.Config(
+            self.app,
+            host="127.0.0.1",
+            port=self.port,
+            log_level="warning",
+            ws_max_size=64 * 1024 * 1024,
+        )
         self.server = uvicorn.Server(config)
         self.thread = threading.Thread(target=self.server.run, daemon=True)
         self.thread.start()
@@ -164,6 +170,47 @@ class BackendIntegrationTests(unittest.TestCase):
         self.assertFalse(self.manager.status()["logged_in"])
         self.assertFalse(self.manager.status()["device_enrolled"])
 
+    def test_integrations_catalogue_connect_rotate_and_disconnect(self) -> None:
+        from cloud.integrations_client import (
+            IntegrationError as ClientIntegrationError,
+            IntegrationsClient,
+        )
+
+        self.manager.register(self.email, self.password)
+        self.manager.login(self.email, self.password)
+        client = IntegrationsClient(
+            self.base_url, access_token_provider=self.manager.access_token
+        )
+
+        catalogue = client.catalogue()
+        providers = {entry["provider"] for entry in catalogue}
+        self.assertIn("custom", providers)
+        self.assertIn("github", providers)
+
+        record = client.connect(
+            "custom", "tok_" + uuid.uuid4().hex, external_account="acct_1"
+        )
+        integration_id = record["integration_id"]
+        self.assertEqual(record["provider"], "custom")
+        self.assertNotIn("encrypted_token", record)
+
+        records = client.list_integrations()
+        self.assertEqual([entry["integration_id"] for entry in records], [integration_id])
+
+        rotated = client.rotate(integration_id, "tok_rotated", expires_in=3600)
+        self.assertEqual(rotated["integration_id"], integration_id)
+        self.assertNotIn("encrypted_token", rotated)
+
+        health = client.health(integration_id)
+        self.assertEqual(health["integration_id"], integration_id)
+        self.assertTrue(health["healthy"])
+
+        self.assertTrue(client.disconnect(integration_id))
+        self.assertEqual(client.list_integrations(), [])
+
+        with self.assertRaises(ClientIntegrationError):
+            client.rotate(integration_id, "tok_missing")
+
     def test_expired_access_token_refreshes_against_backend(self) -> None:
         import base64 as _b64
 
@@ -225,6 +272,56 @@ class BackendIntegrationTests(unittest.TestCase):
         self.assertEqual(cloud_flags.active_kill_switches(), {})
         self.assertIsNotNone(cloud_flags.remote_config())
 
+    def test_backend_relay_authenticates_and_forwards_encrypted_frames(self) -> None:
+        import asyncio
+
+        from cloud.p2p_transport import PeerIdentity
+        from cloud.relay_transport import connect_relay_peer, generate_relay_ticket
+
+        async def scenario() -> None:
+            uri = f"ws://127.0.0.1:{self.backend.port}/hex/relay/v1"
+            alice = PeerIdentity.generate("relay_alice")
+            bob = PeerIdentity.generate("relay_bob")
+            ticket = generate_relay_ticket()
+            alice_session, bob_session = await asyncio.wait_for(
+                asyncio.gather(
+                    connect_relay_peer(
+                        uri,
+                        ticket,
+                        "initiator",
+                        alice,
+                        expected_peer=bob.address,
+                        timeout=5,
+                    ),
+                    connect_relay_peer(
+                        uri,
+                        ticket,
+                        "responder",
+                        bob,
+                        expected_peer=alice.address,
+                        timeout=5,
+                    ),
+                ),
+                timeout=10,
+            )
+            try:
+                await alice_session.send(b"backend-relay-ciphertext")
+                self.assertEqual(
+                    await bob_session.receive(), b"backend-relay-ciphertext"
+                )
+                await bob_session.send(b"backend-relay-response")
+                self.assertEqual(
+                    await alice_session.receive(), b"backend-relay-response"
+                )
+                self.assertEqual(
+                    self.backend.app.state.relay.status()["persisted_bytes"], 0
+                )
+            finally:
+                await alice_session.close()
+                await bob_session.close()
+
+        asyncio.run(scenario())
+
     def test_signal_link_connects_to_live_backend(self) -> None:
         from cloud.signaling import P2PSignalingClient, SignalLink
 
@@ -237,6 +334,7 @@ class BackendIntegrationTests(unittest.TestCase):
             signaling,
             token_provider=self.manager.access_token,
             device_id_provider=self.manager.device_record_id,
+            ack_signer=self.manager.peer_identity(),
             reconnect_initial=0.05,
         )
         link.start()
@@ -249,7 +347,7 @@ class BackendIntegrationTests(unittest.TestCase):
             self.assertEqual(status["attempts"], 0)
 
             # Outbound frames are accepted by the real server socket.
-            self.assertTrue(link.send_turn_ack("proj_e2e", 1))
+            self.assertTrue(link.send_turn_ack("proj_e2e", 1, 1, "a" * 64))
             self.assertTrue(link.send_p2p_signal("dev_nowhere", {"hello": True}))
         finally:
             link.stop()

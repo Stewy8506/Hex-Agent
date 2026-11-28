@@ -1,89 +1,89 @@
-# HEX ROADMAP — Remaining Phases & Desktop Completion
+# HEX Roadmap — Delivered Platforms and Deferred Work
 
-**Version:** 1.0 · **Date:** 2026-11-23
-**Deep references:** `BACKEND_PLAN.md` (wire contracts, team protocol, backend systems §1–5), `backend/hex-backend/PRD.md`, `docs/development/desktop-design-parity-plan.md` (visual parity, complete).
+**Version:** 2.0  
+**Updated:** 2026-11-28  
+**Normative references:** [Backend Plan](BACKEND_PLAN.md), [Teams Architecture](TEAMS_ARCHITECTURE.md), [System Architecture](docs/architecture/ARCHITECTURE.md), [Desktop Motion Plan](ANIMATIONS_PLAN.md), and the sibling [backend PRD](../hex-backend/PRD.md).
 
-This file is the single tracker for everything left. Backend-integration phases (A–C) are done; D–G remain. The desktop UI completion workstream (DX) runs **apart from** D–G — its goal is to turn the GPUI app from a faithful mockup recreation into a fully functional product.
+Backend integration phases A–G, the Harness Teams runtime, and the desktop Teams surface are delivered. This file now distinguishes shipped behavior from product ideas that remain unscheduled. The backend PRD remains a requirements document; where it differs from the implementation, [Backend Plan](BACKEND_PLAN.md) and [Teams Architecture](TEAMS_ARCHITECTURE.md) describe the current system.
 
-**Standing rules** (all phases): commit on BOTH repos after each phase (backend repo `backend/hex-backend`, agent repo root) — skip backend commit when it is unchanged; never push unless asked; team/account features are desktop-first (TUI untouched except optional read-only team attach at the very end); never commit `backend/` or runtime `data/` in the agent repo; every signed envelope is verified against `GET /v1/server/pubkey` before use.
+Standing delivery rules remain: commit completed work, never push without an explicit request, and never add the sibling backend or runtime data to this repository. Team and account surfaces are desktop-first. Signed backend envelopes are verified against the advertised server identity before use.
 
----
+## Delivered Backend Integration
 
-## Part I — Backend Integration Phases (remaining)
+| Phase | Delivered capability | Primary implementation |
+| :--- | :--- | :--- |
+| **A** | Ed25519 server identity, signed JWTs, challenge-based device enrollment, AES-256-GCM secret envelopes, and shared Rust control-plane schemas | `cloud/`, `crates/hex-protocol/src/backend.rs`, backend auth/devices/security services |
+| **B** | Cloud account/device management, ACP account methods, `hex cloud`, and desktop account controls | `cloud/account.py`, `hex_cli/commands/cloud_account.py`, `Hex-App` |
+| **C** | Signed release checks, remote configuration and flags, WebSocket signaling, update notifications, and desktop settings | `cloud/flags.py`, `cloud/signaling.py`, `hex_cli/acp.py`, `hex_cli/commands/update.py` |
+| **D** | Team roster/RBAC, project sessions, Coordinator leases, verified turn replication, durable outbox, catch-up/history, approvals, fast-lane activity, shared task queue, provider-key vault, ACP/CLI/desktop surfaces | `cloud/team_*.py`, `cloud/key_vault.py`, `agent/orchestrator.py`, `crates/hex-protocol/src/{client,p2p}.rs`, `Hex-App/src/ui/teams.rs` |
+| **E** | Authenticated E2EE personal sync for ledger and cognition; WebSocket, QUIC, WebRTC, and relay transports | `cloud/p2p_transport.py`, `cloud/sync_engine.py`, `cloud/sync_control.py`, `storage/ledger_sync.py`, `cloud/cognition_sync.py` |
+| **F** | Signed sparse-index registry, OAuth integration catalogue/connections/health checks, ACP methods, and CLI commands | `cloud/registry_client.py`, `cloud/integrations.py`, `hex_cli/commands/registry.py` |
+| **G** | Cloud task/worker lifecycle, privacy-bounded telemetry, notifications, support tickets, redacted diagnostic bundles, and a dormant managed inference adapter | `cloud/cloud_tasks.py`, `cloud/telemetry.py`, `cloud/notifications.py`, `cloud/support_client.py`, `providers/hex_gateway_provider.py` |
 
-### Phase D — Team Mesh End-to-End (maps to BACKEND_PLAN Phase 3)
+Implementation landmarks are Harness commits `283db24` and `1b00425`, backend commit `5a62bf3`, and desktop commit `2ca02dd`. Subsequent fixes are part of the delivered baseline.
 
-Single Primary Host execution with post-turn replication, RBAC approvals, and failover. Backend systems `/v1/teams`, `/v1/sessions/*`, `/v1/signal` already exist and are tested.
+## Current Architectural Boundaries
 
-1. **TurnCommitHook** — `agent/orchestrator.py`: on `VERIFYING -> COMPLETED` build a `TurnCommitBundle` (`cloud/team_mesh.py` already validates the shape): `project_session_id`, `host_epoch`, `turn_seq`, `cow_delta_sha256`, `ledger_chain_tip` + new `task_events` range, `memory_delta_sha256` (`.hex/MEMORY.md`, `.hex/memories/GUARDRAILS.md`), `proof_merkle_root` from `capabilities/proof.py` signed with the host's device key. Opt-in per session (`ExecutionMode`: `LOCAL` default; `TEAM_PRIMARY_HOST` / `TEAM_REPLICA_PEER` opt-in; `CLOUD_WORKER` later in Phase G).
-2. **CoW delta packager** — `storage/cow.py`: deterministic CAS delta tarball / git bundle for the turn's filesystem diff; `storage/gc.py`: pin the latest replicated snapshot so GC never evicts failover state.
-3. **Approval leases** — `agent/approval_lease.py`: validate remote R0–R4 decisions against team RBAC (`owner`/`admin`/`developer` may approve; `observer` denied). Desktop approval modal already sends decisions — route through the lease check when the session is team-hosted.
-4. **Mesh runtime** — `cloud/team_mesh.py` + `cloud/signaling.py` (`SignalLink` from Phase C): 3s `HEARTBEAT(host_epoch, turn_seq)`; miss >10s → `request_failover`; apply signed `HostLease` updates with strict `host_epoch` fencing (old epoch = demote to replica, pull missed bundles); `turn_ack` per applied bundle; record checkpoints via `POST /v1/sessions/{id}/turn-commit`.
-5. **Surfaces** — ACP `team/*` methods (roster, lease, mode) + `cloud/event` pushes (`host_lease_updated`, `failover_complete` already flow through SignalLink); `hex team` CLI (`hex_cli/commands/team.py`: status/list/attach); desktop Team pane (roster, shared sessions, Host badge, `This Mac`/`Peer Host`/`Cloud` location chips) — this is the desktop-first centerpiece.
-6. **Tests** — TurnCommitBundle canonical digest parity Python↔Rust (exists, extend), lease fencing rejects stale epochs, failover election against a live two-device backend WS fixture, RBAC denial for observer.
+### Teams
 
-### Phase E — P2P Transport & Personal Sync (maps to BACKEND_PLAN Phase 1 leftover)
+- A peer authors and signs its turn; the Coordinator sequences it and fans it out. This is not a model where only the Primary Host may execute work.
+- `HarnessOrchestrator` integrates through `team_turn_hook` and `team_presence_hook`. `ExecutionMode` remains `STANDARD` or `FAST_PATH`; `LOCAL`, `TEAM_PRIMARY_HOST`, and `TEAM_REPLICA_PEER` are logical Coordinator states.
+- Replication uses verified CoW tar deltas, canonical JSON SHA-256, signed `TurnCommitBundle` records, host-epoch fencing, acknowledgements, and durable catch-up state.
+- The shipped transports are `aioquic` QUIC, `aiortc` WebRTC, WebSocket/WSS, and HEX's ticket-paired encrypted relay. There is no Iroh dependency or Iroh ALPN stream.
+- Jujutsu is an optional conflict-reporting adapter for an existing colocated `.jj` workspace. Neither CoW execution nor Team replication requires it.
+- Local temporal approval leases remain in `agent/approval_lease.py`. Remote Team approval signatures and RBAC live in `cloud/team_approval.py` and `cloud/team_runtime.py`.
+- Provider keys move directly between authenticated enrolled devices through `cloud/key_vault.py` and are stored only in the OS keychain. They do not enter the backend database, ACP responses, logs, telemetry, or support bundles.
 
-1. **`cloud/p2p_transport.py`** — direct E2EE tunnels between enrolled devices: QUIC (aioquic) preferred, stateless encrypted relay fallback via hex-backend when strict NAT blocks traversal; session keys derived from device Ed25519 identities (X25519 ephemeral + HKDF); transport abstracted so Team Mesh ACP streams ride the same tunnel.
-2. **`cloud/sync_engine.py`** — three multiplexed streams over the transport:
-   - `ledger-sync`: `storage/db.py` gains `export_events_since(seq)` / `merge_remote_chain(events)` with SHA-256 chain verification and `branch_id` soft-branching on conflict.
-   - `cognition-sync`: `USER.md` / `SOUL.md` / `MEMORY.md` / `GUARDRAILS.md` + `~/.hex/skills/` — every inbound skill passes a mandatory local SkillSpector scan (`cognition/skillspector.py`) before activation; `cognition/memory.py` + `cognition/soul.py` emit change notifications and run A-MEM reconciliation (`ADD`/`UPDATE`/`DELETE`/`NOOP`) on concurrent edits.
-   - `workspace-sync`: opt-in only.
-3. **Surfaces** — ACP `cloud/sync/{status,start,stop}`; `hex sync` CLI; desktop device roster gains last-synced/replication status (account modal already lists devices).
-4. **Tests** — chain merge conflict soft-branch, SkillSpector blocks malicious skill, encrypted round-trip over loopback QUIC, relay fallback with a blackholed direct path.
+See [Teams Architecture](TEAMS_ARCHITECTURE.md) for the exact wire schema, limits, roles, failover behavior, and operational commands.
 
-### Phase F — Skill Registry & Integrations (maps to BACKEND_PLAN Phase 4)
+### Personal Sync and Cloud Services
 
-1. **`cloud/registry_client.py`** — `GET /v1/registry/search` (zero-DB sparse index), signed install manifests (R0–R4 permission declarations verified against the server key), hard SkillSpector quarantine gate, install into `~/.hex/skills/` with rollback.
-2. **Integrations** — `capabilities/gateways/` + OAuth PKCE connectors to `/v1/integrations/*` (GitHub, GitLab, Slack, Discord, Google Workspace, Custom); token envelopes stay AES-256-GCM in the vault; health checks + disconnect/revoke.
-3. **Surfaces** — ACP `registry/*` + `integrations/*`; `hex registry {search,install,list}` CLI; desktop **Extensions pane** becomes real here (browse/search/install registry packages, manage connectors) — DX6 below lands the local-only pane first.
-4. **Tests** — manifest signature + permission enforcement, quarantine blocks on SkillSpector failure, OAuth round-trip against a stub provider.
+- `SyncEngine` advertises only `ledger` and `cognition`. `SyncStream.Workspace` is reserved by the shared contract but is not an active personal sync capability. Workspace deltas replicate through verified Team turns.
+- Personal sync commands are `hex sync status` and `hex sync run`; ACP exposes `cloud/sync/status` and `cloud/sync/run`.
+- Cloud task workers use `cloud/cloud_tasks.py` and `hex cloud worker`; there is no `CLOUD_WORKER` execution mode.
+- The managed inference adapter is dormant unless both client and backend are enabled. The client gate is `HEX_INFERENCE_GATEWAY_ENABLED=true`; it also requires a signed-in token and an allowed loopback or HTTPS backend URL. It never becomes a fallback provider.
+- Mixture-of-Agents is a programmatic `ReActLoop` capability configured with `ReActConfig(moa_config=...)`. There is no YAML `moa:` parser or `/moa` client command.
 
-### Phase G — Cloud Workers, Telemetry, Notifications, Support & Dormant Inference (Phases 5–6)
+## Operator Command Inventory
 
-1. **`cloud/cloud_tasks.py`** — `CLOUD_WORKER` execution mode: dispatch to `/v1/cloud-tasks/*` priority queues (`interactive`/`standard`/`batch`), retry/cancel, E2EE result pointers retrieved via the P2P transport.
-2. **`cloud/telemetry.py`** — opt-in operational-only metrics to `/v1/telemetry/events`; hard local privacy wall (never prompt/response/code/paths/secrets).
-3. **`cloud/support_client.py`** + `hex doctor --bundle`: redacted diagnostic archive upload with `/v1/support/tickets`.
-4. **Notifications** — preferences per category (`security`/`billing` non-disableable); live WS push already arrives via `SignalLink` → surface in the desktop bell (DX bell from Phase C) and TUI read-only later.
-5. **Dormant inference** — `providers/hex_gateway_provider.py` (OpenAI-compatible) registered in `agent/router.py`, bypassed unless `inference_gateway.enabled = true`; forwards `prefix_cache_key` for KV-cache sticky routing on `self_hosted_gpu` / `upstream_proxy`.
-6. **Tests** — worker dispatch/retry against live backend, telemetry wall unit tests, gateway stays 503/no-op when disabled.
+| Command | Current subcommands |
+| :--- | :--- |
+| `hex cloud` | `status`, `register`, `login`, `logout`, `devices`, `revoke`, `task`, `worker`, `integrations` |
+| `hex registry` | `search`, `get`, `install` |
+| `hex telemetry` | `status`, `record`, `latency` |
+| `hex support` | `list`, `create` |
+| `hex notifications` | `set` |
+| `hex sync` | `status`, `run` |
+| `hex team` | `list`, `create`, `invite`, `accept`, `members`, `role`, `sessions`, `session-create`, `lease`, `failover` |
+| `hex project` | `list`, `add`, `use`, `switch`, `prune`, `clean` |
+| `hex doctor` | Diagnostics plus `--bundle [PATH]` for a redacted local support archive |
 
----
+The slash catalog contains 53 commands: 46 available in the Python console, 35 in the Rust TUI, and 24 through ACP. The ACP server currently dispatches 77 methods. See [CLI documentation](hex_cli/README.md) and [protocol documentation](crates/hex-protocol/README.md).
 
-## Part II — Desktop UI Completion (DX workstream)
+## Delivered Desktop Work
 
-Current state (inventory 2026-11-23): chat shell, sessions (new/open/switch/paged resume), live model catalog picker, approval modal with lease toggle, command palette (5 wired actions), account/cloud modal, update banner + bell, home continue list, tool cards are **real**. Everything else below is placeholder or decorative.
+The source-built GPUI app now provides live ACP chat, lossless coalesced streaming, reasoning disclosures, tool diffs, approval cards and modals, attachments, real token usage, session lifecycle/search/history, model selection, editable settings, cloud account/update controls, registered-project switching, and the Teams workspace.
 
-- **DX1 — Shell honesty (DONE)**: stop the UI from lying.
-  - Token gauge now real: router records `last_usage` per routed call → ACP terminal `session/update` status carries a camelCase `usage` payload (`inputTokens`/`outputTokens`/`modelId`/`contextLimit` via `get_model_context_length`, no network) → new `AcpEvent::TurnUsage` + `SessionUsage` wire type → gauge set on the active session; bar stays hidden until the first real usage lands (`current_tokens > 0`).
-  - Palette: **OpenSettings** toggles the settings card, **ExportTranscript** writes the feed to `<workspace>/.hex/exports/<session>-<stamp>.md`; **CompactContext** and **SwitchWorkspace** removed (no honest mapping — `/compressor` governs log compression, not the live context window, and the router compacts context automatically per call).
-  - Composer: dead attach / Auto / mic controls removed (attachments return in DX4); model pill default is a neutral "Select model" instead of a fabricated model; `ProviderStatus::default` is honest offline/HEX.
-  - Home top bar: live provider chip (state dot + "HEX · Connected" style label).
-- **DX2 — Session management (DONE)**: rename / delete / archive / pin sessions.
-  - New ACP methods `session/rename|delete|archive|pin` in `hex_cli/acp.py`, all persisted to `<workspace>/.hex/data/acp_sessions/<id>.json` (+ SQLite transcript rows removed on delete); `session/list` now carries `title`/`archived`/`pinned`.
-  - Wire types (`SessionRenameResponse`/`SessionDeleteResponse`/`SessionFlagResponse`, extended `SessionListItem`) + `AcpClient::session_*` methods + `AcpBridge` wrappers.
-  - Sidebar: per-row hover "more" affordance opens a keyboard-navigable `SessionActionModal` (menu → rename entry / delete confirmation); optimistic local update with revert-on-failure; deleting the active session returns to Home; archived sessions surface in an ARCHIVED sidebar section (unarchive via the same modal) and are excluded from Home's Continue list.
-  - The sidebar search row now opens a `SessionSearchModal` driving the previously never-used `SessionListView::filter_sessions`; Enter/click resumes the selected chat.
-  - `refresh_session_list` adopts persisted titles/flags for both new and existing entries.
-  - Tests: `tests/client/test_acp_session_management.py` (6) + session_actions unit tests (112 desktop lib tests).
-- **DX3 — DONE — Real settings surface**: editable `SettingsModal` (`ui/modals/settings.rs`) backed by new ACP `config/get` + `config/set` (`hex_cli/acp.py`): whitelisted schema (model, runtime, web_search, cloud, learning — no update-channel/tier/budget keys: they don't exist in config), server-side validation (choices, int ranges, required/optional text), secret-like keys rejected toward `credentials.env`, atomic `write_config_yaml_atomic` deep-merge preserving unrelated sections, unparseable files never overwritten. Wire keys camelCase (`_camel`/`_snake` boundary helpers); empty optional text = key removal. Modal: keyboard nav (↑↓ rows, ←→/Enter cycle choices, editing via typed-char capture), dirty diff (only changed keys sent, dirty rows highlighted), Esc cancels in-flight text edit vs modal, offline state (`Runtime offline — settings unavailable`) instead of fake data. Palette/OpenSettings/header "more" all route here; `render_settings_card` + `settings_open` removed.
-- **DX4 — DONE — Feed fidelity**: diffs + reasoning + approvals in the stream.
-  - Tool diffs: `tools/filesystem.py` emits a bounded unified diff (`unified_diff_bounded`, 240 lines) at the write moment in `_tool_write_file`/`_tool_patch`; `hex_cli/acp.py` extracts it into a separate `tool.diff` wire field (`_extract_tool_diff`, 16k chars) after the bounded preview so the 300-char payload budget stays intact; `ToolUpdate.diff` (hex-protocol) → `AcpEvent::ToolResult.diff` → `feed.update_tool_result` builds `DiffView::from_patch` on the card.
-  - Reasoning stream: `_ThinkSplitter` in `acp.py` routes `<think>…</think>` (tags may split across chunks) to new `agent_thought` deltas on the ACP stream callback — models without think tags stream entirely as answer and no thought is fabricated; bridge dispatch gates `agent_thought` to `AcpEvent::ThoughtChunk` (never `TokenChunk`); `ChatView` feeds it into the turn assistant's `ThinkingDisclosure` and stamps reasoning elapsed from `TurnComplete`.
-  - Approvals as feed cards: `ApprovalCard` (pending/approved/denied, mirrored per-session feed + active feed) added on `ApprovalRequest`; the modal stays the decision surface and card state flips only on a runtime-confirmed applied outcome. Exported transcripts render approvals as blockquotes.
-  - Attachments: composer attach button opens a native file picker (`rfd`), removable path chips, `can_send` accepts attachments-only prompts; desktop sends absolute paths via `SessionPromptParams.attachments` / `session_prompt_with_attachments`; Python side bounds reads (10 files, 64 KiB each, 256 KiB total) and appends fenced blocks to the prompt.
-- **DX5 — Files pane**: real workspace file tree + read-only preview over local FS (no ACP needed), "reveal in editor" handoff. Terminal/Browser segments keep honest empty states with a pointer to this roadmap until a PTY/browser view is scoped (needs product decision).
-- **DX6 — Extensions pane (local first)**: installed skills browser backed by the existing ACP `/skills` command surface (list/toggle/detail; SkillSpector status per skill). Registry browse/install arrives with Phase F and slots into the same pane.
-- **DX7 — Notebooks & Automations**: needs product decision. Notebooks = local markdown scratchpads under `.hex/notebooks/` (create/edit/search); Automations = scheduled/recurring tasks (orchestrator cron? or Phase G cloud workers). Decide scope before building; the dock items keep honest coming-soon toasts until then.
+- **DX1 — Shell honesty:** real usage reporting; removed dead controls and misleading placeholder navigation.
+- **DX2 — Session management:** rename, delete, archive, pin, search, and durable titles/history.
+- **DX3 — Settings:** revision-checked `config/get` and `config/set`, provider credentials/endpoints, tool policy, skills, and runtime settings.
+- **DX4 — Feed fidelity:** live thought/reasoning updates, bounded diffs, approval cards, and attachments.
+- **Project navigation:** `project/list`, `project/add`, `project/switch`, and `project/remove` are implemented across ACP, `hex-protocol`, and desktop.
+- **Teams:** runtime lifecycle, roster, scopes, blackboard, contracts, peer queries, task queue, approvals, handoff, conflict reporting, and provider-key vault controls.
+- **Motion AN1–AN4:** spring core, animated modals, feed/composer interactions, and shell/layout motion, with reduced-motion handling and deterministic tests.
 
-Suggested order: DX1 → DX2 → DX3 → DX4 → DX5 → DX6 → DX7, with Phase D desktop work (Team pane) interleaved when Phase D lands.
+Files, Terminal, Browser, Notebook, Automations, and Extensions destinations were removed rather than presented as working panes. Their absence is intentional, not a hidden placeholder surface. Manual visual QA remains user-run; automated tests do not establish native rendering quality.
 
-Motion track (separate plan): see [`ANIMATIONS_PLAN.md`](ANIMATIONS_PLAN.md) — Apple-style spring motion (AN1–AN4), one commit per phase, runs alongside the DX track.
+## Deferred and Unscheduled
 
----
+The following are backlog items, not claims of current support:
 
-## Done (reference)
+- Packaged desktop releases and broader platform distribution; the GPUI app remains source-built and experimental.
+- Native visual QA of motion, responsive layouts, and long-running desktop sessions on each supported OS/GPU configuration.
+- Product scope for a workspace file tree/read-only preview, integrated terminal, browser pane, notebooks, scheduled UI automations, and a desktop registry/connectors browser.
+- Personal workspace-file synchronization beyond the active ledger/cognition capabilities.
+- Advanced PRD capabilities not present in the current backend, including object-storage telemetry lifecycle, external account recovery/passkeys, enterprise policy controls, and production cloud-worker artifact storage.
+- Managed GPU/upstream inference activation. The adapter and backend routes exist but remain disabled by default.
+- AN-U, the optional GPUI upgrade spike, remains deferred and gated. AN1–AN4 do not require a GPUI upgrade.
 
-- **Phase A** (backend `b4596ee`, agent `4887bb6`): Ed25519 server identity + EdDSA JWTs, challenge enrollment, AES-256-GCM vault, `cloud/` clients on Ed25519, hex-protocol `backend.rs`/`p2p.rs` + digest parity tests.
-- **Phase B** (agent `3e26c58`): `CloudAccountManager`, ACP `cloud/auth/*` + `cloud/devices/*`, `hex cloud` CLI, desktop Account modal + device header button.
-- **Phase C** (agent `b313474`): verified update check / remote config / manifest, `cloud/flags.py`, `SignalLink` real WS client, ACP update/config/signal methods, `hex update` CLI, desktop update banner + notification bell, config `cloud:` section mapping, `HEX_BACKEND_URL` env fix.
+No audio work, TUI expansion, backend runtime changes, or GPUI upgrade is part of the current delivery baseline.

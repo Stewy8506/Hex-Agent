@@ -41,7 +41,7 @@ require('avante').setup({
 
 The **HEX Desktop Cockpit** (`Hex-App`) embeds an ACP client (`AcpBridge`) that spawns the Python engine as a local stdio subprocess:
 - Streaming deltas, tool start/complete updates, and authoritative turn completion are consumed through the canonical wire contract below; replayed fixtures in `tests/fixtures/acp_wire` keep the Python server and Rust clients in lockstep.
-- Operator approvals round-trip through `session/approvalDecision` (a `lease_duration:<seconds>` reason is transmitted but not yet turned into a lease by the server); cancellation uses `session/cancel` and the turn ends in the server-reported `cancelled` state.
+- Operator approvals round-trip through `session/approvalDecision`. An optional integer `leaseTtlSeconds` (60–86,400) is validated by the runtime; allow-again decisions receive a task/session-bound exact-invocation lease. Cancellation uses `session/cancel` and the turn ends in the server-reported `cancelled` state. Remote Team approvals use a separate signed RBAC protocol.
 - The end-to-end flow (connect, prompt, tool card, cancel, failure, session switching) is covered against a mock ACP server in `Hex-App/tests/test_chat_flow.rs`; the approval round-trip, including the 15-minute lease payload, is covered in `Hex-App/tests/test_desktop_integration.rs`.
 - Launch from the sibling desktop repository with `cd ../Hex-App && cargo run -p hex-desktop`; there is no `hex desktop` subcommand yet.
 
@@ -62,7 +62,7 @@ Operator approvals arrive as a separate notification method, `session/approvalRe
 
 The final `session/prompt` response is authoritative: `{sessionId, status: "completed"|..., content: [{type: "text", text}], taskId}`. Clients must treat the response (not just notification timing) as turn completion.
 
-**Shared fixtures:** `tests/fixtures/acp_wire/*.jsonl` are captured from the real Python server running a scripted orchestrator and are replayed by both Rust client test suites. The command below uses the approved `tests/client/` location, which applies once the separately implemented test relocation lands. Regenerate with:
+**Shared fixtures:** `tests/fixtures/acp_wire/*.jsonl` are captured from the real Python server running a scripted orchestrator and replayed by both Rust client test suites. Regenerate with:
 
 ```bash
 python tests/client/test_acp_wire_contract.py --regenerate
@@ -95,7 +95,12 @@ hex acp
 ```
 
 ### Supported ACP Features:
-- Multi-turn conversational chat with live token streaming.
+- Multi-turn conversational chat with live token streaming and durable session transcripts.
 - Workspace file reading and editing in isolated Copy-on-Write staging.
-- Over 20+ slash commands accessible directly through editor prompts.
-- Interactive operator policy approvals for high-risk tool actions (R3/R4).
+- 24 slash commands through `session/command`, from the 53-command catalog shared with the console and TUI.
+- 77 JSON-RPC methods covering sessions, projects, providers, tool policy, configuration, maintenance, cloud services, personal sync, Teams, and the provider-key vault.
+- Interactive operator policy approvals for high-risk tool actions (R3/R4), including validated optional exact-invocation leases.
+- Project listing, creation, switching, and removal; provider credential/endpoint metadata management; Teams status, scopes, queue, approvals, replication health/pruning; and authenticated device-to-device vault push/pull/status/activation.
+- Provider credential and vault responses contain provider IDs, endpoints, and transfer metadata only—never secret values. The backend, telemetry, logs, and support bundles also never receive provider-key values.
+
+The server method inventory is authoritative in `hex_cli/acp.py`; the typed Rust convenience surface is documented in [`crates/hex-protocol/README.md`](../../crates/hex-protocol/README.md). Python exposes some sync, signaling, telemetry, support, and notification RPCs that do not yet have named `AcpClient` convenience methods; generic `send_request` remains available for those methods.

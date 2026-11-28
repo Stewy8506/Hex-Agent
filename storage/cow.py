@@ -14,13 +14,17 @@ import difflib
 import hashlib
 import os
 import platform
+import posixpath
+import re
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 
 IGNORE_DIRS = frozenset({
@@ -34,6 +38,29 @@ IGNORE_DIRS = frozenset({
     ".harness_data",
     ".hex",
 })
+_MAX_ARCHIVE_MEMBERS = 100_000
+_MAX_ARCHIVE_FILE_BYTES = 8 * 1024 * 1024 * 1024
+_SENSITIVE_PATH_PARTS = frozenset({".ssh", ".aws", ".gnupg", ".docker"})
+_SENSITIVE_FILE_NAMES = frozenset({
+    ".netrc", ".npmrc", ".pypirc", "credentials", "credentials.json",
+    "id_rsa", "id_ed25519", "secrets.json",
+})
+
+
+def is_sensitive_workspace_path(value: str) -> bool:
+    """Identify credential files that must never enter workspace archives or proofs."""
+    normalized = value.replace("\\", "/")
+    parts = [part for part in normalized.split("/") if part not in {"", ".", "base", "head"}]
+    if any(part in _SENSITIVE_PATH_PARTS for part in parts):
+        return True
+    name = parts[-1].lower() if parts else ""
+    return (
+        name.startswith(".env")
+        or name.endswith(".env")
+        or name in _SENSITIVE_FILE_NAMES
+        or name.endswith((".pem", ".key", ".p12", ".pfx"))
+    )
+
 
 
 class PublicationConflictError(RuntimeError):
@@ -69,7 +96,7 @@ class WorkspaceSnapshotProvider(Protocol):
     def rollback_workspace(self, workspace_dir: Path | str, snapshot_path: Path | str) -> str: ...
     def release_workspace(self, workspace_dir: Path | str) -> None: ...
     def export_delta_archive(self, snapshot_path: Path | str, archive_dest: Path | str) -> str: ...
-    def import_delta_archive(self, archive_path: Path | str, target_dir: Path | str) -> str: ...
+    def import_delta_archive(self, archive_path: Path | str, target_dir: Path | str, *, expected_tree_sha: str | None = None) -> str: ...
     def discard_snapshot(self, snapshot_path: Path | str) -> None: ...
     def compute_workspace_diff(self, base_dir: Path | str, target_dir: Path | str) -> str: ...
 
@@ -83,19 +110,26 @@ def compute_tree_sha(directory: Path | str) -> str:
     hasher = hashlib.sha256()
     entries: list[tuple[str, Path]] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in IGNORE_DIRS)
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if d not in IGNORE_DIRS and not is_sensitive_workspace_path(d)
+        )
         rel_dir = Path(dirpath).relative_to(root)
         for fname in sorted(filenames):
             if fname.startswith(".DS_Store"):
                 continue
             fpath = Path(dirpath) / fname
             rel_path = str(rel_dir / fname) if str(rel_dir) != "." else fname
+            if is_sensitive_workspace_path(rel_path):
+                continue
             entries.append((rel_path.replace("\\", "/"), fpath))
 
     entries.sort(key=lambda item: item[0])
     for rel_path, fpath in entries:
         if fpath.is_symlink():
             target = os.readlink(fpath)
+            if is_sensitive_workspace_path(target):
+                continue
             hasher.update(f"L:{rel_path}->{target}\n".encode("utf-8"))
         elif fpath.is_file():
             content_sha = hashlib.sha256(fpath.read_bytes()).hexdigest()
@@ -115,6 +149,12 @@ def export_delta_archive(snapshot_path: Path | str, archive_dest: Path | str) ->
             return None
         if tarinfo.name.endswith((".pyc", ".db-wal", ".db-shm")):
             return None
+        if is_sensitive_workspace_path(tarinfo.name):
+            return None
+        if tarinfo.issym() and is_sensitive_workspace_path(
+            posixpath.normpath(posixpath.join(posixpath.dirname(tarinfo.name), tarinfo.linkname))
+        ):
+            return None
         return tarinfo
 
     with tarfile.open(dest, "w:gz") as tar:
@@ -122,85 +162,164 @@ def export_delta_archive(snapshot_path: Path | str, archive_dest: Path | str) ->
     return hashlib.sha256(dest.read_bytes()).hexdigest()
 
 
-def import_delta_archive(archive_path: Path | str, target_dir: Path | str) -> str:
-    """Safely extracts a CoW delta archive (.tar.gz) into target_dir with tar-slip defense and returns tree SHA.
+def _archive_relative_path(name: str, workspace_prefix: bool) -> str | None:
+    if not isinstance(name, str) or not name or len(name) > 4096 or "\0" in name:
+        raise ValueError("Delta archive contains an invalid member name.")
+    normalized = name.replace("\\", "/")
+    if normalized.startswith("/") or (
+        len(normalized) >= 2 and normalized[0].isalpha() and normalized[1] == ":"
+    ):
+        raise ValueError(f"Tar-slip absolute path forbidden in delta archive: '{name}'")
+    parts = normalized.split("/")
+    if ".." in parts:
+        raise ValueError(f"Tar-slip directory traversal detected in archive member: '{name}'")
+    parts = [part for part in parts if part not in {"", "."}]
+    if workspace_prefix:
+        if not parts or parts[0] != "workspace":
+            raise ValueError("Delta archive has an inconsistent workspace root.")
+        parts = parts[1:]
+    if not parts:
+        return None
+    if any(part in IGNORE_DIRS for part in parts):
+        raise ValueError(f"Delta archive cannot replace local metadata: '{name}'")
+    if parts[-1].startswith(".DS_Store") or parts[-1].endswith((".pyc", ".db-wal", ".db-shm")):
+        raise ValueError(f"Delta archive contains an unsupported local artifact: '{name}'")
+    if is_sensitive_workspace_path("/".join(parts)):
+        raise ValueError(f"Delta archive cannot replicate credential files: '{name}'")
+    return "/".join(parts)
 
-    Validates that no archive member escapes target_dir (preventing path traversal).
-    If members are wrapped in a root 'workspace' directory, contents are unpacked directly into target_dir.
-    """
+
+def import_delta_archive(
+    archive_path: Path | str,
+    target_dir: Path | str,
+    *,
+    expected_tree_sha: str | None = None,
+) -> str:
+    """Validate a CoW archive in staging, then replace the workspace without touching local metadata."""
     archive = Path(archive_path).resolve()
     if not archive.is_file():
         raise FileNotFoundError(f"Delta archive not found: {archive}")
+    if expected_tree_sha is not None and (
+        not isinstance(expected_tree_sha, str)
+        or len(expected_tree_sha) != 64
+        or any(char not in "0123456789abcdefABCDEF" for char in expected_tree_sha)
+    ):
+        raise ValueError("Invalid expected workspace tree SHA.")
 
     target = Path(target_dir).resolve()
-    target.mkdir(parents=True, exist_ok=True)
-
-    # Clean existing non-ignored files in target directory to ensure deterministic state
-    for item in target.iterdir():
-        if item.name not in IGNORE_DIRS and not item.name.startswith(".DS_Store"):
-            if item.is_dir() and not item.is_symlink():
-                shutil.rmtree(item)
-            else:
-                item.unlink()
-
-    with tarfile.open(archive, "r:gz") as tar:
-        members = tar.getmembers()
-        non_empty = [m for m in members if m.name.strip("/")]
-        has_workspace_prefix = bool(
-            non_empty
-            and all(
-                m.name.lstrip("/").replace("\\", "/") == "workspace"
-                or m.name.lstrip("/").replace("\\", "/").startswith("workspace/")
-                for m in non_empty
+    if target.exists() and not target.is_dir():
+        raise ValueError("Workspace import target must be a directory.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{target.name}.import_", dir=target.parent))
+    backup = target.parent / f".{target.name}.backup_{uuid.uuid4().hex}"
+    moved_metadata: list[str] = []
+    target_replaced = False
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            members: list[tarfile.TarInfo] = []
+            for member in tar:
+                if len(members) >= _MAX_ARCHIVE_MEMBERS:
+                    raise ValueError("Delta archive exceeds the member safety limit.")
+                members.append(member)
+            normalized_names = [
+                member.name.replace("\\", "/").strip("/") for member in members
+            ]
+            non_empty = [name for name in normalized_names if name not in {"", "."}]
+            workspace_prefix = bool(non_empty) and all(
+                name == "workspace" or name.startswith("workspace/")
+                for name in non_empty
             )
-        )
-
-        for member in members:
-            raw_name = member.name.lstrip("/").replace("\\", "/")
-            if has_workspace_prefix:
-                if raw_name == "workspace":
+            entries: dict[str, tarfile.TarInfo] = {}
+            total_bytes = 0
+            for member in members:
+                rel_path = _archive_relative_path(member.name, workspace_prefix)
+                if rel_path is None:
+                    if not member.isdir():
+                        raise ValueError("Delta archive root must be a directory.")
                     continue
-                rel_part = raw_name[len("workspace/") :].lstrip("/")
-            else:
-                rel_part = raw_name
+                if rel_path in entries:
+                    raise ValueError(f"Delta archive contains a duplicate member: '{rel_path}'")
+                if not (member.isdir() or member.isreg() or member.issym()):
+                    raise ValueError(f"Delta archive contains an unsupported member type: '{rel_path}'")
+                if member.size < 0:
+                    raise ValueError(f"Delta archive contains an invalid member size: '{rel_path}'")
+                total_bytes += member.size
+                if total_bytes > _MAX_ARCHIVE_FILE_BYTES:
+                    raise ValueError("Delta archive exceeds the expanded-size safety limit.")
+                parent = posixpath.dirname(rel_path)
+                while parent:
+                    existing = entries.get(parent)
+                    if existing is not None and not existing.isdir():
+                        raise ValueError(f"Delta archive member has a non-directory parent: '{rel_path}'")
+                    parent = posixpath.dirname(parent)
+                if member.issym():
+                    link = member.linkname
+                    if not link or len(link) > 4096 or "\0" in link or "\\" in link:
+                        raise ValueError(f"Invalid symlink target in delta archive: '{rel_path}'")
+                    resolved_link = posixpath.normpath(
+                        posixpath.join(posixpath.dirname(rel_path), link)
+                    )
+                    if link.startswith("/") or resolved_link == ".." or resolved_link.startswith("../"):
+                        raise ValueError(f"Symlink target escapes workspace root: '{link}'")
+                    if is_sensitive_workspace_path(resolved_link):
+                        raise ValueError(f"Symlink cannot reference credential files: '{rel_path}'")
+                entries[rel_path] = member
 
-            if not rel_part:
-                continue
+            for rel_path in sorted(entries, key=lambda value: (value.count("/"), value)):
+                member = entries[rel_path]
+                destination = staging.joinpath(*rel_path.split("/"))
+                if member.isdir():
+                    destination.mkdir(parents=True, exist_ok=True)
+                    continue
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                if member.issym():
+                    os.symlink(member.linkname, destination)
+                    continue
+                extracted = tar.extractfile(member)
+                if extracted is None:
+                    raise ValueError(f"Delta archive member could not be read: '{rel_path}'")
+                written = 0
+                with extracted, destination.open("xb") as output:
+                    while chunk := extracted.read(1024 * 1024):
+                        output.write(chunk)
+                        written += len(chunk)
+                if written != member.size:
+                    raise ValueError(f"Delta archive member size mismatch: '{rel_path}'")
+                os.chmod(destination, (member.mode & 0o777) | 0o600)
 
-            # Tar-slip traversal validation: disallow '..' path segments
-            if ".." in Path(rel_part).parts:
-                raise ValueError(f"Tar-slip directory traversal detected in archive member: '{member.name}'")
+        tree_sha = compute_tree_sha(staging)
+        if expected_tree_sha is not None and tree_sha != expected_tree_sha.lower():
+            raise ValueError(
+                f"Tree SHA mismatch during workspace reconstruction: expected {expected_tree_sha}, got {tree_sha}"
+            )
 
-            dest_path = (target / rel_part).resolve()
-            try:
-                dest_path.relative_to(target)
-            except ValueError:
-                raise ValueError(
-                    f"Tar-slip vulnerability detected: member '{member.name}' resolves to '{dest_path}' outside target '{target}'"
-                )
-
-            if member.isdir():
-                dest_path.mkdir(parents=True, exist_ok=True)
-            elif member.isreg():
-                dest_path.parent.mkdir(parents=True, exist_ok=True)
-                extracted_f = tar.extractfile(member)
-                if extracted_f is not None:
-                    dest_path.write_bytes(extracted_f.read())
-            elif member.issym():
-                dest_path.parent.mkdir(parents=True, exist_ok=True)
-                link_target = member.linkname
-                if link_target.startswith("/"):
-                    raise ValueError(f"Absolute symlink target forbidden in delta archive: '{link_target}'")
-                resolved_link = (dest_path.parent / link_target).resolve()
-                try:
-                    resolved_link.relative_to(target)
-                except ValueError:
-                    raise ValueError(f"Symlink target escapes workspace root: '{link_target}'")
-                if dest_path.exists() or dest_path.is_symlink():
-                    dest_path.unlink()
-                os.symlink(link_target, dest_path)
-
-    return compute_tree_sha(target)
+        if target.exists():
+            os.replace(target, backup)
+        try:
+            os.replace(staging, target)
+            target_replaced = True
+        except BaseException:
+            if not target_replaced and backup.exists():
+                os.replace(backup, target)
+            raise
+        if backup.exists():
+            for item in backup.iterdir():
+                if item.name in IGNORE_DIRS or item.name.startswith(".DS_Store"):
+                    os.replace(item, target / item.name)
+                    moved_metadata.append(item.name)
+        shutil.rmtree(backup, ignore_errors=True)
+        return tree_sha
+    except BaseException:
+        if target_replaced:
+            for name in reversed(moved_metadata):
+                with suppress(OSError):
+                    os.replace(target / name, backup / name)
+            shutil.rmtree(target, ignore_errors=True)
+        if backup.exists():
+            os.replace(backup, target)
+        raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def compute_workspace_diff(base_dir: Path | str, target_dir: Path | str) -> str:
@@ -214,13 +333,28 @@ def compute_workspace_diff(base_dir: Path | str, target_dir: Path | str) -> str:
     all_rel_paths: set[str] = set()
     for root_p in (base_path, target_path):
         for dirpath, dirnames, filenames in os.walk(root_p):
-            dirnames[:] = sorted(d for d in dirnames if d not in IGNORE_DIRS)
+            dirnames[:] = sorted(
+            d for d in dirnames
+            if d not in IGNORE_DIRS and not is_sensitive_workspace_path(d)
+        )
             rel_dir = Path(dirpath).relative_to(root_p)
             for fname in filenames:
                 if fname.startswith(".DS_Store"):
                     continue
                 rel_file = str(rel_dir / fname) if str(rel_dir) != "." else fname
+                if is_sensitive_workspace_path(rel_file):
+                    continue
+                candidate = Path(dirpath) / fname
+                if candidate.is_symlink() and is_sensitive_workspace_path(os.readlink(candidate)):
+                    continue
                 all_rel_paths.add(rel_file)
+
+    for rel in list(all_rel_paths):
+        for root in (base_path, target_path):
+            candidate = root / rel
+            if candidate.is_symlink() and is_sensitive_workspace_path(os.readlink(candidate)):
+                all_rel_paths.discard(rel)
+                break
 
     diff_chunks: list[str] = []
     for rel in sorted(all_rel_paths):
@@ -261,13 +395,20 @@ def _iter_tree_entries(root: Path) -> dict[str, Path]:
     if not root.is_dir():
         return entries
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in IGNORE_DIRS)
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if d not in IGNORE_DIRS and not is_sensitive_workspace_path(d)
+        )
         rel_dir = Path(dirpath).relative_to(root)
         for fname in sorted(filenames):
             if fname.startswith(".DS_Store") or fname.endswith((".pyc", ".db-wal", ".db-shm")):
                 continue
             fpath = Path(dirpath) / fname
             rel = str(rel_dir / fname) if str(rel_dir) != "." else fname
+            if is_sensitive_workspace_path(rel):
+                continue
+            if fpath.is_symlink() and is_sensitive_workspace_path(os.readlink(fpath)):
+                continue
             entries[rel.replace("\\", "/")] = fpath
     return entries
 
@@ -568,8 +709,8 @@ class APFSAndPortableCoWProvider:
         """Exports CoW snapshot to a deterministic tar.gz CAS bundle for remote worker handoff."""
         return export_delta_archive(snapshot_path, archive_dest)
 
-    def import_delta_archive(self, archive_path: Path | str, target_dir: Path | str) -> str:
-        return import_delta_archive(archive_path, target_dir)
+    def import_delta_archive(self, archive_path: Path | str, target_dir: Path | str, *, expected_tree_sha: str | None = None) -> str:
+        return import_delta_archive(archive_path, target_dir, expected_tree_sha=expected_tree_sha)
 
     def discard_snapshot(self, snapshot_path: Path | str) -> None:
         snap = Path(snapshot_path).resolve()
@@ -846,8 +987,8 @@ class OverlayFSSnapshotProvider:
     def export_delta_archive(self, snapshot_path: Path | str, archive_dest: Path | str) -> str:
         return export_delta_archive(snapshot_path, archive_dest)
 
-    def import_delta_archive(self, archive_path: Path | str, target_dir: Path | str) -> str:
-        return import_delta_archive(archive_path, target_dir)
+    def import_delta_archive(self, archive_path: Path | str, target_dir: Path | str, *, expected_tree_sha: str | None = None) -> str:
+        return import_delta_archive(archive_path, target_dir, expected_tree_sha=expected_tree_sha)
 
     def discard_snapshot(self, snapshot_path: Path | str) -> None:
         snap = Path(snapshot_path).resolve()
@@ -996,8 +1137,8 @@ class BtrfsSnapshotProvider:
     def export_delta_archive(self, snapshot_path: Path | str, archive_dest: Path | str) -> str:
         return export_delta_archive(snapshot_path, archive_dest)
 
-    def import_delta_archive(self, archive_path: Path | str, target_dir: Path | str) -> str:
-        return import_delta_archive(archive_path, target_dir)
+    def import_delta_archive(self, archive_path: Path | str, target_dir: Path | str, *, expected_tree_sha: str | None = None) -> str:
+        return import_delta_archive(archive_path, target_dir, expected_tree_sha=expected_tree_sha)
 
     def discard_snapshot(self, snapshot_path: Path | str) -> None:
         snap = Path(snapshot_path).resolve()
@@ -1035,6 +1176,107 @@ def get_default_snapshot_provider(root_dir: Path | str | None = None) -> Workspa
 ApfsSnapshotProvider = APFSAndPortableCoWProvider
 
 
+_JJ_SUMMARY_LINE_RE = re.compile(r"^[A-Z?!]{1,4}\s+(.+)$")
+_JJ_CHANGE_ID_RE = re.compile(r"^[a-z0-9]{6,12}$")
+
+
+class JujutsuWorkspaceAdapter:
+    """Colocated `jj` workspace adapter for non-blocking conflict detection.
+
+    Dormant unless the `jj` binary is installed and the workspace is a colocated
+    jj repo; CoW snapshot providers never depend on it. Conflicts are recorded
+    by `jj` as structured objects inside commits, so peers keep working while a
+    targeted reconciliation turn resolves the overlapping change.
+    """
+
+    def __init__(
+        self,
+        workspace_root: Path | str,
+        *,
+        jj_binary: str = "jj",
+        runner: Callable[..., subprocess.CompletedProcess] | None = None,
+    ) -> None:
+        self.workspace_root = Path(workspace_root).resolve()
+        self.jj_binary = jj_binary
+        self._runner = runner or subprocess.run
+
+    def is_available(self) -> bool:
+        if shutil.which(self.jj_binary) is None:
+            return False
+        return (self.workspace_root / ".jj").is_dir()
+
+    def init_workspace(self) -> bool:
+        if shutil.which(self.jj_binary) is None:
+            return False
+        if (self.workspace_root / ".jj").is_dir():
+            return True
+        result = self._runner(
+            [self.jj_binary, "git", "init", "--colocated"],
+            cwd=str(self.workspace_root),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return result.returncode == 0
+
+    def commit(self, message: str) -> dict[str, object]:
+        result = self._runner(
+            [self.jj_binary, "-R", str(self.workspace_root), "commit", "-m", str(message)[:512]],
+            cwd=str(self.workspace_root),
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(result.stderr.strip() or "jj commit failed.")
+        return {"ok": True}
+
+    def conflict_change_ids(self) -> list[str]:
+        result = self._runner(
+            [
+                self.jj_binary, "-R", str(self.workspace_root),
+                "log", "-r", "conflicts()", "--no-graph",
+                "-T", 'change_id.short() ++ "\\n"',
+            ],
+            cwd=str(self.workspace_root),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if result.returncode != 0:
+            return []
+        return sorted({
+            line.strip() for line in result.stdout.splitlines() if line.strip()
+        })[:16]
+
+    def change_summary(self, change_id: str) -> str:
+        if not _JJ_CHANGE_ID_RE.fullmatch(change_id):
+            raise ValueError("Invalid jj change id.")
+        result = self._runner(
+            [self.jj_binary, "-R", str(self.workspace_root), "diff", "-r", change_id, "--summary"],
+            cwd=str(self.workspace_root),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return result.stdout[:8192] if result.returncode == 0 else ""
+
+    @staticmethod
+    def conflicted_paths(summary: str) -> list[str]:
+        paths: list[str] = []
+        for line in summary.splitlines():
+            match = _JJ_SUMMARY_LINE_RE.match(line.strip())
+            if not match:
+                continue
+            path = match.group(1).strip()
+            for marker in (" (conflict)", " {conflict}"):
+                path = path.replace(marker, "")
+            path = path.strip()
+            if path:
+                paths.append(path)
+        return sorted(set(paths))[:32]
+
+
 __all__ = [
     "IGNORE_DIRS",
     "PublicationConflictError",
@@ -1049,4 +1291,5 @@ __all__ = [
     "OverlayFSSnapshotProvider",
     "BtrfsSnapshotProvider",
     "get_default_snapshot_provider",
+    "JujutsuWorkspaceAdapter",
 ]

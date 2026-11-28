@@ -153,6 +153,50 @@ class TestSessionManagement(unittest.TestCase):
         resp = self.server.handle_request(_req(3, "session/pin", {"sessionId": sid}))
         self.assertTrue(resp["result"]["pinned"])
 
+    def test_project_list_add_switch_and_remove(self) -> None:
+        with tempfile.TemporaryDirectory() as reg_tmp, tempfile.TemporaryDirectory() as proj_a, tempfile.TemporaryDirectory() as proj_b:
+            reg_file = Path(reg_tmp) / "projects.json"
+            import os
+
+            old_env = os.environ.get("HEX_PROJECTS_REGISTRY")
+            os.environ["HEX_PROJECTS_REGISTRY"] = str(reg_file)
+            try:
+                add_a = self.server.handle_request(
+                    _req(10, "project/add", {"path": proj_a, "name": "Alpha", "switch": True})
+                )
+                self.assertEqual(add_a["result"]["project"]["name"], "Alpha")
+                self.assertTrue(add_a["result"]["initialized"])
+                self.assertEqual(Path(add_a["result"]["activeWorkspace"]).resolve(), Path(proj_a).resolve())
+
+                add_b = self.server.handle_request(
+                    _req(11, "project/add", {"path": proj_b, "name": "Beta", "switch": False})
+                )
+                self.assertEqual(add_b["result"]["project"]["name"], "Beta")
+                self.assertEqual(Path(add_b["result"]["activeWorkspace"]).resolve(), Path(proj_a).resolve())
+
+                listed = self.server.handle_request(_req(12, "project/list", {}))
+                names = [p["name"] for p in listed["result"]["projects"]]
+                self.assertIn("Alpha", names)
+                self.assertIn("Beta", names)
+
+                switched = self.server.handle_request(
+                    _req(13, "project/switch", {"path": proj_b})
+                )
+                self.assertEqual(Path(switched["result"]["activeWorkspace"]).resolve(), Path(proj_b).resolve())
+
+                removed = self.server.handle_request(
+                    _req(14, "project/remove", {"path": proj_a})
+                )
+                self.assertTrue(removed["result"]["removed"])
+                remaining = [p["name"] for p in removed["result"]["projects"]]
+                self.assertNotIn("Alpha", remaining)
+                self.assertIn("Beta", remaining)
+            finally:
+                if old_env is None:
+                    os.environ.pop("HEX_PROJECTS_REGISTRY", None)
+                else:
+                    os.environ["HEX_PROJECTS_REGISTRY"] = old_env
+
 
 if __name__ == "__main__":
     unittest.main()

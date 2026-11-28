@@ -15,6 +15,7 @@
 | `antigravity_provider.py` | `AntigravityOAuthManager` (PKCE OAuth2 login, 5-minute preemptive refresh, multi-source credential discovery across env vars, `~/.hex/antigravity_auth.json`, IDE `state.vscdb`, `~/.gemini/oauth_creds.json`, `gcloud` ADC, and macOS Keychain), `AntigravityModelProvider` (Cloud Code Assist `loadCodeAssist`, `fetchAvailableModels`, `streamGenerateContent?alt=sse`), and `AntigravityQuotaSnapshot` / `ModelQuotaWindow`. |
 | `local_provider.py` | `LocalModelProvider` (probes Ollama `/api/version` & `/api/generate`, Apple Silicon `mlx_lm`, or deterministic fallback), `Tier1LogCompressor` (pytest/unittest/traceback failure extraction + secret scrubbing), and `FailureRecord`. |
 | `mlx_provider.py` | Compatibility `LocalMLXModelProvider(LocalModelProvider)` adding Apple Silicon unified-memory probing (`sysctl -n hw.memsize`). |
+| `hex_gateway_provider.py` | `HexGatewayProvider` (`hex_gateway` / `hex-gateway-v1`), a dormant OpenAI-compatible client for `hex-backend` `/v1/inference/chat/completions`. Requires `HEX_INFERENCE_GATEWAY_ENABLED=true`, a signed-in access token, and an allowed loopback/HTTPS backend URL; it never becomes a fallback. Forwards only a validated `prefix_cache_key` and records its presence, not contents, in response metadata. |
 
 ## Supported Provider Categories (26 Total)
 

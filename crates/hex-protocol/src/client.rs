@@ -16,19 +16,27 @@ use tokio::time::timeout;
 
 use crate::error::AcpError;
 use crate::models::{
-    ApprovalDecisionParams, ApprovalDecisionResponse, ClientInfo, CloudAuthStatus, CloudDevice,
+    ApprovalDecisionParams, ApprovalDecisionResponse, CleanArtifactsParams, CleanArtifactsResponse,
+    ClientInfo, CloudAuthStatus, CloudDevice,
     CloudDevicesList, CloudFlags, CloudRevokeResult, CloudUpdatePlan, ConfigGetResponse,
-    ConfigSetResponse, InitializeParams, InitializeResponse, JsonRpcNotification, JsonRpcRequest,
-    ModelCatalog, ProviderCredentialMutationResponse,
-    ProviderEndpointMutationResponse, ProvidersListResponse, RequestId,
-    SessionCancelParams, SessionCancelResponse, SessionCommandParams,
-    SessionCommandResponse, SessionDeleteResponse, SessionFlagResponse, SessionListItem,
-    SessionListResponse, SessionLoadParams, SessionLoadResponse, SessionNewParams,
-    SessionNewResponse, SessionPromptParams, SessionPromptResponse, SessionRenameResponse,
-    SessionSubagentsParams, SessionSubagentsResponse, SubagentInfo, ToolCallParams,
-    GcPreviewResponse, ToolCallResponse, ToolDefinition, ToolPolicyMutationResponse,
-    ToolsListResponse,
-    ToolsPolicyResponse, HEX_CONTRACT_VERSION,
+    ConfigSetResponse, GcPreviewResponse, InitializeParams, InitializeResponse,
+    JsonRpcNotification, JsonRpcRequest, ModelCatalog, ProjectListResponse,
+    ProjectMutationResponse, ProjectRemoveResponse, ProviderCredentialMutationResponse,
+    ProviderEndpointMutationResponse, ProvidersListResponse, RequestId, SessionCancelParams,
+    SessionCancelResponse, SessionCommandParams, SessionCommandResponse, SessionDeleteResponse,
+    SessionFlagResponse, SessionListItem, SessionListResponse, SessionLoadParams,
+    SessionLoadResponse, SessionNewParams, SessionNewResponse, SessionPromptParams,
+    SessionPromptResponse, SessionRenameResponse, SessionSubagentsParams, SessionSubagentsResponse,
+    StorageBreakdownResponse, SubagentInfo, TeamActivityMutation, TeamActivityStatus,
+    TeamApprovalRespondParams,
+    TeamApprovalResponse, TeamApprovalStatus, TeamBlackboardNoteParams, TeamConflictReport,
+    TeamContractChangeParams, TeamHandoffParams, TeamPeerQueryParams, TeamPeerQueryResult,
+    TeamReplicationDoctor, TeamReplicationPruneParams, TeamReplicationPruneResult,
+    TeamRuntimeStatus, TeamScopeClaimParams, TeamScopeReleaseParams, TeamScopeRenewParams,
+    TeamTaskClaimParams, TeamTaskClaimResult, TeamTaskList, TeamTaskOfferParams,
+    ToolCallParams, ToolCallResponse, ToolDefinition, ToolPolicyMutationResponse,
+    ToolsListResponse, ToolsPolicyResponse, VaultActivateResult, VaultStatus,
+    VaultTransferParams, VaultTransferResult, HEX_CONTRACT_VERSION,
 };
 
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<serde_json::Value, AcpError>>>>>;
@@ -92,6 +100,7 @@ pub struct AcpClient {
     lossless_tx: LosslessSender,
     child: Option<Arc<Mutex<tokio::process::Child>>>,
     default_timeout: Duration,
+    prompt_timeout: Duration,
     negotiated: Arc<Mutex<Option<InitializeResponse>>>,
 }
 
@@ -249,6 +258,7 @@ impl AcpClient {
             lossless_tx,
             child: None,
             default_timeout: Duration::from_secs(60),
+            prompt_timeout: Duration::from_secs(600),
             negotiated: Arc::new(Mutex::new(None)),
         }
     }
@@ -451,9 +461,14 @@ impl AcpClient {
         Ok(client)
     }
 
-    /// Set default request timeout.
+    /// Set default request timeout for control RPCs.
     pub fn set_timeout(&mut self, duration: Duration) {
         self.default_timeout = duration;
+    }
+
+    /// Set request timeout for long-running `session/prompt` turns.
+    pub fn set_prompt_timeout(&mut self, duration: Duration) {
+        self.prompt_timeout = duration;
     }
 
     /// Subscribe to server notifications (e.g. streaming tokens, tool progress).
@@ -473,11 +488,22 @@ impl AcpClient {
         rx
     }
 
-    /// Send a raw JSON-RPC request and await response.
+    /// Send a raw JSON-RPC request and await response with the default timeout.
     pub async fn send_request<Req: Serialize, Resp: DeserializeOwned>(
         &self,
         method: &str,
         params: Req,
+    ) -> Result<Resp, AcpError> {
+        self.send_request_with_timeout(method, params, self.default_timeout)
+            .await
+    }
+
+    /// Send a raw JSON-RPC request and await response with an explicit timeout.
+    pub async fn send_request_with_timeout<Req: Serialize, Resp: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: Req,
+        request_timeout: Duration,
     ) -> Result<Resp, AcpError> {
         let req_id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let params_val = serde_json::to_value(params)?;
@@ -498,7 +524,7 @@ impl AcpClient {
             return Err(AcpError::ConnectionClosed);
         }
 
-        let res_val = match timeout(self.default_timeout, rx).await {
+        let res_val = match timeout(request_timeout, rx).await {
             Ok(Ok(Ok(val))) => val,
             Ok(Ok(Err(acp_err))) => return Err(acp_err),
             Ok(Err(_)) => {
@@ -651,8 +677,16 @@ impl AcpClient {
         session_id: &str,
         prompt_text: &str,
     ) -> Result<SessionPromptResponse, AcpError> {
-        let params = SessionPromptParams::new_text(session_id, prompt_text);
-        self.send_request("session/prompt", params).await
+        self.session_prompt_params(SessionPromptParams::new_text(session_id, prompt_text))
+            .await
+    }
+
+    pub async fn session_prompt_params(
+        &self,
+        params: SessionPromptParams,
+    ) -> Result<SessionPromptResponse, AcpError> {
+        self.send_request_with_timeout("session/prompt", params, self.prompt_timeout)
+            .await
     }
 
     pub async fn session_prompt_paged(
@@ -663,7 +697,8 @@ impl AcpClient {
         let mut params =
             serde_json::to_value(SessionPromptParams::new_text(session_id, prompt_text))?;
         params["pagedResponse"] = serde_json::json!(true);
-        self.send_request("session/prompt", params).await
+        self.send_request_with_timeout("session/prompt", params, self.prompt_timeout)
+            .await
     }
 
     /// Send a prompt with operator-attached local file paths; the runtime
@@ -679,7 +714,7 @@ impl AcpClient {
             prompt_text,
             attachments.to_vec(),
         );
-        self.send_request("session/prompt", params).await
+        self.session_prompt_params(params).await
     }
 
     /// Cancel prompt execution on an active session.
@@ -699,6 +734,52 @@ impl AcpClient {
             .send_request("session/list", serde_json::json!({}))
             .await?;
         Ok(resp.sessions)
+    }
+
+    /// List registered HEX projects (`~/.hex/projects.json`) and the active workspace.
+    pub async fn project_list(&self) -> Result<ProjectListResponse, AcpError> {
+        self.send_request("project/list", serde_json::json!({}))
+            .await
+    }
+
+    /// Register a directory as a HEX project (initializing `.hex/` if needed).
+    pub async fn project_add(
+        &self,
+        path: &str,
+        name: Option<&str>,
+        switch: bool,
+    ) -> Result<ProjectMutationResponse, AcpError> {
+        let mut params = serde_json::json!({ "path": path, "switch": switch });
+        if let Some(name) = name {
+            params["name"] = serde_json::json!(name);
+        }
+        self.send_request("project/add", params).await
+    }
+
+    /// Switch the ACP server's active workspace to another registered project.
+    pub async fn project_switch(
+        &self,
+        path_or_id: &str,
+    ) -> Result<ProjectMutationResponse, AcpError> {
+        let params = if path_or_id.starts_with("proj_") {
+            serde_json::json!({ "id": path_or_id })
+        } else {
+            serde_json::json!({ "path": path_or_id })
+        };
+        self.send_request("project/switch", params).await
+    }
+
+    /// Remove a project from `~/.hex/projects.json` without touching files on disk.
+    pub async fn project_remove(
+        &self,
+        path_or_id: &str,
+    ) -> Result<ProjectRemoveResponse, AcpError> {
+        let params = if path_or_id.starts_with("proj_") {
+            serde_json::json!({ "id": path_or_id })
+        } else {
+            serde_json::json!({ "path": path_or_id })
+        };
+        self.send_request("project/remove", params).await
     }
 
     /// Rename a session (operator-facing title, persisted by the runtime).
@@ -864,6 +945,294 @@ impl AcpClient {
     pub async fn gc_preview(&self) -> Result<GcPreviewResponse, AcpError> {
         self.send_request("maintenance/gcPreview", serde_json::json!({}))
             .await
+    }
+
+    /// Execute HEX retention garbage collection (`maintenance/gcRun`).
+    pub async fn gc_run(&self, full_vacuum: bool) -> Result<GcPreviewResponse, AcpError> {
+        self.send_request_with_timeout(
+            "maintenance/gcRun",
+            serde_json::json!({ "confirm": true, "fullVacuum": full_vacuum }),
+            Duration::from_secs(120),
+        )
+        .await
+    }
+
+    /// Inspect `.hex/data` usage, free disk space, and project build caches (`maintenance/storageBreakdown`).
+    pub async fn storage_breakdown(&self) -> Result<StorageBreakdownResponse, AcpError> {
+        self.send_request("maintenance/storageBreakdown", serde_json::json!({}))
+            .await
+    }
+
+    /// Preview or remove safe derived build caches in the active project (`maintenance/cleanArtifacts`).
+    pub async fn clean_artifacts(
+        &self,
+        params: CleanArtifactsParams,
+    ) -> Result<CleanArtifactsResponse, AcpError> {
+        self.send_request_with_timeout(
+            "maintenance/cleanArtifacts",
+            params,
+            Duration::from_secs(180),
+        )
+        .await
+    }
+
+    // -- Teams ---------------------------------------------------------------
+
+    /// Start an explicitly selected project session in the Teams runtime.
+    pub async fn team_start(
+        &self,
+        team_id: &str,
+        project_session_id: &str,
+    ) -> Result<TeamRuntimeStatus, AcpError> {
+        self.send_request("team/start", serde_json::json!({
+            "team_id": team_id, "project_session_id": project_session_id,
+        })).await
+    }
+
+    /// Read status for one team session, or all sessions when no id is supplied.
+    pub async fn team_status(
+        &self,
+        project_session_id: Option<&str>,
+    ) -> Result<serde_json::Value, AcpError> {
+        self.send_request("team/status", serde_json::json!({
+            "project_session_id": project_session_id,
+        })).await
+    }
+
+    /// Stop one team session, or every local team session when no id is supplied.
+    pub async fn team_stop(&self, project_session_id: Option<&str>) -> Result<serde_json::Value, AcpError> {
+        self.send_request("team/stop", serde_json::json!({
+            "project_session_id": project_session_id,
+        })).await
+    }
+
+    /// Connect an eligible enrolled peer through authenticated E2EE transport.
+    pub async fn team_connect(
+        &self,
+        project_session_id: &str,
+        device_record_id: &str,
+        transport: &str,
+    ) -> Result<serde_json::Value, AcpError> {
+        self.send_request("team/connect", serde_json::json!({
+            "project_session_id": project_session_id, "device_record_id": device_record_id,
+            "transport": transport,
+        })).await
+    }
+
+    /// Hand off Coordinator authority through a backend-signed newer lease.
+    pub async fn team_handoff(
+        &self,
+        params: TeamHandoffParams,
+    ) -> Result<TeamRuntimeStatus, AcpError> {
+        self.send_request("team/handoff", params).await
+    }
+
+    /// Read safe incoming and outgoing Team approval metadata.
+    pub async fn team_approval_status(
+        &self,
+        project_session_id: &str,
+    ) -> Result<TeamApprovalStatus, AcpError> {
+        self.send_request(
+            "team/approval/status",
+            serde_json::json!({"project_session_id": project_session_id}),
+        )
+        .await
+    }
+
+    /// Deliver a signed one-time Team approval decision to its author.
+    pub async fn team_approval_respond(
+        &self,
+        params: TeamApprovalRespondParams,
+    ) -> Result<TeamApprovalResponse, AcpError> {
+        self.send_request("team/approval/respond", params).await
+    }
+
+    /// Disconnect a peer without stopping the durable team session.
+    pub async fn team_disconnect(
+        &self,
+        project_session_id: &str,
+        device_record_id: &str,
+    ) -> Result<serde_json::Value, AcpError> {
+        self.send_request("team/disconnect", serde_json::json!({
+            "project_session_id": project_session_id, "device_record_id": device_record_id,
+        })).await
+    }
+
+    /// Flush durably queued turns through the runtime's authenticated publisher.
+    pub async fn team_flush(&self, project_session_id: &str) -> Result<serde_json::Value, AcpError> {
+        self.send_request("team/flush", serde_json::json!({
+            "project_session_id": project_session_id,
+        })).await
+    }
+
+    /// Read signed fast-lane state for one explicitly selected session.
+    pub async fn team_activity_status(
+        &self,
+        project_session_id: &str,
+        limit: u32,
+    ) -> Result<TeamActivityStatus, AcpError> {
+        self.send_request(
+            "team/activity/status",
+            serde_json::json!({
+                "project_session_id": project_session_id, "limit": limit,
+            }),
+        )
+        .await
+    }
+
+    /// Claim a soft file/symbol scope for a local task.
+    pub async fn team_scope_claim(
+        &self,
+        project_session_id: &str,
+        params: TeamScopeClaimParams,
+    ) -> Result<TeamActivityMutation, AcpError> {
+        let mut value = serde_json::to_value(params)?;
+        value["project_session_id"] = serde_json::json!(project_session_id);
+        self.send_request("team/scope/claim", value).await
+    }
+
+    /// Release an owned soft scope.
+    pub async fn team_scope_release(
+        &self,
+        project_session_id: &str,
+        params: TeamScopeReleaseParams,
+    ) -> Result<TeamActivityMutation, AcpError> {
+        let mut value = serde_json::to_value(params)?;
+        value["project_session_id"] = serde_json::json!(project_session_id);
+        self.send_request("team/scope/release", value).await
+    }
+
+    /// Extend an active soft scope without changing its identity.
+    pub async fn team_scope_renew(
+        &self,
+        project_session_id: &str,
+        params: TeamScopeRenewParams,
+    ) -> Result<TeamActivityMutation, AcpError> {
+        let mut value = serde_json::to_value(params)?;
+        value["project_session_id"] = serde_json::json!(project_session_id);
+        self.send_request("team/scope/renew", value).await
+    }
+
+    /// Publish a redacted architectural note to the shared blackboard.
+    pub async fn team_blackboard_note(
+        &self,
+        project_session_id: &str,
+        params: TeamBlackboardNoteParams,
+    ) -> Result<TeamActivityMutation, AcpError> {
+        let mut value = serde_json::to_value(params)?;
+        value["project_session_id"] = serde_json::json!(project_session_id);
+        self.send_request("team/blackboard/note", value).await
+    }
+
+    /// Publish a public interface contract change.
+    pub async fn team_contract_change(
+        &self,
+        project_session_id: &str,
+        params: TeamContractChangeParams,
+    ) -> Result<TeamActivityMutation, AcpError> {
+        let mut value = serde_json::to_value(params)?;
+        value["project_session_id"] = serde_json::json!(project_session_id);
+        self.send_request("team/contract/change", value).await
+    }
+
+    /// Ask an enrolled peer a bounded one-hop question and cache its answer.
+    pub async fn team_peer_query(
+        &self,
+        project_session_id: &str,
+        params: TeamPeerQueryParams,
+    ) -> Result<TeamPeerQueryResult, AcpError> {
+        let mut value = serde_json::to_value(params)?;
+        value["project_session_id"] = serde_json::json!(project_session_id);
+        self.send_request("team/peer/query", value).await
+    }
+
+    /// Offer a task to the shared team queue for idle peers to claim.
+    pub async fn team_task_offer(
+        &self,
+        project_session_id: &str,
+        params: TeamTaskOfferParams,
+    ) -> Result<TeamActivityMutation, AcpError> {
+        let mut value = serde_json::to_value(params)?;
+        value["project_session_id"] = serde_json::json!(project_session_id);
+        self.send_request("team/task/offer", value).await
+    }
+
+    /// Claim a specific offer, or the first open offer outside the given paths.
+    pub async fn team_task_claim(
+        &self,
+        project_session_id: &str,
+        params: TeamTaskClaimParams,
+    ) -> Result<TeamTaskClaimResult, AcpError> {
+        let mut value = serde_json::to_value(params)?;
+        value["project_session_id"] = serde_json::json!(project_session_id);
+        self.send_request("team/task/claim", value).await
+    }
+
+    /// List open offers on the shared team queue.
+    pub async fn team_task_list(
+        &self,
+        project_session_id: &str,
+        limit: u32,
+    ) -> Result<TeamTaskList, AcpError> {
+        self.send_request("team/task/list", serde_json::json!({
+            "project_session_id": project_session_id, "limit": limit,
+        })).await
+    }
+
+    /// Report non-blocking `jj` conflicts as bounded reconciliation activities.
+    pub async fn team_conflict_report(
+        &self,
+        project_session_id: &str,
+    ) -> Result<TeamConflictReport, AcpError> {
+        self.send_request("team/conflict/report", serde_json::json!({
+            "project_session_id": project_session_id,
+        })).await
+    }
+
+    /// Read replication integrity and disk usage for a team session.
+    pub async fn team_replication_doctor(
+        &self,
+        project_session_id: &str,
+        deep: bool,
+    ) -> Result<TeamReplicationDoctor, AcpError> {
+        self.send_request("team/replication/doctor", serde_json::json!({
+            "project_session_id": project_session_id, "deep": deep,
+        })).await
+    }
+
+    /// Prune historical turn records and orphaned replicated snapshots.
+    pub async fn team_replication_prune(
+        &self,
+        project_session_id: &str,
+        params: TeamReplicationPruneParams,
+    ) -> Result<TeamReplicationPruneResult, AcpError> {
+        let mut value = serde_json::to_value(params)?;
+        value["project_session_id"] = serde_json::json!(project_session_id);
+        self.send_request("team/replication/prune", value).await
+    }
+
+    // -- Provider-key vault -------------------------------------------------
+
+    /// List provider ids stored in the local key vault (never key material).
+    pub async fn vault_status(&self) -> Result<VaultStatus, AcpError> {
+        self.send_request("cloud/vault/status", serde_json::json!({})).await
+    }
+
+    /// Push vaulted provider keys to one enrolled peer over E2EE transport.
+    pub async fn vault_push(&self, params: VaultTransferParams) -> Result<VaultTransferResult, AcpError> {
+        self.send_request("cloud/vault/push", params).await
+    }
+
+    /// Pull requested provider keys from one enrolled peer over E2EE transport.
+    pub async fn vault_pull(&self, params: VaultTransferParams) -> Result<VaultTransferResult, AcpError> {
+        self.send_request("cloud/vault/pull", params).await
+    }
+
+    /// Activate one vaulted provider key as the local runtime credential.
+    pub async fn vault_activate(&self, provider: &str) -> Result<VaultActivateResult, AcpError> {
+        self.send_request("cloud/vault/activate", serde_json::json!({
+            "provider": provider,
+        })).await
     }
 
     // -- Cloud account ------------------------------------------------------
@@ -1280,6 +1649,472 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn session_prompt_params_route_to_an_explicit_team_project_session() {
+        let (client_read, mut server_write) = tokio::io::duplex(8192);
+        let (server_read, client_write) = tokio::io::duplex(8192);
+        let client = AcpClient::from_streams(client_read, client_write);
+        let (requests_tx, mut requests_rx) = mpsc::channel(2);
+        let server = tokio::spawn(async move {
+            let mut lines = BufReader::new(server_read).lines();
+            for _ in 0..2 {
+                let line = lines.next_line().await.unwrap().unwrap();
+                let request: JsonRpcRequest = serde_json::from_str(&line).unwrap();
+                assert_eq!(request.method, "session/prompt");
+                requests_tx.send(request.params.unwrap()).await.unwrap();
+                let response = serde_json::json!({
+                    "jsonrpc": "2.0", "id": request.id,
+                    "result": {"sessionId": "ses_1", "status": "completed", "content": []}
+                });
+                server_write
+                    .write_all((serde_json::to_string(&response).unwrap() + "\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+
+        timeout(Duration::from_secs(5), async {
+            client.session_prompt("ses_1", "ordinary").await.unwrap();
+
+            let mut params = SessionPromptParams::new_text_with_attachments(
+                "ses_1",
+                "team turn",
+                vec!["/tmp/context.md".into()],
+            );
+            params.project_session_id = Some("proj_team_1".into());
+            client.session_prompt_params(params).await.unwrap();
+
+            let ordinary = requests_rx.recv().await.unwrap();
+            assert_eq!(ordinary["prompt"], serde_json::json!("ordinary"));
+            assert!(ordinary.get("project_session_id").is_none());
+            assert!(ordinary.get("attachments").is_none());
+
+            let team = requests_rx.recv().await.unwrap();
+            assert_eq!(team["project_session_id"], serde_json::json!("proj_team_1"));
+            assert!(team.get("projectSessionId").is_none());
+            assert_eq!(team["attachments"], serde_json::json!(["/tmp/context.md"]));
+        })
+        .await
+        .unwrap();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn team_fastlane_methods_send_typed_session_scoped_requests() {
+        let (client_read, mut server_write) = tokio::io::duplex(8192);
+        let (server_read, client_write) = tokio::io::duplex(8192);
+        let client = AcpClient::from_streams(client_read, client_write);
+        let (requests_tx, mut requests_rx) = mpsc::channel(7);
+        let server = tokio::spawn(async move {
+            let mut lines = BufReader::new(server_read).lines();
+            for _ in 0..7 {
+                let line = lines.next_line().await.unwrap().unwrap();
+                let request: JsonRpcRequest = serde_json::from_str(&line).unwrap();
+                requests_tx
+                    .send((request.method.clone(), request.params.unwrap()))
+                    .await
+                    .unwrap();
+                let result = match request.method.as_str() {
+                    "team/activity/status" => serde_json::json!({
+                        "store": {"events": 1, "journal_events": 1, "bytes": 128,
+                                  "event_limit": 1024, "bytes_limit": 8388608,
+                                  "corrupt": false, "path": "/ws/.hex/team_blackboard.jsonl"},
+                        "scope_locks": [], "peer_state": [], "blackboard": [], "recent": []
+                    }),
+                    "team/peer/query" => serde_json::json!({
+                        "accepted": true, "request_id": "request_1",
+                        "device_record_id": "dev_b", "answer": "Parser is canonical.",
+                        "cached": true, "shared": false
+                    }),
+                    _ => serde_json::json!({"accepted": true}),
+                };
+                let response = serde_json::json!({
+                    "jsonrpc": "2.0", "id": request.id, "result": result
+                });
+                server_write
+                    .write_all((serde_json::to_string(&response).unwrap() + "\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+
+        timeout(Duration::from_secs(5), async {
+            let status = client.team_activity_status("proj_1", 25).await.unwrap();
+            assert_eq!(status.store.events, 1);
+            assert_eq!(status.store.event_limit, 1024);
+
+            let claim = client
+                .team_scope_claim(
+                    "proj_1",
+                    TeamScopeClaimParams {
+                        task_id: "task_1".into(),
+                        paths: vec!["src/parser.rs".into()],
+                        symbols: vec!["parse".into()],
+                        ttl_seconds: 60,
+                        claim_id: Some("claim_1".into()),
+                        summary: Some("Edit parser".into()),
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(claim.accepted);
+
+            client
+                .team_scope_release(
+                    "proj_1",
+                    TeamScopeReleaseParams {
+                        task_id: "task_1".into(),
+                        claim_id: "claim_1".into(),
+                        paths: None,
+                        symbols: None,
+                    },
+                )
+                .await
+                .unwrap();
+            client
+                .team_scope_renew(
+                    "proj_1",
+                    TeamScopeRenewParams {
+                        task_id: "task_1".into(),
+                        claim_id: "claim_1".into(),
+                        ttl_seconds: 120,
+                        summary: None,
+                    },
+                )
+                .await
+                .unwrap();
+            client
+                .team_blackboard_note(
+                    "proj_1",
+                    TeamBlackboardNoteParams {
+                        body: "Keep the parser canonical.".into(),
+                        task_id: Some("task_1".into()),
+                        pinned: true,
+                    },
+                )
+                .await
+                .unwrap();
+            client
+                .team_contract_change(
+                    "proj_1",
+                    TeamContractChangeParams {
+                        task_id: "task_1".into(),
+                        path: "src/parser.rs".into(),
+                        symbol: "parse".into(),
+                        before: "fn parse(input: &str)".into(),
+                        after: "fn parse(input: &str) -> Result<Value>".into(),
+                    },
+                )
+                .await
+                .unwrap();
+            let query = client
+                .team_peer_query(
+                    "proj_1",
+                    TeamPeerQueryParams {
+                        device_record_id: "dev_b".into(),
+                        question: "Which parser is canonical?".into(),
+                        task_id: "task_1".into(),
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(query.answer, "Parser is canonical.");
+            assert!(query.cached);
+
+            let mut requests = Vec::new();
+            for _ in 0..7 {
+                requests.push(requests_rx.recv().await.unwrap());
+            }
+            assert_eq!(
+                requests
+                    .iter()
+                    .map(|item| item.0.as_str())
+                    .collect::<Vec<_>>(),
+                vec![
+                    "team/activity/status",
+                    "team/scope/claim",
+                    "team/scope/release",
+                    "team/scope/renew",
+                    "team/blackboard/note",
+                    "team/contract/change",
+                    "team/peer/query",
+                ]
+            );
+            for (_, params) in &requests {
+                assert_eq!(params["project_session_id"], "proj_1");
+            }
+            assert_eq!(requests[0].1["limit"], 25);
+            assert_eq!(requests[1].1["claim_id"], "claim_1");
+            assert_eq!(requests[4].1["pinned"], true);
+            assert_eq!(requests[6].1["device_record_id"], "dev_b");
+        })
+        .await
+        .unwrap();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn team_handoff_and_approval_methods_send_typed_session_scoped_requests() {
+        let (client_read, mut server_write) = tokio::io::duplex(8192);
+        let (server_read, client_write) = tokio::io::duplex(8192);
+        let client = AcpClient::from_streams(client_read, client_write);
+        let (requests_tx, mut requests_rx) = mpsc::channel(3);
+        let server = tokio::spawn(async move {
+            let mut lines = BufReader::new(server_read).lines();
+            for _ in 0..3 {
+                let line = lines.next_line().await.unwrap().unwrap();
+                let request: JsonRpcRequest = serde_json::from_str(&line).unwrap();
+                requests_tx
+                    .send((request.method.clone(), request.params.unwrap()))
+                    .await
+                    .unwrap();
+                let result = match request.method.as_str() {
+                    "team/handoff" => serde_json::json!({
+                        "running": true, "team_id": "team_1", "project_session_id": "proj_1",
+                        "local_device_id": "dev_b", "mode": "TEAM_PRIMARY_HOST", "host_epoch": 3,
+                        "primary_device_record_id": "dev_b", "committed_turn_seq": 4,
+                        "applied_turn_seq": 4, "pending_turns": 0, "peers": [], "connecting": [],
+                        "local_role": "admin"
+                    }),
+                    "team/approval/status" => serde_json::json!({
+                        "incoming": [], "outgoing": [], "local_device_id": "dev_b",
+                        "local_role": "admin"
+                    }),
+                    "team/approval/respond" => serde_json::json!({
+                        "accepted": true, "request_id": "approval_1",
+                        "decision": "APPROVE", "duplicate": false
+                    }),
+                    method => panic!("unexpected method: {method}"),
+                };
+                let response = serde_json::json!({
+                    "jsonrpc": "2.0", "id": request.id, "result": result
+                });
+                server_write
+                    .write_all((serde_json::to_string(&response).unwrap() + "\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+
+        timeout(Duration::from_secs(5), async {
+            let status = client
+                .team_handoff(TeamHandoffParams {
+                    project_session_id: "proj_1".into(),
+                    target_device_id: "dev_b".into(),
+                })
+                .await
+                .unwrap();
+            assert_eq!(status.host_epoch, 3);
+            assert_eq!(status.local_role.as_deref(), Some("admin"));
+
+            let approvals = client.team_approval_status("proj_1").await.unwrap();
+            assert_eq!(approvals.local_device_id, "dev_b");
+            assert!(approvals.incoming.is_empty());
+
+            let response = client
+                .team_approval_respond(TeamApprovalRespondParams {
+                    project_session_id: "proj_1".into(),
+                    request_id: "approval_1".into(),
+                    decision: "APPROVE".into(),
+                })
+                .await
+                .unwrap();
+            assert!(response.accepted);
+            assert_eq!(response.decision, "APPROVE");
+            assert_eq!(response.duplicate, Some(false));
+
+            let mut requests = Vec::new();
+            for _ in 0..3 {
+                requests.push(requests_rx.recv().await.unwrap());
+            }
+            assert_eq!(
+                requests.iter().map(|item| item.0.as_str()).collect::<Vec<_>>(),
+                vec!["team/handoff", "team/approval/status", "team/approval/respond"]
+            );
+            for (_, params) in &requests {
+                assert_eq!(params["project_session_id"], "proj_1");
+            }
+            assert_eq!(requests[0].1["target_device_id"], "dev_b");
+            assert_eq!(requests[2].1["request_id"], "approval_1");
+            assert_eq!(requests[2].1["decision"], "APPROVE");
+        })
+        .await
+        .unwrap();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn team_task_queue_replication_and_vault_methods_send_typed_requests() {
+        let (client_read, mut server_write) = tokio::io::duplex(8192);
+        let (server_read, client_write) = tokio::io::duplex(8192);
+        let client = AcpClient::from_streams(client_read, client_write);
+        let (requests_tx, mut requests_rx) = mpsc::channel(9);
+        let server = tokio::spawn(async move {
+            let mut lines = BufReader::new(server_read).lines();
+            for _ in 0..9 {
+                let line = lines.next_line().await.unwrap().unwrap();
+                let request: JsonRpcRequest = serde_json::from_str(&line).unwrap();
+                requests_tx
+                    .send((request.method.clone(), request.params.unwrap()))
+                    .await
+                    .unwrap();
+                let result = match request.method.as_str() {
+                    "team/task/offer" => serde_json::json!({"accepted": true}),
+                    "team/task/claim" => serde_json::json!({
+                        "task_id": "task_1", "claim_id": "claim_1", "state": "claimed",
+                        "claimed_by": "dev_b", "offered_by": "dev_a"
+                    }),
+                    "team/task/list" => serde_json::json!({
+                        "offers": [{
+                            "event_id": "event_1", "author_device_record_id": "dev_a",
+                            "created_at": 1795866203u64,
+                            "paths": ["src/parser.rs"], "symbols": [],
+                            "data": {"task_id": "task_1", "goal": "Rewrite parser",
+                                     "state": "open", "claim_id": ""}
+                        }]
+                    }),
+                    "team/conflict/report" => serde_json::json!({
+                        "checked": true, "conflicts": 1,
+                        "reported": [{"change_id": "abc123", "files": ["src/lib.rs"]}]
+                    }),
+                    "team/replication/doctor" => serde_json::json!({
+                        "version": 1,
+                        "sessions": {"proj_1": {"last_applied_seq": 4, "turn_records": 3,
+                                                "pending": false, "base_snapshot_present": true,
+                                                "base_tree_sha_matches": true}},
+                        "problems": [], "orphaned_heads": 0, "orphaned_staging": 0,
+                        "bytes_on_disk": 4096, "root": "/tmp/team_replication"
+                    }),
+                    "team/replication/prune" => serde_json::json!({
+                        "removed_turn_records": 2, "removed_head_snapshots": 1,
+                        "removed_staging_entries": 0
+                    }),
+                    "cloud/vault/status" => serde_json::json!({
+                        "providers": ["openai"], "keychain_available": true
+                    }),
+                    "cloud/vault/push" => serde_json::json!({
+                        "pushed": ["openai"], "peer_device_record_id": "dev_b"
+                    }),
+                    "cloud/vault/pull" => serde_json::json!({
+                        "imported": ["openai"], "from_device": "dev_b",
+                        "peer_device_record_id": "dev_b"
+                    }),
+                    method => panic!("unexpected method: {method}"),
+                };
+                let response = serde_json::json!({
+                    "jsonrpc": "2.0", "id": request.id, "result": result
+                });
+                server_write
+                    .write_all((serde_json::to_string(&response).unwrap() + "\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+
+        timeout(Duration::from_secs(5), async {
+            let offer = client
+                .team_task_offer(
+                    "proj_1",
+                    TeamTaskOfferParams {
+                        task_id: "task_1".into(),
+                        goal: "Rewrite parser".into(),
+                        paths: Some(vec!["src/parser.rs".into()]),
+                        symbols: None,
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(offer.accepted);
+
+            let claim = client
+                .team_task_claim(
+                    "proj_1",
+                    TeamTaskClaimParams { task_id: Some("task_1".into()), paths: None, symbols: None },
+                )
+                .await
+                .unwrap();
+            assert_eq!(claim.task_id, "task_1");
+            assert_eq!(claim.claimed_by, "dev_b");
+            assert_eq!(claim.offered_by, "dev_a");
+
+            let list = client.team_task_list("proj_1", 20).await.unwrap();
+            assert_eq!(list.offers.len(), 1);
+            assert_eq!(list.offers[0].data.state, "open");
+            assert_eq!(list.offers[0].data.task_id, "task_1");
+
+            let conflicts = client.team_conflict_report("proj_1").await.unwrap();
+            assert!(conflicts.checked);
+            assert_eq!(conflicts.reported[0].change_id, "abc123");
+
+            let doctor = client.team_replication_doctor("proj_1", true).await.unwrap();
+            assert_eq!(doctor.sessions["proj_1"].last_applied_seq, Some(4));
+            assert!(doctor.sessions["proj_1"].base_tree_sha_matches == Some(true));
+            assert!(doctor.problems.is_empty());
+
+            let pruned = client
+                .team_replication_prune(
+                    "proj_1",
+                    TeamReplicationPruneParams { max_turns: Some(10) },
+                )
+                .await
+                .unwrap();
+            assert_eq!(pruned.removed_turn_records, 2);
+
+            let vault = client.vault_status().await.unwrap();
+            assert_eq!(vault.providers, vec!["openai".to_string()]);
+            assert!(vault.keychain_available);
+
+            let pushed = client
+                .vault_push(VaultTransferParams {
+                    peer_device_id: "dev_b".into(),
+                    peer_signing_public_key: "ed25519:aaa".into(),
+                    providers: vec!["openai".into()],
+                })
+                .await
+                .unwrap();
+            assert_eq!(pushed.pushed, vec!["openai".to_string()]);
+
+            let pulled = client
+                .vault_pull(VaultTransferParams {
+                    peer_device_id: "dev_b".into(),
+                    peer_signing_public_key: "ed25519:aaa".into(),
+                    providers: vec!["openai".into()],
+                })
+                .await
+                .unwrap();
+            assert_eq!(pulled.from_device.as_deref(), Some("dev_b"));
+            assert_eq!(pulled.imported, vec!["openai".to_string()]);
+
+            let mut requests = Vec::new();
+            for _ in 0..9 {
+                requests.push(requests_rx.recv().await.unwrap());
+            }
+            assert_eq!(
+                requests.iter().map(|item| item.0.as_str()).collect::<Vec<_>>(),
+                vec![
+                    "team/task/offer", "team/task/claim", "team/task/list",
+                    "team/conflict/report", "team/replication/doctor",
+                    "team/replication/prune", "cloud/vault/status", "cloud/vault/push",
+                    "cloud/vault/pull",
+                ]
+            );
+            for (_, params) in &requests[..6] {
+                assert_eq!(params["project_session_id"], "proj_1");
+            }
+            assert_eq!(requests[0].1["goal"], "Rewrite parser");
+            assert_eq!(requests[1].1["task_id"], "task_1");
+            assert_eq!(requests[2].1["limit"], 20);
+            assert_eq!(requests[5].1["max_turns"], 10);
+            assert_eq!(requests[6].1, serde_json::json!({}));
+            assert_eq!(requests[7].1["peer_device_id"], "dev_b");
+            assert_eq!(requests[7].1["providers"], serde_json::json!(["openai"]));
+            assert_eq!(requests[8].1["peer_device_id"], "dev_b");
+        })
+        .await
+        .unwrap();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn test_client_request_response_flow() {
         // Create in-memory bidirectional duplex channels
         let (client_read, mut server_write) = tokio::io::duplex(4096);
@@ -1622,5 +2457,136 @@ mod tests {
         assert_eq!(catalog.models.len(), 2);
         assert!(catalog.models[1].is_local);
         assert_eq!(catalog.error.as_deref(), Some("anthropic: offline"));
+    }
+
+    #[tokio::test]
+    async fn test_session_prompt_uses_prompt_timeout_not_default_timeout() {
+        let (client_read, mut server_write) = tokio::io::duplex(4096);
+        let (server_read, client_write) = tokio::io::duplex(4096);
+
+        let mut client = AcpClient::from_streams(client_read, client_write);
+        client.set_timeout(Duration::from_millis(40));
+        client.set_prompt_timeout(Duration::from_millis(500));
+
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(server_read).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let req: JsonRpcRequest = serde_json::from_str(&line).unwrap();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let result = if req.method == "session/prompt" {
+                    serde_json::json!({
+                        "sessionId": "ses_1",
+                        "stopReason": "end_turn",
+                        "status": "completed",
+                        "content": [{"type": "text", "text": "completed after slow turn"}]
+                    })
+                } else {
+                    serde_json::json!({"ok": true})
+                };
+                let resp = serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": req.id,
+                    "result": result,
+                });
+                let resp_str = serde_json::to_string(&resp).unwrap() + "\n";
+                if server_write.write_all(resp_str.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let ping_err = client
+            .send_request::<_, serde_json::Value>("ping", serde_json::json!({}))
+            .await
+            .unwrap_err();
+        assert!(matches!(ping_err, AcpError::Timeout));
+
+        let prompt_resp = client.session_prompt("ses_1", "hello").await.unwrap();
+        assert_eq!(prompt_resp.text_content(), "completed after slow turn");
+    }
+
+    #[tokio::test]
+    async fn test_client_maintenance_storage_and_clean_rpcs() {
+        let (client_read, mut server_write) = tokio::io::duplex(4096);
+        let (server_read, client_write) = tokio::io::duplex(4096);
+
+        let client = AcpClient::from_streams(client_read, client_write);
+
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(server_read).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let req: JsonRpcRequest = serde_json::from_str(&line).unwrap();
+                let result = match req.method.as_str() {
+                    "maintenance/storageBreakdown" => serde_json::json!({
+                        "totalHexHuman": "2.40 GB",
+                        "totalBuildCacheHuman": "13.00 GB",
+                        "diskFreeHuman": "222.00 GB",
+                        "buildCaches": [{
+                            "id": "target",
+                            "label": "Cargo build target (target/)",
+                            "kind": "cargo_target",
+                            "path": "/repo/target",
+                            "bytes": 1024,
+                            "sizeHuman": "1.0 KB",
+                            "gitTrackedFiles": 0,
+                            "safeToClean": true,
+                            "activeProcesses": []
+                        }]
+                    }),
+                    "maintenance/gcRun" => {
+                        assert_eq!(req.params.as_ref().unwrap()["confirm"], true);
+                        serde_json::json!({
+                            "dryRun": false,
+                            "totalBytesReclaimed": 4096,
+                            "totalReclaimedHuman": "4.0 KB",
+                            "workspacesDeleted": 1,
+                            "vacuumMode": "full"
+                        })
+                    }
+                    "maintenance/cleanArtifacts" => {
+                        let p = req.params.as_ref().unwrap();
+                        assert_eq!(p["dryRun"], false);
+                        assert_eq!(p["confirm"], true);
+                        serde_json::json!({
+                            "dryRun": false,
+                            "targetsCleaned": ["target"],
+                            "filesRemoved": 120,
+                            "logicalBytesReclaimed": 4096,
+                            "logicalReclaimedHuman": "4.0 KB",
+                            "physicalBytesReclaimed": 4096,
+                            "physicalReclaimedHuman": "4.0 KB",
+                            "diskFreeAfterHuman": "222.00 GB"
+                        })
+                    }
+                    other => panic!("Unexpected RPC: {other}"),
+                };
+                let resp = serde_json::json!({"jsonrpc": "2.0", "id": req.id, "result": result});
+                let resp_str = serde_json::to_string(&resp).unwrap() + "\n";
+                if server_write.write_all(resp_str.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let breakdown = client.storage_breakdown().await.unwrap();
+        assert_eq!(breakdown.total_build_cache_human, "13.00 GB");
+        assert_eq!(breakdown.build_caches[0].id, "target");
+
+        let gc = client.gc_run(true).await.unwrap();
+        assert!(!gc.dry_run);
+        assert_eq!(gc.workspaces_deleted, 1);
+
+        let clean = client
+            .clean_artifacts(CleanArtifactsParams {
+                workspace_root: Some("/repo".to_string()),
+                targets: vec!["target".to_string()],
+                dry_run: false,
+                confirm: true,
+                force: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(clean.targets_cleaned, vec!["target"]);
+        assert_eq!(clean.files_removed, 120);
     }
 }

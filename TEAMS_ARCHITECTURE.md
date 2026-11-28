@@ -1,294 +1,237 @@
-# HEX Teams Architecture: Multi-Agent Collaborative Coding
+# HEX Teams Architecture
 
-> **Status:** Architectural Specification (v2 — Upgrades `BACKEND_PLAN.md` §4 Single-Host Execution to Peer-Executed `jj` + Iroh QUIC + Two-Lane Sync)  
-> **Target Audience:** Small-to-medium trusted engineering teams (2–6 developers) requiring local-first speed, zero cloud code storage, and real-time multi-agent collaboration.
+> Implemented multi-device collaboration for the HEX Agent, with matching ACP models and Hex Desktop controls.
 
----
+## Overview
 
-## 1. Executive Summary & Design Principles
+HEX Teams coordinates a shared project session across enrolled devices. One eligible online device is the **Primary Host**; other eligible devices act as replica peers. The active Coordinator serializes verified turn commits, while peer-authored work, activity, approvals, and provider-key transfers travel over authenticated encrypted peer sessions.
 
-HEX Teams lets multiple developers connect their local HEX agents to work on the same codebase simultaneously without storing source code, chats, or memory in a central cloud database.
+The implementation lives in [`cloud/`](cloud/), the agent hooks in [`agent/orchestrator.py`](agent/orchestrator.py), the control plane in the sibling [`hex-backend`](../hex-backend/README.md), and the desktop controls in [`Hex-App`](../Hex-App/README.md). The backend stores coordination metadata, not chats, source code, cognition files, or provider API keys.
 
-Rather than running all teammates' agents on a single person's laptop over WebRTC—which creates a severe remote-code-execution (RCE) surface, saturates one host's CPU/RAM, causes working-tree collisions, and breaks on abrupt disconnects—HEX Teams uses a **Peer-Executed, Coordinator-Sequenced Mesh**:
+### Delivered versus target design
 
-1. **Local Execution, Shared Coordination:** Every teammate's agent executes tools, builds, and tests **locally** on its owner's machine inside an isolated [Jujutsu (`jj`)](https://github.com/jj-vcs/jj) workspace + Copy-on-Write (CoW) snapshot. One peer holds a lightweight, rotating **Coordinator** lease (`host_epoch`) to sequence merges, track soft scope locks, and broadcast signed deltas.
-2. **Zero Hardcoded Agent Roles:** AI agents stay general-purpose and task-driven. Only the Coordinator daemon role is special, and it rotates automatically on failover.
-3. **Two-Lane Real-Time Synchronization:** A **Fast Lane** streams sub-second structured intent and interface-contract events over [Iroh](https://docs.iroh.computer/about/faq) QUIC, while a **Slow Lane** replicates immutable, Ed25519-signed `jj` turn deltas and `ledger.db` checkpoints after each completed turn.
-4. **Graphify as a Local Derived Index & Collision Guard:** [Graphify](https://github.com/Graphify-Labs/graphify) (`.hex/graph.json`) is never shipped over the network. Each peer updates its Tree-sitter AST graph incrementally from incoming code diffs and uses it both to partition work into non-overlapping subgraphs and to filter live peer activity into agent tool outputs without invalidating Turn-0 KV caches.
-5. **Minimal-DB Control Plane:** `hex-backend` stores only auth, team RBAC, encrypted device IDs + Ed25519 public keys, and the monotonic `host_epoch` lease record. Zero source code, prompts, or diffs touch the database.
+This document describes the shipped implementation. The earlier target design named Iroh, Jujutsu packs, BLAKE3, and dedicated ALPN streams. Those are **not** the current wire model:
 
-### Industry Context & Why Not OpenAI Pando or Anthropic Scion?
+- Direct secure sessions use `aioquic` QUIC, WebSocket/WSS, or an in-memory transport. The personal sync command can also select these transports.
+- Team runtime transport selection is `auto`, `webrtc`, or `relay`. WebRTC uses `aiortc`; the relay is HEX's ticket-paired encrypted WebSocket relay.
+- There is no Iroh dependency, Iroh Node ID, QNT, or Iroh ALPN stream.
+- Turn replication uses SHA-256 hashes over canonical JSON and a base64 tar delta, not Jujutsu change packs or BLAKE3.
+- `jj` is an optional conflict-reporting adapter for an existing colocated Jujutsu workspace. Teams and copy-on-write execution do not require it.
+- Team modes are logical states of `TeamMeshCoordinator`, not values of `ExecutionMode`.
 
-| System | Approach | Why HEX Teams Uses a Different Path |
-| :--- | :--- | :--- |
-| **[OpenAI Pando](https://openai.com/index/scaling-git-at-openai/)** (Nov 2026) | Horizontally scalable Git server backend using per-branch causal consistency and packfile reuse (~5× lower push latency). | Internal server-side monorepo backend, not a P2P local-first sync layer. |
-| **[Anthropic Scion](https://www.anthropic.com/research/redesigning-source-control)** (Oct 2026) | Proprietary, centralized, online-first VCS built for >30,000 merges/day; moves commits/merges to servers with sparse/virtualized checkouts. | Closed-source and explicitly *"by no means a suitable replacement for git for general use."* HEX borrows its **derived-data** insight (recomputing local Graphify indices from deltas). |
-| **[Zed Multiplayer](https://scientyficworld.org/zed-code-editor/)** | Host-anchored CRDT buffer sharing with real-time cursors and agent collaboration. | Requires trusting collaborators with host file access; optimized for shared-buffer editing rather than multi-agent parallel test/build execution. |
-| **HEX Teams (`jj` + Iroh + Graphify)** | Peer-executed [Jujutsu (`jj`)](https://github.com/jj-vcs/jj) workspaces + [Iroh](https://docs.iroh.computer/about/faq) QUIC mesh + local [Graphify](https://github.com/Graphify-Labs/graphify) scoping + epoch-fenced failover. | Open-source, Git-compatible, zero cloud code storage, no cross-machine RCE, and resilient to abrupt laptop disconnects. |
+## 1. Trust and roles
 
----
+Device enrollment binds a device record to its Ed25519 public key through a backend challenge. Peer transport performs its own Ed25519-authenticated handshake, derives session keys with X25519/HKDF, and frames application bytes with AES-256-GCM (`hex-p2p-v1` / `HXP1`). Remote plaintext WebSockets are not accepted as secure peer transports.
 
-## 2. System Topology & Component Responsibilities
+The backend wire and RBAC role names are:
 
-```text
-                       ┌───────────────────────────────────────┐
-                       │        hex-backend (Minimal DB)       │
-                       │  Auth · Team RBAC · Ed25519 Keys ·    │
-                       │  project_session_id · host_epoch      │
-                       └───────────────────┬───────────────────┘
-                                           │ Lease / Discovery (HTTPS)
-          ┌────────────────────────────────┼────────────────────────────────┐
-          │                                │                                │
-          ▼                                ▼                                ▼
-┌───────────────────────┐      ┌───────────────────────┐      ┌───────────────────────┐
-│  Peer A (Coordinator) │◄────►│    Iroh QUIC Mesh     │◄────►│   Peers B, C, D ...   │
-│  ───────────────────  │ QUIC │  • Key-dialed E2EE    │ QUIC │  ───────────────────  │
-│  • Local Agent + jj   │      │  • ~90% Direct UDP    │      │  • Local Agent + jj   │
-│  • Merge Sequencer    │      │  • Stateless E2EE     │      │  • Local CoW Sandbox  │
-│  • Scope Lock Table   │      │    Relay Fallback     │      │  • Local Graphify AST │
-│  • Local Graphify AST │      └───────────────────────┘      │  • Local ledger.db    │
-│  • Local ledger.db    │                                     │  • Team Blackboard    │
-└───────────────────────┘                                     └───────────────────────┘
-```
-
-### Component Breakdown
-
-| Component | Owner / Location | Responsibilities |
-| :--- | :--- | :--- |
-| **Minimal Control Plane** | `hex-backend` (FastAPI + SQLite WAL) | User auth, Team RBAC, device Ed25519 public keys, `project_session_id` + `repo_fingerprint`, and atomic `host_epoch` Coordinator leases. |
-| **Coordinator Daemon** | Active lease holder (any eligible peer) | Sequences incoming `TurnCommitBundle` merges onto the shared tip, maintains the soft AST scope-lock table, stamps monotonic `turn_seq`, and fans out signed deltas. **Does not execute teammates' code.** |
-| **Peer Agent Runtime** | Every teammate's machine (`agent/orchestrator.py`) | Runs the 12-phase deterministic state machine (`QUEUED → PLANNING → SPECULATING → RUNNING → VERIFYING → COMPLETED`) inside a local CoW / `jj` workspace using the owner's local R0–R4 Tool Gateway and model router. |
-| **Iroh Transport Layer** | `cloud/team_mesh.py` / Rust crate | Establishes TLS 1.3 QUIC streams between peers by Ed25519 Node ID, handles NAT hole-punching, and falls back transparently to stateless encrypted relays ([Iroh 1.0](https://pinggy.io/blog/iroh_1_0_dial_keys_not_ips/)). |
-| **Active Graphify Index** | Local `.hex/graph.json` on each peer | Computes Tree-sitter AST blast radii for scope locking, detects public signature changes, and filters live peer presence into JIT tool observations. |
-| **Team Blackboard** | In-memory + replicated `.hex/team_blackboard.jsonl` | Stores active peer claims, planned contract changes, bounded `ask_peer` Q&A, and shared architectural decisions. |
-
----
-
-## 3. Dynamic Roles & Team RBAC
-
-### No Hardcoded AI Agent Personas
-
-HEX Teams **never** hardcodes roles like "Frontend Agent", "Backend Agent", or "QA Agent" into the protocol. Hardcoded personas stall the entire team whenever one developer closes their laptop. Instead:
-
-*   **Human-Steered Mode (Default):** Each developer prompts their own local agent on any feature, bug, or refactor. Before writing files, the agent requests a soft scope claim from the Coordinator. Disjoint scopes execute immediately in parallel.
-*   **Shared Task Queue Mode (Optional Swarm):** A team drops a backlog of sub-tasks into the session blackboard. Any idle peer's agent dynamically claims the next unblocked task whose [Graphify](https://github.com/Graphify-Labs/graphify) blast radius does not overlap active claims.
-*   **Optional User Specialization:** Individual developers can still run specialized local modes (`plan`, `agent`, `code`) or skills (e.g., security review, test generation) via their own `SOUL.md` / `~/.hex/skills/`—the sync protocol remains completely agnostic.
-
-### Team RBAC Matrix
-
-| Role | Manage Members & Invites | Create Project Sessions | Eligible as Coordinator | Submit Turns & Approve Local R0–R4 | Trigger Manual Coordinator Handoff |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Owner** | Yes | Yes | Yes | Yes | Yes |
-| **Admin** | Yes | Yes | Yes | Yes | Yes |
-| **Member** | No | Yes | Yes | Yes | No |
-| **Viewer** | No | No | No | Read-only (live feed & diffs) | No |
-
----
-
-## 4. Workspace & Version Control Layer (`jj` + CoW Snapshots)
-
-### Why Jujutsu (`jj`) + CoW Snapshots
-
-Traditional Git blocks a working tree whenever a merge conflict occurs and requires brittle branch/worktree juggling for concurrent agents. Pairing HEX's existing Copy-on-Write isolation (`storage/cow.py` — APFS `cp -cR` on macOS, OverlayFS on Linux) with **[Jujutsu (`jj`)](https://github.com/jj-vcs/jj)** solves multi-agent concurrency cleanly:
-
-*   **Full Git Compatibility:** `jj` runs colocated on top of standard `.git/` repositories—teams keep GitHub/GitLab PR workflows with zero migration friction.
-*   **First-Class Non-Blocking Conflicts:** If two agents modify overlapping lines, `jj` records the conflict as a structured object inside the commit rather than halting the working copy ([Avoid Losing Work with Jujutsu](https://www.panozzaj.com/blog/2025/11/22/avoid-losing-work-with-jujutsu-jj-for-ai-coding-agents/)). Other peers continue working while one agent runs a targeted reconciliation turn.
-*   **Cheap Operation Log & Snapshots:** Every speculative agent step is automatically snapshotted and undoable (`jj op log`), aligning with HEX's deterministic recovery ledger (`ledger.db`).
-*   **Content-Addressed Deltas:** Peers exchange only compact Git/`jj` object deltas + `ProofArtifact` Merkle roots (`capabilities/proof.py`), never full repository tarballs.
-
-### Turn Commit Bundle Format
-
-When a peer finishes a verified turn (`VERIFYING → COMPLETED`), it signs and sends a `TurnCommitBundle` to the Coordinator:
-
-```json
-{
-  "type": "TURN_COMMIT_BUNDLE",
-  "project_session_id": "sess_01J...",
-  "host_epoch": 7,
-  "base_turn_seq": 42,
-  "author_device_id": "ed25519:9f8c...",
-  "jj_change_id": "kzvqpxmw...",
-  "git_tree_oid": "a1b2c3d4...",
-  "pack_blake3": "e5f6a7b8...",
-  "proof_merkle_root": "sha256:...",
-  "touched_symbols": ["src/auth.rs::AuthService::verify_token"],
-  "ledger_checkpoint_seq": 1089,
-  "blackboard_notes": ["Switched verify_token to return Result<Claims, AuthError>"],
-  "ed25519_signature": "sig_..."
-}
-```
-
----
-
-## 5. Transport Layer: Iroh QUIC Mesh (Replacing WebRTC)
-
-[WebRTC](https://docs.iroh.computer/about/faq) was designed for browser audio/video and forces native apps to carry SDP, ICE, DTLS, SCTP, a custom signaling layer, and expensive stateful TURN servers. HEX Teams uses **[Iroh](https://docs.iroh.computer/about/faq)** (native Rust QUIC with official Python bindings) instead:
-
-*   **Cryptographic Key Dialing:** Peers dial each other directly by their Ed25519 Node ID (already stored in `hex-backend`'s device registry) instead of IP addresses.
-*   **Built-In NAT Traversal & Stateless Relays:** Iroh uses QUIC-NAT-Traversal (QNT) to punch direct UDP paths ~90% of the time (~95% of data volume stays direct) and transparently falls back to cheap, stateless, end-to-end encrypted relays when symmetric NATs or corporate firewalls block direct UDP ([Iroh 1.0](https://pinggy.io/blog/iroh_1_0_dial_keys_not_ips/)).
-*   **Multiplexed ALPN Channels:** A single encrypted QUIC connection between two peers multiplexes four logical streams without head-of-line blocking:
-    1. `hex/presence/1` — Sub-second `INTENT_CLAIM`, `CONTRACT_CHANGE`, and `HEARTBEAT` frames.
-    2. `hex/delta/1` — BLAKE3-verified `TurnCommitBundle` and Git/`jj` pack streams.
-    3. `hex/query/1` — Bounded 1-hop `ask_peer` contract queries.
-    4. `hex/ui-feed/1` — Optional human-facing live status/diff previews for `hex-desktop` and `hex-tui`.
-
----
-
-## 6. Two-Lane Real-Time Synchronization & Simultaneous Agent Awareness
-
-Syncing code only *after* a 2–5 minute turn causes agents to duplicate helpers or code against stale function signatures. Conversely, dumping raw LLM thought streams from three teammates into every agent's prompt wastes tokens and destroys KV-cache hit rates.
-
-HEX Teams solves this with **Two-Lane Sync**:
-
-### Lane 1: Fast Lane (Sub-Second Presence & Intent Bus)
-
-Agents emit tiny (~40-token) structured events over `hex/presence/1` at state transitions:
-
-```json
-{
-  "type": "INTENT_CLAIM",
-  "peer_id": "ed25519:4a2b...",
-  "developer": "arjun",
-  "state": "RUNNING",
-  "goal": "Refactor AuthService.verify_token to return Result<Claims, AuthError>",
-  "claimed_files": ["src/auth.rs"],
-  "blast_radius_files": ["src/middleware.rs", "tests/auth_test.rs"],
-  "ttl_sec": 300
-}
-```
-
-When Tree-sitter detects a public signature, struct, or API route change *during* an in-progress turn, the local harness fires an immediate `CONTRACT_CHANGE` event:
-
-```json
-{
-  "type": "CONTRACT_CHANGE",
-  "peer_id": "ed25519:4a2b...",
-  "symbol": "src/auth.rs::AuthService::verify_token",
-  "old_signature": "pub fn verify_token(&self, token: &str) -> Claims",
-  "new_signature": "pub fn verify_token(&self, token: &str, keys: &KeySet) -> Result<Claims, AuthError>",
-  "status": "in_progress"
-}
-```
-
-### Graphify-Filtered JIT Context Injection (KV-Cache Safe)
-
-*   **Never mutate the system prompt mid-turn** (preserves HEX's Turn-0 KV-cache prefix freeze).
-*   Every peer maintains the live **Team Blackboard** in local memory.
-*   Whenever a local agent calls a read/edit/search tool (`read_file`, `grep`, `edit_file`), the tool gateway checks whether the target file or symbol lies within **1–2 AST hops** of any active peer's `INTENT_CLAIM` or `CONTRACT_CHANGE` in local [Graphify](https://github.com/Graphify-Labs/graphify) (`.hex/graph.json`).
-*   **If there is zero overlap:** Nothing is injected—the agent sees zero noise.
-*   **If there is an overlap:** The harness appends a compact `<peer_activity>` block (~80–150 tokens) to that tool's observation output:
-
-```xml
-<peer_activity relevance="1-hop-caller">
-  Peer "arjun" (state: RUNNING) is refactoring `src/auth.rs::AuthService::verify_token`.
-  Planned signature: `pub fn verify_token(&self, token: &str, keys: &KeySet) -> Result<Claims, AuthError>`
-  Guidance: Avoid editing `src/auth.rs`; build callers against the planned signature or call `ask_peer`.
-</peer_activity>
-```
-
-### Bounded 1-Hop Peer Query (`ask_peer`)
-
-Free-form multi-agent group chats spiral into infinite polite loops. Instead, agents get a strictly bounded tool:
-
-*   **Tool:** `ask_peer(peer_id: str, symbol: str, question: str)`
-*   **Hard Cap:** Maximum **1 request → 1 structured reply** per symbol per turn (no recursive replies).
-*   **Execution:** Answered on the target peer from its active plan/blackboard context (or local fast MLX model), then cached on the shared blackboard so other peers do not repeat the same question.
-
-### Lane 2: Slow Lane (Durable Turn Deltas & Semantic Memory)
-
-After a turn passes local verification (`VERIFYING → COMPLETED`), the Coordinator merges the `TurnCommitBundle`, increments `turn_seq`, and broadcasts:
-1. The signed `jj`/Git delta pack.
-2. The `ledger.db` checkpoint metadata + `ProofArtifact` Merkle root.
-3. Shared repository decisions/invariants (`.hex/MEMORY.md` & `.hex/memories/GUARDRAILS.md` deltas).
-
-Each receiving peer applies the commit to its local repo, checkpoints SQLite WAL, and triggers an incremental local Graphify AST re-index on only the modified files.
-
----
-
-## 7. Active Graphify AST Scope Locking & Conflict Resolution
-
-### Lifecycle of a Single Collaborative Turn
-
-1. **Plan & Scope Request:** Peer B enters `PLANNING`, queries local [Graphify](https://github.com/Graphify-Labs/graphify) for its target symbols and 1-hop callers, and sends an `INTENT_CLAIM` to the Coordinator.
-2. **Soft Lock Evaluation:**
-   *   *Disjoint scope:* Coordinator grants an immediate soft lock (TTL 5 min, auto-renewed by heartbeats) and broadcasts the claim.
-   *   *Overlapping scope:* Coordinator replies with `SCOPE_OVERLAP(holding_peer, symbols)`. Peer B's agent either (a) pivots to a non-overlapping sub-task, (b) waits on the lock, or (c) proceeds optimistically in its isolated [`jj`](https://github.com/jj-vcs/jj) workspace knowing a reconciliation turn will follow.
-3. **Local Execution & Verification:** Peer B edits, compiles, and runs tests entirely on its own laptop.
-4. **Coordinator Merge & Sequence:** Peer B streams the signed `TurnCommitBundle`. Coordinator verifies Ed25519 signature + `host_epoch`, applies the change onto the shared tip via `jj`, and stamps `turn_seq + 1`.
-5. **Reconciliation on Conflict:** If two concurrent turns touch the exact same lines, `jj` records a clean conflict marker inside the merged commit without blocking other peers. The Coordinator emits `CONFLICT_RECONCILE_NEEDED(change_id, files)` and assigns a short reconciliation turn to the later author's agent (with both diffs and both intents attached).
-
----
-
-## 8. Coordinator Lease, Heartbeats & Epoch-Fenced Failover
-
-This protocol extends `BACKEND_PLAN.md` §4.4 while eliminating the fragile "sync right before going offline" assumption—because every completed turn is already replicated across peers.
-
-### Normal Operation
-
-*   **Heartbeats:** Coordinator broadcasts `HEARTBEAT(host_epoch, turn_seq, active_locks_hash)` every **3 seconds** over `hex/presence/1` and renews its lease with `hex-backend`.
-*   **Checkpoint Registration:** After broadcasting a committed turn to peers, Coordinator records the minimal pointer `POST /v1/sessions/{project_session_id}/turn-commit` (`host_epoch`, `turn_seq`, `git_tree_oid`, `proof_merkle_root`) in `hex-backend`.
-
-### Abrupt Failure & Deterministic Election
-
-1. **Detection:** If connected peers miss Coordinator heartbeats for **>10 seconds**, eligible online peers (`Owner`, `Admin`, `Member`) call `POST /v1/sessions/{project_session_id}/failover/claim` with their highest verified `last_turn_seq` and `git_tree_oid`.
-2. **Selection:** `hex-backend` filters eligible online peers with `max(last_turn_seq)` and atomically grants `host_epoch = old_epoch + 1` to the winning peer (tie-breaking by deterministic priority / lowest latency).
-3. **Resumption:** The newly elected Coordinator broadcasts `COORDINATOR_ELECTED(host_epoch, turn_seq)` over Iroh. Peers validate the backend-signed lease token, re-register their active local `INTENT_CLAIM`s, and resume immediately.
-4. **In-Flight Work Recovery:** Any turn that was *mid-execution* on a surviving peer continues uninterrupted and submits to the new `host_epoch`. Only an uncommitted, un-pushed turn running on the crashed laptop itself is paused until that laptop reconnects.
-
-### Split-Brain Prevention (Fencing Tokens)
-
-*   Every Coordinator action (`SCOPE_GRANT`, `TURN_BROADCAST`, `turn-commit`) must include `host_epoch`.
-*   If the crashed former Coordinator wakes up from sleep and attempts to broadcast with `old_epoch < current_epoch`, every peer and `hex-backend` immediately rejects it.
-*   The returning peer detects the higher epoch, drops its stale Coordinator role, pulls missed `turn_seq` deltas from the active Coordinator over Iroh, and rejoins cleanly as a regular peer.
-
-### Graceful Admin Handoff
-
-An `Owner` or `Admin` can transfer Coordinator duties cleanly at any time via `POST /v1/sessions/{project_session_id}/handoff`—draining in-flight merge requests, incrementing `host_epoch`, and promoting the target peer with zero downtime.
-
----
-
-## 9. Security, Privacy & Trust Boundaries
-
-*   **No Cross-Machine Remote Code Execution:** Because each agent runs commands strictly inside its owner's local sandbox, a compromised or buggy teammate agent cannot run arbitrary shell commands or read secrets (`.env`, SSH keys) on another developer's machine.
-*   **Local Risk-Tiered Tool Gateway (R0–R4) & SkillSpector:** Each peer enforces its own R0–R4 approval policies, strips secret environment variables in subprocesses, and gates imported skills locally.
-*   **End-to-End Encryption & Zero-Knowledge Relays:** All Iroh QUIC streams use TLS 1.3 authenticated by Ed25519 device keys. Even when traffic traverses a stateless Iroh relay, the relay sees only opaque ciphertext and never stores payloads ([Iroh FAQ](https://docs.iroh.computer/about/faq)).
-*   **Cryptographic Provenance:** Every `TurnCommitBundle` carries the author's Ed25519 signature and `ProofArtifact` Merkle root so every peer can verify authorship and integrity before applying a diff.
-*   **Instant Device Revocation:** Revoking a compromised device key in `hex-backend` propagates via the next lease/manifest check and immediately drops that peer from the Iroh mesh.
-
----
-
-## 10. Human UI / UX Surface (`hex-desktop` & `hex-tui`)
-
-What humans see in the UI is intentionally richer than what gets injected into LLM contexts:
-
-*   **Team Session Header:** Shows active `project_session_id`, `host_epoch`, Coordinator badge (with one-click Admin Handoff), and direct vs. relayed Iroh connection indicator per peer.
-*   **Live Multi-Agent Activity Rail:** Displays every online peer's current state (`PLANNING`, `RUNNING`, `VERIFYING`), claimed Graphify files/symbols, live diff preview on click, and test pass/fail badges.
-*   **Conflict & Scope Badges:** Highlights soft-lock overlaps in amber and `jj` conflict-reconciliation turns in red with one-click diff inspection.
-*   **Blackboard Drawer:** Lets humans read—or pin manual architectural notes to—the shared Team Blackboard so all four agents immediately respect human design decisions.
-
----
-
-## 11. HEX Codebase Integration Map & Phased Rollout
-
-### File & Module Mapping
-
-| Existing HEX Module | Required Changes for Teams v2 |
+| Role | Host / turn / approval eligibility |
 | :--- | :--- |
-| `cloud/team_mesh.py` | Replace WebRTC/signaling transport stubs with [Iroh](https://docs.iroh.computer/about/faq) QUIC bindings (Ed25519 Node ID dialing + 4 ALPN streams). |
-| `cloud/session.py` | Update `TEAM_PRIMARY_HOST` → `TEAM_COORDINATOR` (logical sequencer) and `TEAM_REPLICA_PEER` → `TEAM_PEER` (local executor); wire `host_epoch` fencing and 3s/10s heartbeat failover. |
-| `storage/cow.py` | Add colocated [`jj` workspace](https://github.com/jj-vcs/jj) adapter alongside APFS CoW / OverlayFS snapshots for delta packing and non-blocking conflict commits. |
-| `capabilities/proof.py` | Sign `TurnCommitBundle` payloads and `ProofArtifact` Merkle roots with the local Ed25519 device key. |
-| `agent/orchestrator.py` | Emit `INTENT_CLAIM` / `CONTRACT_CHANGE` events on state transitions; hook Graphify-filtered `<peer_activity>` JIT injection into tool observations; register bounded `ask_peer` tool. |
-| `crates/hex-protocol/` & `hex_cli/acp.py` | Add typed protocol frames for Presence, Delta Sync, Blackboard notes, and `ask_peer` RPCs. |
-| `Hex-App` & TUI | Add Team Session Panel, Coordinator/Epoch badge, Live Multi-Agent Activity Rail, and Blackboard Drawer. |
+| `owner` | Eligible |
+| `admin` | Eligible |
+| `developer` | Eligible |
+| `observer` | Excluded from hosting, turn authorship, activity authorship, and Team approval decisions |
 
-### Recommended Implementation Phases
+Eligibility also requires a trusted, non-revoked device. The runtime's peer-link allowlist includes host-eligible `owner`, `admin`, and `developer` devices; observers are not treated as replication or vault peers.
 
-1. **Phase A — Transport & Local Isolation:** Integrate Iroh QUIC peer mesh (`cloud/team_mesh.py`) + colocated `jj` workspace delta export/import (`storage/cow.py`) + signed `TurnCommitBundle` verification.
-2. **Phase B — Logical Coordinator & Epoch Failover:** Wire `host_epoch` lease acquisition, 3s/10s heartbeats, deterministic failover election, and stale-leader fencing against `hex-backend`.
-3. **Phase C — Fast Lane Presence & Graphify JIT Sync:** Add `INTENT_CLAIM`, Tree-sitter `CONTRACT_CHANGE` detection, local Team Blackboard, Graphify 1–2 hop relevance filtering into tool observations, and bounded 1-hop `ask_peer`.
-4. **Phase D — UI & Optional Swarm Queue:** Ship the `hex-desktop` / `hex-tui` Live Activity Rail, Blackboard Drawer, and optional shared task queue for autonomous multi-agent claiming.
+## 2. Coordinator, heartbeat, and failover
 
-### When to Add an Optional Cloud Sandbox Mode (Future Scale Path)
+Creating a backend project session establishes a signed host lease. Each lease contains a monotonically increasing `host_epoch`; every turn, activity event, and approval is bound to the session and epoch.
 
-This peer-executed P2P architecture is optimal for **2–6 trusted developers** who want zero cloud code storage and local Apple Silicon / workstation speed. If HEX Teams later expands to **10+ developers, untrusted external contractors, or 24/7 unattended background agent swarms** where laptops sleep for hours, add an optional **Hosted Ephemeral Sandbox** execution target (closer to [Anthropic Scion](https://www.anthropic.com/research/redesigning-source-control)'s always-online model) while keeping the exact same `TurnCommitBundle`, Graphify scoping, and Blackboard protocol unchanged.
+- The backend signaling hub defaults to a **3-second** Coordinator heartbeat and a **10-second** stale timeout.
+- Heartbeats are accepted only from the active Coordinator at the current epoch.
+- Automatic failover considers trusted, online, host-eligible members and prefers the highest verified applied turn sequence. Tied candidates are selected randomly.
+- Explicit handoff targets one eligible online device and requires member-management permission.
+- Failover increments the epoch. Stale-epoch commits and activity are rejected, preventing two Coordinators from advancing the same sequence.
+- A peer uses catch-up and local replication history to recover missing turns; persisted pending turns remain available for later flush.
+
+The coordinator reports `LOCAL`, `TEAM_PRIMARY_HOST`, or `TEAM_REPLICA_PEER`. These strings are internal Team mesh states. [`agent/models.py`](agent/models.py) intentionally defines only `ExecutionMode.STANDARD` and `ExecutionMode.FAST_PATH`.
+
+## 3. Agent integration
+
+`HarnessOrchestrator` accepts `team_turn_hook` and `team_presence_hook`. Teams do not add new execution modes:
+
+1. State changes notify the Team runtime through the presence hook.
+2. The existing standard or fast-path flow executes the task in a copy-on-write workspace.
+3. Only after completion, verification, and proof generation does `_commit_verified_team_turn()` invoke the turn hook.
+4. The runtime packages the verified delta and persists it in the durable outbox.
+5. A local Coordinator commits and fans out the turn; a replica peer submits it to the Coordinator.
+
+Local temporal/session approval leases remain in [`agent/approval_lease.py`](agent/approval_lease.py). Signed cross-device Team approvals and role enforcement live in [`cloud/team_approval.py`](cloud/team_approval.py) and [`cloud/team_runtime.py`](cloud/team_runtime.py). These are separate mechanisms.
+
+## 4. Slow lane: verified turn replication
+
+### Turn reservation
+
+`TeamScopeAllocator` reserves the next `turn_seq` against a verified backend lease. It combines an in-process lock with an OS process lock and rejects another task already owning that sequence. The allocation is:
+
+```json
+{
+  "project_session_id": "dev_...",
+  "host_epoch": 1,
+  "turn_seq": 1
+}
+```
+
+This is turn-sequence fencing, not an AST-level file-lock table. The fast-lane scope claims below provide separate advisory blast-radius coordination.
+
+### Durable outbox
+
+`TeamTurnOutbox` records the task ID, attempt ID, workspace directory, base snapshot, and signed proof before publication. A verified turn can therefore survive a disconnected or failed peer. Default history bounds are 256 records and 1 GiB; individual payloads are bounded to 64 MiB.
+
+### Signed commit bundle
+
+[`cloud/team_mesh.py`](cloud/team_mesh.py) defines the exact bundle fields:
+
+```json
+{
+  "project_session_id": "dev_...",
+  "host_epoch": 1,
+  "turn_seq": 1,
+  "cow_delta_sha256": "sha256:<64 lowercase hex>",
+  "ledger_chain_tip": "sha256:<64 lowercase hex>",
+  "memory_delta_sha256": "sha256:<64 lowercase hex>",
+  "proof_merkle_root": "<64 lowercase hex>"
+}
+```
+
+The signed envelope adds `author_device_record_id`, `protocol_version`, and an `ed25519:` signature. Its signing domain is `hex/turn-commit-bundle/v1\0`. `compute_digest()` hashes canonical JSON with SHA-256:
+
+```python
+json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+```
+
+The bundle does **not** carry a `jj_change_id`, Git tree OID, BLAKE3 pack hash, touched-symbol list, ledger checkpoint sequence, or blackboard notes.
+
+### Replication payload and validation
+
+The separate payload carries the base workspace tree hash, base64 delta archive, signed proof, complete ledger delta, and cognition manifest. `TeamReplicationService` verifies:
+
+- exact field sets and protocol versions;
+- the bundle signature and the signed proof against the enrolled author key;
+- session, epoch, turn, author, task, and Merkle-root agreement;
+- archive SHA-256, archive size, extraction safety, and sensitive-path exclusions;
+- ledger chain continuity and the signed ledger-chain tip;
+- cognition manifest ownership and SHA-256;
+- base-tree agreement and that the resulting workspace actually advances.
+
+The default archive limit is 48 MiB, expanded workspace limit is 512 MiB, and ledger delta limit is 10,000 events. Application is staged and recoverable. Reapplying an identical turn is idempotent; reusing a sequence or digest with different content is rejected.
+
+`TeamHistory` archives signed turns, payloads, and backend receipts. `TeamReplicationService.retention_prune()` can bound historical records and remove orphaned staging/snapshots while preserving the base snapshot and pending journal needed for the next turn. `doctor_report(deep=True)` checks base trees and reports disk usage, pending turns, and integrity problems.
+
+## 5. Fast lane: presence, activity, and coordination
+
+[`cloud/team_fastlane.py`](cloud/team_fastlane.py) defines signed, epoch-bound activity events with this shape:
+
+```json
+{
+  "version": 1,
+  "event_id": "...",
+  "kind": "PEER_STATE",
+  "project_session_id": "dev_...",
+  "host_epoch": 1,
+  "author_device_record_id": "dev_...",
+  "created_at": 0,
+  "summary": "...",
+  "paths": [],
+  "symbols": [],
+  "data": {}
+}
+```
+
+Implemented event kinds are `PEER_STATE`, `INTENT_CLAIM`, `SCOPE_RELEASE`, `CONTRACT_CHANGE`, `BLACKBOARD_NOTE`, `PEER_QUERY_ANSWER`, `TASK_OFFER`, and `CONFLICT_RECONCILE_NEEDED`. Peer states are `IDLE`, `PLANNING`, `RUNNING`, `VERIFYING`, and `COMPLETED`.
+
+Scope claims are advisory coordination hints with a 1–300 second TTL. They can be renewed or released. Activity text is redacted, path metadata is validated, credential paths are rejected, and events are capped at 24 KiB. Signatures use `hex/team-activity/v1\0`.
+
+`TeamRuntime.peer_activity_advisor()` can filter peer activity through Graphify before it influences a local model prompt. Peer queries are bounded, target another eligible device, and cache a signed answer event. They do not bypass model, tool, or secret-egress policy.
+
+## 6. Task queue
+
+The shared queue is implemented as signed fast-lane `TASK_OFFER` events, not backend task storage:
+
+1. `offer_task(task_id, goal, paths=..., symbols=...)` publishes an open offer.
+2. `offered_tasks()` returns the still-open offers for the current epoch.
+3. `claim_task(...)` acquires a soft scope claim and publishes the claim state and claim ID.
+4. `claim_next_task(...)` selects the first open offer whose advertised path scope does not overlap the caller's requested paths.
+
+Hex Desktop exposes offer, list, claim, scope renew/release, and status controls. Claiming work does not itself execute a model turn or bypass approvals.
+
+## 7. Remote Team approvals
+
+[`cloud/team_approval.py`](cloud/team_approval.py) signs exact invocation requests and one-time decisions with Ed25519 under `hex/team-approval/v1\0`. A request binds session, epoch, task, tool, risk class, argument SHA-256, summary, author, nonce, creation time, and expiry. Request lifetimes are limited to 300 seconds.
+
+`TeamApprovalBridge` races the local operator's approval path against valid signed remote decisions. Remote decisions fail closed: malformed, stale, mismatched, replayed, unauthorized, or observer-authored decisions do not approve a tool call. Only `owner`, `admin`, and `developer` roles can respond.
+
+This does not replace the local 15-minute session lease. It provides the cross-device decision channel for a specific pending invocation.
+
+## 8. Provider-key vault
+
+Provider API keys move directly between enrolled devices through [`cloud/key_vault.py`](cloud/key_vault.py):
+
+- at rest, keys live only in the OS keychain under `hex.provider-keyvault`;
+- the payload kind is `hex/key-vault/1`;
+- a transfer is addressed to an authenticated peer and its enrolled Ed25519 signing key;
+- `push` sends selected existing provider keys; `pull` requests selected providers from a peer;
+- the receiver verifies that `from_device` matches the authenticated sender before importing;
+- supported providers are `anthropic`, `openai`, `gemini`, `antigravity`, `openrouter`, `hex_gateway`, and `custom`;
+- a transfer carries at most eight keys, at most 8,192 characters per key, and at most 256 KiB per frame.
+
+Vault ACP responses report provider IDs, peer/device IDs, and transfer results—never key values. Backend databases, telemetry, support archives, proof bundles, replication stores, and logs do not receive provider keys. Hex Desktop's Teams panel lists stored provider IDs and eligible vault peers without displaying secrets.
+
+## 9. Transport and wire control
+
+`SecurePeerSession` provides authenticated encrypted byte streams. Team control messages are versioned JSON objects over that session; large turn payloads use 512 KiB chunks with an aggregate 64 MiB limit. Team protocol version 1 includes:
+
+| Area | Message types |
+| :--- | :--- |
+| Session / scope | `team_hello`, `team_scope_request`, `team_scope_result`, `team_scope_error` |
+| Turn replication | `team_turn_begin`, `team_turn_submit`, `team_turn_ack`, `team_turn_error` |
+| Recovery | `team_catchup_request`, `team_catchup_result` |
+| Activity / queries | `team_activity`, `team_activity_submit`, `team_activity_ack`, `team_activity_error`, `team_query_request`, `team_query_result`, `team_query_error` |
+| Approvals | `team_approval_request`, `team_approval_decision`, `team_approval_ack`, `team_approval_decision_ack` |
+
+There are no separate `hex/presence/1`, `hex/delta/1`, `hex/query/1`, or `hex/ui-feed/1` ALPN streams. Personal sync has its own versioned ledger/cognition control protocol and supports WebSocket, QUIC, signaled WebRTC, and signaled relay transports.
+
+## 10. Workspace and cognition boundaries
+
+Team turns replicate the verified workspace delta, ledger delta, signed proof, and cognition manifest. The delta publisher excludes credential files, ignored runtime directories, databases/WAL files, and other sensitive workspace paths.
+
+`JujutsuWorkspaceAdapter` is created only when `jj` is installed and the workspace has a colocated `.jj` directory. `check_and_report_conflicts()` can publish bounded `CONFLICT_RECONCILE_NEEDED` activities. The adapter does not make Jujutsu mandatory and does not provide automatic semantic conflict resolution.
+
+## 11. Operational surface
+
+Harness CLI commands include `hex team`, `hex sync`, and `hex doctor --bundle`. ACP exposes typed Team lifecycle, activity, task, replication, approval, and vault methods to Hex Desktop.
+
+A Teams session starts only with a backend Team session and signed host lease. If signaling, the lease, eligible peers, or an encrypted transport is unavailable, the runtime reports the error rather than treating the session as replicated. Local non-Team execution remains available independently.
+
+Useful checks:
+
+```bash
+python -m pytest tests/cloud/ -v
+cargo test -p hex-protocol
+```
+
+## 12. Module map
+
+| Module | Responsibility |
+| :--- | :--- |
+| `cloud/team_runtime.py` | Team lifecycle, roster/role checks, peer links, hooks, activity, queue, vault, and status |
+| `cloud/team_mesh.py` | Host-lease fencing, signed bundles/ACKs, epoch and sequence validation |
+| `cloud/team_transport.py` | Versioned Team control messages, chunking, receipts, catch-up, approvals |
+| `cloud/team_scope.py` | Locked next-turn allocation against verified leases |
+| `cloud/team_outbox.py` | Durable verified-turn staging and bounded history |
+| `cloud/team_replication.py` | Delta/proof/ledger/cognition validation, application, pruning, doctor |
+| `cloud/team_history.py` | Signed turn and receipt archive |
+| `cloud/team_fastlane.py` | Signed activity, advisory scope claims, blackboard, peer answers |
+| `cloud/team_presence.py` | Presence event mapping into fast-lane peer state |
+| `cloud/team_approval.py` | Signed exact-invocation requests, one-time decisions, approval bridge |
+| `cloud/key_vault.py` | OS-keychain provider-key payloads and authenticated peer transfer validation |
+| `cloud/p2p_transport.py` | Authenticated encrypted in-memory, WebSocket/WSS, and QUIC sessions |
+| `cloud/webrtc_transport.py` | Signaled WebRTC DataChannel peer transport |
+| `cloud/relay_transport.py` | Ticket-paired stateless encrypted relay transport |
+| `cloud/sync_engine.py` | Personal ledger and cognition synchronization |
+| `cloud/cognition_sync.py` | Versioned cognition manifests and validated skill installation |
+| `storage/cow.py` | Workspace snapshots/deltas and optional Jujutsu conflict adapter |
+| `storage/ledger_sync.py` | Hash-chained event export, validation, and merge |
+| `crates/hex-protocol/` | Shared Rust ACP request/result/event models and wire compatibility |
+| `Hex-App/src/ui/teams.rs` | Desktop Teams status, queue, scope, approval, handoff, and vault controls |

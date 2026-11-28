@@ -29,11 +29,11 @@ Mapped to `harness_core.cognition` in [`pyproject.toml`](../pyproject.toml), thi
 4. **Slot 4**: Frozen Turn-0 `<memory-context>` snapshot (in-session writes do not invalidate KV cache; they take effect on reload/next session)
 5. **Slot 5**: Project rules (`AGENTS.md`, `.cursorrules`, `CLAUDE.md`) and compact skills index — followed by volatile per-turn `<extra-context>` fences at the tail.
 
-## Persistence Paths & Planned Sync
+## Persistence Paths & Device Sync
 
 - **Global (`~/.hex/`)**: `USER.md`, `SOUL.md`, `skills/custom/` (fallback), `quarantine/` (fallback)
 - **Workspace (`<ws>/.hex/`)**: `SOUL.md`, `memories/{MEMORY.md, GUARDRAILS.md, node_memories.db, archive.db, amem_metadata.json, reflections_meta.json, .history/*.bak}`, `reflections/LESSONS.md`, plus repo `skills/custom/` & `.hex/quarantine/`.
-- Per [`BACKEND_PLAN.md`](../BACKEND_PLAN.md), P2P/multi-device `cognition-sync` reconciliation hooks via `cloud/sync_engine.py` are planned and not yet active.
+- **Implemented sync**: [`cloud/cognition_sync.py`](../cloud/README.md) builds versioned manifests for global `USER.md` / `SOUL.md`, workspace `MEMORY.md` / `GUARDRAILS.md`, and workspace skill bundles. [`cloud/sync_engine.py`](../cloud/README.md) exchanges them between authenticated devices with deletion tombstones, conflict preservation, and staged SkillSpector-gated activation. Verified Team turns carry a cognition manifest through `cloud/team_replication.py`.
 
 ## Verification
 

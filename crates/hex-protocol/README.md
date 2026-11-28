@@ -1,135 +1,159 @@
 # `hex-protocol`
 
-**Shared Agent Client Protocol (ACP) JSON-RPC 2.0 client, typed wire models, unified diff parser, and control-plane/P2P schemas for HEX Agent.**
+**Shared ACP JSON-RPC 2.0 client, typed wire models, unified diff parser, and control-plane/Teams schemas for HEX Agent.**
 
-`hex-protocol` (`edition = "2021"`, `version = "0.1.0"`) is the Rust wire-contract crate shared by both native HEX frontends — the terminal cockpit ([`hex-tui`](../hex-tui/README.md)) and the GPUI desktop app ([`hex-desktop`](../../../Hex-App/README.md)). It connects Rust UIs to the Python runtime (`python -m harness_core.client.cli acp`) and defines the canonical schemas shared with `hex_cli/acp.py` and `cloud/`.
+`hex-protocol` (`edition = "2021"`, `version = "0.1.0"`) is shared by the native terminal cockpit ([`hex-tui`](../hex-tui/README.md)) and GPUI desktop app ([`hex-desktop`](../../../Hex-App/README.md)). It connects Rust frontends to `python -m harness_core.client.cli acp` and mirrors the Python ACP and Teams contracts.
 
----
+## Overview
 
-## Overview & Design Basis
+- **Protocol dialect:** JSON-RPC 2.0 over newline-delimited frames using HEX's ACP-style dialect (`protocolVersion: "2024-11-05"`), with streaming text/thought deltas, tool lifecycles, approval gates, paged history, model discovery, settings, projects, cloud accounts, Teams, and the provider-key vault.
+- **Lossless notifications:** request/response multiplexing is separate from inbound notification fan-out. Consumers can use a broadcast feed or a byte-budgeted lossless `mpsc` queue with semaphore backpressure.
+- **Cross-language parity:** golden digests and replay fixtures cover canonical JSON shapes shared with `hex_cli/acp.py` and `cloud/team_mesh.py`.
+- **Typed client versus server inventory:** the Python ACP server dispatches 77 methods. `AcpClient` provides typed convenience methods for the surfaces listed below; additional server methods can be invoked through the generic request API.
 
-- **Protocol Dialect**: JSON-RPC 2.0 over newline-delimited frames targeting HEX's internal ACP-style dialect (`protocolVersion: "2024-11-05"`), designed for streaming token/thought deltas, nested tool lifecycles, operator approval gates, paged session history, live model discovery, settings persistence, and cloud/team coordination.
-- **Zero-Drop Streaming Architecture**: Separates request/response multiplexing from inbound notification fan-out, providing both a lossy broadcast channel and a byte-budgeted lossless `mpsc` queue with semaphore backpressure so streamed assistant deltas and tool events are never silently dropped under UI load.
-- **Cross-Language Schema Parity**: Mirrors the exact JSON shapes produced by the Python ACP server (`hex_cli/acp.py`) and backend/P2P coordinators (`cloud/team_mesh.py`), verified by cross-language golden digests and replay fixtures (`tests/fixtures/acp_wire/`).
+## Core Stack
 
-### Core Stack (`Cargo.toml`)
-
-| Crate | Purpose |
+| Dependency | Purpose |
 | :--- | :--- |
-| `tokio` (`features = ["full"]`) | Async subprocess spawning, stdio I/O framing, timeouts, and channel primitives |
-| `serde` + `serde_json` | Strongly typed JSON-RPC 2.0 (`camelCase` ACP & `snake_case` backend/P2P) serialization |
-| `sha2` | Canonical SHA-256 digest computation for `TurnCommitBundle` |
-| `thiserror` + `anyhow` | Typed `AcpError` variants and ergonomic error propagation |
-| `futures` + `log` | Async utilities and structured draining of child `stderr` diagnostics |
+| `tokio` | Async subprocess/stdio I/O, framing, timeouts, and channels |
+| `serde`, `serde_json` | Camel-case ACP and snake-case backend/Teams serialization |
+| `sha2` | Canonical SHA-256 for `TurnCommitBundle` |
+| `thiserror`, `anyhow` | Typed errors and propagation |
+| `futures`, `log` | Async utilities and child-stderr draining |
 
----
-
-## Module Architecture (`src/lib.rs`)
+## Module Architecture
 
 ```text
 crates/hex-protocol/
 ├── Cargo.toml
 ├── src/
-│   ├── lib.rs       # Public module exports and top-level re-exports
-│   ├── client.rs    # Async AcpClient, subprocess/stream transport, backpressured notification queues
-│   ├── models.rs    # JSON-RPC 2.0 & ACP request/response/notification wire structs
-│   ├── diff.rs      # Unified diff parser and side-by-side alignment builder
-│   ├── error.rs     # AcpError enum
-│   ├── backend.rs   # Ed25519 control-plane wire types (ServerPubkey, SignedEnvelope, HostLease, ReleaseManifest)
-│   └── p2p.rs       # E2EE P2P replication types (TurnCommitBundle, canonical JSON SHA-256, SyncEnvelope, ElectionVote)
+│   ├── lib.rs       # Module exports and top-level re-exports
+│   ├── client.rs    # AcpClient, subprocess/stream transport, typed RPC methods
+│   ├── models.rs    # ACP, project, provider, cloud, Teams, and vault wire models
+│   ├── diff.rs      # Unified diff parser and side-by-side alignment
+│   ├── error.rs     # AcpError
+│   ├── backend.rs   # Ed25519 control-plane contracts
+│   └── p2p.rs       # TurnCommitBundle, SyncEnvelope, SyncStream, ElectionVote
 └── tests/
-    ├── protocol_test.rs   # Multiplexing, diff parsing, paging, approval, and subagent wire contract tests
-    └── live_acp_test.rs   # End-to-end subprocess handshake against python -m harness_core.client.cli acp
+    ├── protocol_test.rs   # Transport, diff, paging, approvals, projects, Teams/vault
+    └── live_acp_test.rs   # Optional live Python ACP subprocess handshake
 ```
 
----
+## 1. Asynchronous JSON-RPC Client
 
-## Features & Capabilities
+### Transport and Resource Guards
 
-### 1. Asynchronous JSON-RPC 2.0 Client (`src/client.rs`)
+- `AcpClient::from_streams(reader, writer)` accepts any async duplex transport.
+- `AcpClient::spawn(command, args, cwd)` spawns a child with piped stdio, `kill_on_drop(true)`, and non-blocking stderr draining.
+- `AcpClient::spawn_acp_server(workspace_root)` locates the engine through `HEX_REPO_ROOT`, workspace/executable ancestry, or sibling checkout discovery. Python resolution checks `HEX_PYTHON_BIN`, `VIRTUAL_ENV`, the repository `.venv`, `python3`, then `python`, validating `harness_core.client.cli` and `yaml` imports.
+- `MAX_WIRE_FRAME_BYTES = 8 MiB` bounds inbound lines.
+- `NOTIFICATION_BUFFER_BYTES = 16 MiB` bounds lossless notification retention with semaphore permits.
+- The default request timeout is 60 seconds and is configurable with `set_timeout`.
+- `subscribe()` provides a broadcast feed; `subscribe_closed()` reports authoritative EOF/transport loss; `subscribe_lossless()` provides backpressure.
 
-- **Transport Modes**:
-  - `AcpClient::from_streams(reader, writer)`: Connects over any `AsyncRead + AsyncWrite` pair (duplex pipes in tests, stdio, or split `UnixStream` handles).
-  - `AcpClient::spawn(command, args, cwd)`: Spawns a command with piped `stdin`/`stdout`/`stderr`, `kill_on_drop(true)`, and non-blocking `stderr` draining to `log::warn!(target: "hex_acp::stderr", ...)`.
-  - `AcpClient::spawn_acp_server(workspace_root)`: Automatically locates the repository root (via `HEX_REPO_ROOT` or ancestor traversal from workspace, cwd, or executable) and resolves a valid Python interpreter (`HEX_PYTHON_BIN`, `VIRTUAL_ENV`, `<repo_root>/.venv`, `python3`, `python`) capable of importing `harness_core.client.cli` and `yaml`, then spawns `<python> -m harness_core.client.cli acp [--workspace <path>]`.
-- **Framing & Memory Guards**:
-  - `MAX_WIRE_FRAME_BYTES = 8 MiB` protects the reader loop against unbounded lines.
-  - `NOTIFICATION_BUFFER_BYTES = 16 MiB` bounds retained notification heap memory in `subscribe_lossless()` via `tokio::sync::Semaphore` permits (`NotificationPacket`).
-  - `default_timeout = 60s` (configurable via `set_timeout`).
-  - `subscribe()` provides a 256-slot broadcast feed; `subscribe_closed()` emits the authoritative EOF/transport-loss signal.
-- **Supported RPC Methods on `AcpClient`**:
-  - **Lifecycle**: `initialize`, `ping`, `close`
-  - **Sessions**: `session_new` (`session/new`), `session_load` / `session_load_paged` / `session_load_task_paged` (`session/load`), `session_list` (`session/list`), `session_rename` (`session/rename`), `session_delete` (`session/delete`), `session_archive` (`session/archive`), `session_pin` (`session/pin`), `session_models` (`session/models`)
-  - **Turns & History**: `session_prompt` / `session_prompt_paged` / `session_prompt_with_attachments` (`session/prompt`), `session_cancel` (`session/cancel`), `session_command` (`session/command`), `session_history` (`session/history`), `session_history_content` (`session/historyContent`), `session_tool_result` (`session/toolResult`), `session_subagents` (`session/subagents`)
-  - **Approvals & Tools**: `session_approval_decision` / `session_approval_decision_with_ttl` (`session/approvalDecision`), `tools_list` (`tools/list`), `tools_call` (`tools/call`)
-  - **Settings & Cloud**: `config_get` (`config/get`), `config_set` (`config/set`), `cloud_auth_status`, `cloud_auth_register`, `cloud_auth_login`, `cloud_auth_logout`, `cloud_devices_list`, `cloud_devices_revoke`, `cloud_update_check`, `cloud_config_evaluate`
+### Typed RPC Methods
 
-### 2. Strongly Typed Wire Models (`src/models.rs`)
+- **Lifecycle:** `initialize`, `ping`, `close`, `negotiated_contract`, `supports_feature`
+- **Sessions:** `session_new`, `session_load`, `session_load_paged`, `session_load_task_paged`, `session_list`, `session_rename`, `session_delete`, `session_archive`, `session_pin`, `session_models`
+- **Turns and history:** `session_prompt`, `session_prompt_params`, `session_prompt_paged`, `session_prompt_with_attachments`, `session_cancel`, `session_command`, `session_history`, `session_history_content`, `session_tool_result`, `session_subagents`
+- **Approvals and tools:** `session_approval_decision`, `session_approval_decision_with_ttl`, `tools_list`, `tools_call`, `tools_policy_get`, `tools_policy_set`
+- **Configuration and providers:** `config_get`, `config_set`, `providers_list`, `set_provider_credential`, `delete_provider_credential`, `set_provider_endpoint`
+- **Projects:** `project_list`, `project_add`, `project_switch`, `project_remove`
+- **Maintenance:** `gc_preview`
+- **Cloud account/devices:** `cloud_auth_status`, `cloud_auth_register`, `cloud_auth_login`, `cloud_auth_logout`, `cloud_devices_list`, `cloud_devices_revoke`, `cloud_update_check`, `cloud_config_evaluate`
+- **Teams lifecycle:** `team_start`, `team_status`, `team_stop`, `team_connect`, `team_handoff`, `team_disconnect`, `team_flush`
+- **Teams activity and scopes:** `team_activity_status`, `team_scope_claim`, `team_scope_release`, `team_scope_renew`, `team_blackboard_note`, `team_contract_change`, `team_peer_query`
+- **Teams approvals and queue:** `team_approval_status`, `team_approval_respond`, `team_task_offer`, `team_task_claim`, `team_task_list`
+- **Teams maintenance:** `team_conflict_report`, `team_replication_doctor`, `team_replication_prune`
+- **Provider-key vault:** `vault_status`, `vault_push`, `vault_pull`, `vault_activate`
 
-- **Core JSON-RPC & Content**: `RequestId`, `JsonRpcRequest`, `JsonRpcResponse`, `JsonRpcError`, `JsonRpcNotification`, `Role` (`User`, `Assistant`, `Tool`, `System`), `ContentBlock` (`Text`, `Image`, `Resource`, `Other`), `Message`, `SessionStatus`.
-- **Streaming & Tool Lifecycle**:
-  - `SessionUpdateNotification`: models `agent_response`, `agent_thought`, `tool`, `stream_end`, and terminal `status` (`is_turn_terminal()` checks `stream_end` or `status` in `ready | completed | cancelled | failed`) plus optional `SessionUsage` (`inputTokens`, `outputTokens`, `modelId`, `contextLimit`).
-  - `ToolUpdate`: nested `{ eventType: start|complete|error, toolId, callId, durationMs, payload, diff }`.
-  - `ApprovalRequestNotification` & `ApprovalDecisionResponse` (including `applied`, `outcome`, `leaseId`, `leaseTtlSeconds`).
-- **Configuration & Cloud Events**: `SettingsConfig` (`ModelSettings`, `RuntimeSettings`, `WebSearchSettings`, `CloudSettings`, `LearningSettings`, `RetentionSettings`, `NotificationSettings`), `ConfigGetResponse`, `ConfigSetResponse`, `CloudAuthStatus`, `CloudDevice`, `CloudEvent`, `CloudUpdatePlan`, `CloudFlags`.
+The Python server additionally exposes personal sync, signaling, telemetry, support, and notification methods under `cloud/*`. The current `AcpClient` does not provide named convenience methods for each of those RPCs; callers that need them use `send_request` with the server's wire contract. Registry and integration management remain CLI/backend surfaces rather than ACP methods.
 
-### 3. Unified Diff Parser (`src/diff.rs`)
+## 2. Typed Wire Models
 
-- `UnifiedDiff::parse(raw: &str)` parses `diff --git` headers, `new file mode` / `deleted file mode` / `Binary files` markers, `---`/`+++` paths (including `/dev/null`), `@@ -a,b +c,d @@` hunk headers, context/addition/deletion lines with tracked old/new line numbers, and `\ No newline at end of file` metadata (`DiffLineType::Meta`).
-- `UnifiedDiff::side_by_side(file_index)` aligns consecutive deletion/addition runs into paired `SideBySideRow` entries for two-column diff viewers.
+### Core ACP and Streaming
 
-### 4. Control-Plane & P2P Schemas (`src/backend.rs`, `src/p2p.rs`)
+- `RequestId`, `JsonRpcRequest`, `JsonRpcResponse`, `JsonRpcError`, `JsonRpcNotification`
+- `Role`, `ContentBlock`, `Message`, `SessionStatus`
+- `ClientInfo`, `ClientCapabilities`, `InitializeParams`, `ServerInfo`, `ServerCapabilities`, `InitializeResponse`
+- Session create/load/history/paging/prompt/cancel/list/mutation models
+- `SessionUpdateNotification`: `agent_response`, `agent_thought`, `tool`, `stream_end`, and terminal `status`, with optional `SessionUsage`
+- `ToolUpdate`: nested start/complete/error lifecycle, duration, payload, and optional diff
+- `ApprovalRequestNotification`, `ApprovalDecisionParams`, `ApprovalDecisionResponse`
+- `SessionCommand*`, `ToolResultPage*`, `SubagentInfo`, `SessionSubagentsResponse`
 
-- **`backend.rs`**: `snake_case` contracts for `hex-backend` HTTP/WebSocket control plane — `ServerPubkey` (`GET /v1/server/pubkey`), `SignedEnvelope` (`ed25519:...`), `DeviceEnrollment` (`POST /v1/devices/register`), `HostLease` (`host_epoch` fencing), `ComponentSpec`, and `ReleaseManifest`.
-- **`p2p.rs`**: `snake_case` E2EE P2P replication types — `TurnCommitBundle` with deterministic `compute_digest()` (`canonical_json_string` sorting keys + compact separators, verified against Python `cloud/team_mesh.py`), `SyncStream` (`Ledger`, `Cognition`, `Workspace`), `SyncEnvelope`, and `ElectionVote`.
+### Configuration, Providers, and Tools
 
-### 5. Error Model (`src/error.rs`)
+- `SettingsConfig` with model, runtime, web-search, cloud, learning, retention, and notification settings
+- `ConfigSettingKind`, `ConfigSettingSpec`, `ConfigSettingsSchema`, `ConfigGetResponse`, revision-checked `ConfigSetResponse`
+- `ProviderDescriptor`, `ProvidersListResponse`, credential source/storage and mutation models, endpoint mutation response
+- `CatalogModel`, `ModelCatalog`, `ToolDefinition`, `ToolsListResponse`, `ToolPolicyMode`, `ToolPolicyEntry`, `ToolsPolicyResponse`, `ToolPolicyMutationResponse`
+- `GcPreviewResponse`, `ToolCallParams`, `ToolCallResponse`
+
+Provider credential responses describe storage source and mutation status. They do not return secret values.
+
+### Projects, Cloud, Teams, and Vault
+
+- `ProjectRecord`, `ProjectListResponse`, `ProjectMutationResponse`, `ProjectRemoveResponse`
+- `CloudAuthStatus`, `CloudDevice`, `CloudDevicesList`, `CloudRevokeResult`, `CloudEvent`, `CloudUpdateItem`, `CloudUpdatePlan`, `CloudFlags`
+- `TeamPeerStatus` includes the peer signing public key used to authenticate direct vault transfers
+- `TeamRuntimeStatus`, `TeamEvent`, `TeamActivityEvent`, `TeamScopeLock`, `TeamActivityStoreStatus`, `TeamActivityStatus`, `TeamActivityMutation`
+- Scope claim/release/renew, blackboard note, contract change, and peer-query params/results
+- `TeamTaskOfferParams`, `TeamTaskClaimParams`, `TeamTaskClaimResult`, `TeamTaskOfferData`, `TeamTaskOffer`, `TeamTaskList`
+- `TeamApprovalRequest`, `TeamApprovalStatus`, `TeamApprovalRespondParams`, `TeamApprovalResponse`, `TeamHandoffParams`
+- `TeamConflictReport`, `TeamConflictReported`, `TeamReplicationSessionHealth`, `TeamReplicationProblem`, `TeamReplicationDoctor`, `TeamReplicationPruneParams`, `TeamReplicationPruneResult`
+- `VaultStatus`, `VaultTransferParams`, `VaultTransferResult`, `VaultActivateResult`
+
+Teams and vault results carry IDs, roles, state, hashes, and transfer metadata. Provider API keys are never serialized into ACP responses.
+
+## 3. Unified Diff Parser
+
+`UnifiedDiff::parse(raw)` handles `diff --git`, new/deleted file modes, binary markers, `---`/`+++` paths including `/dev/null`, hunks, context/addition/deletion lines, tracked line numbers, and `\ No newline at end of file` metadata. `side_by_side(file_index)` aligns deletion/addition runs for two-column diff viewers.
+
+## 4. Control-Plane and Teams Schemas
+
+- `backend.rs`: `ServerPubkey`, `SignedEnvelope`, `DeviceEnrollment`, `HostLease`, `ComponentSpec`, and `ReleaseManifest`.
+- `p2p.rs`: `TurnCommitBundle` and `SignedTurnCommitBundle` use canonical JSON SHA-256 and match Python `cloud/team_mesh.py`.
+- `SyncStream` contains `Ledger`, `Cognition`, and `Workspace`. **`Workspace` is reserved; personal `SyncEngine` advertises only ledger and cognition.** Verified Team turns replicate workspace deltas through the Teams protocol.
+- `SyncEnvelope` and `ElectionVote` model encrypted personal-sync envelopes and Coordinator election records.
+
+The shipped transport stack is `aioquic` QUIC, `aiortc` WebRTC, WebSocket/WSS, and HEX's encrypted relay. These Rust schemas do not imply an Iroh dependency. Jujutsu remains an optional conflict-reporting adapter on the Python side.
+
+## 5. Error Model
 
 `AcpError` covers `Io`, `Json`, `Rpc(JsonRpcError)`, `ConnectionClosed`, `Timeout`, `ChannelClosed`, `InvalidResponse`, and `ProcessExited(Option<i32>)`.
 
----
-
-## Usage Example
+## Usage
 
 ```rust
 use hex_protocol::client::AcpClient;
 use hex_protocol::models::ClientInfo;
 
-# async fn run() -> Result<(), hex_protocol::AcpError> {
-let client = AcpClient::spawn_acp_server(None).await?;
-let init = client
-    .initialize(Some(ClientInfo {
+async fn run() -> Result<(), hex_protocol::AcpError> {
+    let client = AcpClient::spawn_acp_server(None).await?;
+    let init = client.initialize(Some(ClientInfo {
         name: "my-client".into(),
         version: "0.1.0".into(),
-    }))
-    .await?;
-let mut updates = client.subscribe_lossless().await;
-let session = client.session_new(None, None).await?;
-println!("Connected to {} ({})", init.server_info.name, session.session_id);
-# Ok(())
-# }
+    })).await?;
+    let mut updates = client.subscribe_lossless().await;
+    let session = client.session_new(None, None).await?;
+    println!("Connected to {} ({})", init.server_info.name, session.session_id);
+    Ok(())
+}
 ```
-
----
 
 ## Environment Variables
 
-- `HEX_PYTHON_BIN`: Explicit Python interpreter path used by `AcpClient::spawn_acp_server`.
-- `VIRTUAL_ENV`: Virtual environment searched before repo `.venv` and system Python.
-- `HEX_REPO_ROOT`: Override repository root when locating `harness_core` and `.venv`.
+- `HEX_PYTHON_BIN`: explicit Python interpreter.
+- `VIRTUAL_ENV`: virtual environment searched before the repository `.venv` and system Python.
+- `HEX_REPO_ROOT`: engine-root override.
 
----
-
-## Building & Testing
+## Build and Verification
 
 ```bash
-# Build the crate
 cargo build -p hex-protocol
-
-# Run unit + integration tests (live_acp_test skips gracefully if Python runtime is absent)
 cargo test -p hex-protocol
+cargo clippy -p hex-protocol --all-targets
 ```
 
-- `tests/protocol_test.rs`: 13 integration tests covering duplex lifecycle, concurrent out-of-order multiplexing, multi-file diff parsing, side-by-side alignment, subagent/command/paging/approval wire contracts.
-- `tests/live_acp_test.rs`: Spawns the live Python ACP server over stdio and verifies handshake, tool discovery, session creation, SQLite history persistence, and clean shutdown.
-- Inline `#[cfg(test)]` suites in `src/client.rs`, `src/models.rs`, `src/diff.rs`, `src/backend.rs`, and `src/p2p.rs`.
+`protocol_test.rs` covers duplex lifecycle, concurrent multiplexing, diffs, paging, approvals, projects, and Teams/vault contracts. `live_acp_test.rs` exercises a live Python server when its runtime dependencies are available and skips gracefully otherwise. Inline unit suites live in `client.rs`, `models.rs`, `diff.rs`, `backend.rs`, and `p2p.rs`.

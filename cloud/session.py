@@ -23,7 +23,7 @@ import secrets
 import threading
 import time
 import urllib.error
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from .auth_client import (
     HexAuthClient,
@@ -267,6 +267,22 @@ class CloudAccountManager:
             except CloudAccountError:
                 return None
 
+    def peer_identity(self) -> Any:
+        """Return the enrolled Ed25519 identity for authenticated peer transport."""
+        from .p2p_transport import PeerIdentity
+
+        with self._lock:
+            identity = self._load_or_create_identity()
+            device_id = identity.get("device_record_id")
+            if not device_id:
+                raise CloudAccountError("Device not enrolled; sign in to HEX cloud first.")
+            try:
+                return PeerIdentity.from_device_identity(
+                    identity_from_material(identity), str(device_id)
+                )
+            except ValueError as exc:
+                raise CloudAccountError("Stored device identity is invalid; sign in again.") from exc
+
     def device_record_id(self) -> str | None:
         with self._lock:
             session = self._load_session()
@@ -341,10 +357,98 @@ class CloudAccountManager:
 
         return self._authed(_revoke)
 
+    # -- authenticated team operations -------------------------------------
+
+    def create_team(self, name: str) -> dict[str, Any]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(lambda token: client.create_team(token, name))
+
+    def list_teams(self) -> list[dict[str, Any]]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(lambda token: client.list_teams(token))
+
+    def create_team_invite(
+        self, team_id: str, email: str, role: str = "developer"
+    ) -> dict[str, Any]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(lambda token: client.create_team_invite(token, team_id, email, role))
+
+    def accept_team_invite(self, invite_token: str) -> dict[str, Any]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(lambda token: client.accept_team_invite(token, invite_token))
+
+    def list_team_members(self, team_id: str) -> list[dict[str, Any]]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(lambda token: client.list_team_members(token, team_id))
+
+    def list_team_devices(self, team_id: str) -> list[dict[str, Any]]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(lambda token: client.list_team_devices(token, team_id))
+
+    def update_team_member_role(
+        self, team_id: str, target_user_id: str, role: str
+    ) -> dict[str, Any]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(
+            lambda token: client.update_team_member_role(token, team_id, target_user_id, role)
+        )
+
+    def create_project_session(
+        self,
+        team_id: str,
+        name: str,
+        primary_device_record_id: str,
+        repo_fingerprint: str = "",
+    ) -> dict[str, Any]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(
+            lambda token: client.create_project_session(
+                token, team_id, name, primary_device_record_id, repo_fingerprint
+            )
+        )
+
+    def list_project_sessions(self, team_id: str) -> list[dict[str, Any]]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(lambda token: client.list_project_sessions(token, team_id))
+
+    def get_session_lease(self, project_session_id: str) -> dict[str, Any]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(lambda token: client.get_session_lease(token, project_session_id))
+
+    def failover_project_session(
+        self,
+        project_session_id: str,
+        *,
+        failed_device_id: str | None = None,
+        target_device_id: str | None = None,
+    ) -> dict[str, Any]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(
+            lambda token: client.failover_project_session(
+                token,
+                project_session_id,
+                failed_device_id=failed_device_id,
+                target_device_id=target_device_id,
+            )
+        )
+
+    def commit_session_turn(
+        self,
+        project_session_id: str,
+        coordinator_device_record_id: str,
+        signed_bundle: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        client = HexAuthClient(self.base_url)
+        return self._authed(
+            lambda token: client.commit_session_turn(
+                token, project_session_id, coordinator_device_record_id, signed_bundle
+            )
+        )
+
     # -- signed control-plane artifacts --------------------------------------
 
-    def server_public_key(self) -> str:
-        """Fetch the hex-backend Ed25519 identity key used to verify signed envelopes."""
+    def server_public_key_document(self) -> dict[str, Any]:
+        """Fetch the backend identity document used to build a rollover keyring."""
         client = HexAuthClient(self.base_url)
         try:
             payload = client.fetch_server_pubkey()
@@ -352,6 +456,11 @@ class CloudAccountManager:
             raise _wrap_transport_error(self.base_url, exc) from exc
         if payload.get("algorithm") != "ed25519" or not payload.get("public_key"):
             raise CloudAccountError("Server published an unsupported identity key type.")
+        return dict(payload)
+
+    def server_public_key(self) -> str:
+        """Fetch the hex-backend Ed25519 identity key used to verify signed envelopes."""
+        payload = self.server_public_key_document()
         return str(payload["public_key"])
 
     def check_updates(

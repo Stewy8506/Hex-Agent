@@ -20,6 +20,7 @@ Commands:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -217,20 +218,254 @@ def build_parser(default_dir: str | None = None) -> argparse.ArgumentParser:
     p_auth.add_argument("--verifier", default=None, help="PKCE verifier corresponding to --code")
     p_auth.add_argument("--auth-file", default=None, help="Custom path to antigravity_auth.json")
 
-    p_cloud = sub.add_parser("cloud", help="Manage the HEX cloud account, device enrollment, and backend connection")
-    p_cloud.add_argument("cloud_cmd", nargs="?", default="status", choices=["status", "register", "login", "logout", "devices", "revoke"], help="Cloud account operation")
-    p_cloud.add_argument("--email", default=None, help="Account email (register/login)")
-    p_cloud.add_argument("--password", default=None, help="Account password (register/login; prompted when omitted)")
-    p_cloud.add_argument("--device", dest="device_record_id", default=None, help="Device record id to revoke (revoke)")
-    p_cloud.add_argument("--include-revoked", action="store_true", help="Include revoked devices in the device list")
+    p_cloud = sub.add_parser("cloud", help="Manage the HEX cloud account, encrypted tasks, and workers")
     p_cloud.add_argument("--base-url", default=None, help="hex-backend base URL override (default: HEX_BACKEND_URL or http://127.0.0.1:8787)")
     p_cloud.add_argument("--json", action="store_true", help="Emit raw JSON output")
+    p_cloud_sub = p_cloud.add_subparsers(dest="cloud_cmd", required=False)
+    p_cloud.set_defaults(cloud_cmd="status")
+    p_cloud_status = p_cloud_sub.add_parser("status", help="Show cloud account status")
+    p_cloud_register = p_cloud_sub.add_parser("register", help="Register a cloud account")
+    p_cloud_register.add_argument("--email", default=None, help="Account email")
+    p_cloud_register.add_argument("--password", default=None, help="Account password (prompted when omitted)")
+    p_cloud_login = p_cloud_sub.add_parser("login", help="Sign in and enroll this device")
+    p_cloud_login.add_argument("--email", default=None, help="Account email")
+    p_cloud_login.add_argument("--password", default=None, help="Account password (prompted when omitted)")
+    p_cloud_logout = p_cloud_sub.add_parser("logout", help="Sign out of this device")
+    p_cloud_devices = p_cloud_sub.add_parser("devices", help="List enrolled devices")
+    p_cloud_devices.add_argument("--include-revoked", action="store_true", help="Include revoked devices")
+    p_cloud_revoke = p_cloud_sub.add_parser("revoke", help="Revoke an enrolled device")
+    p_cloud_revoke.add_argument("--device", dest="device_record_id", default=None, help="Device record id")
+    p_cloud_task = p_cloud_sub.add_parser("task", help="Submit and inspect encrypted cloud tasks")
+    p_cloud_task.set_defaults(cloud_domain="task")
+    p_cloud_task_sub = p_cloud_task.add_subparsers(dest="cloud_operation", required=True)
+    p_cloud_task_submit = p_cloud_task_sub.add_parser("submit", help="Submit an opaque encrypted payload reference")
+    p_cloud_task_submit.add_argument("encrypted_payload_ref", help="Opaque r2:// or s3:// encrypted object reference")
+    p_cloud_task_submit.add_argument("--priority", choices=["interactive", "standard", "batch"], default="standard")
+    p_cloud_task_submit.add_argument("--max-wall-seconds", type=int, default=900)
+    p_cloud_task_submit.add_argument("--max-tokens", type=int, default=200_000)
+    p_cloud_task_submit.add_argument("--max-retries", type=int, default=2)
+    p_cloud_task_submit.add_argument("--result-ttl-seconds", type=int, default=86400)
+    p_cloud_task_submit.add_argument("--max-cpu-seconds", type=int, default=3600)
+    p_cloud_task_submit.add_argument("--max-memory-mb", type=int, default=4096)
+    p_cloud_task_submit.add_argument("--max-disk-mb", type=int, default=4096)
+    p_cloud_task_submit.add_argument("--allow-network", action="store_true")
+    p_cloud_task_list = p_cloud_task_sub.add_parser("list", help="List your cloud tasks")
+    p_cloud_task_get = p_cloud_task_sub.add_parser("get", help="Inspect a cloud task")
+    p_cloud_task_get.add_argument("task_id", help="Cloud task id")
+    p_cloud_task_cancel = p_cloud_task_sub.add_parser("cancel", help="Cancel a cloud task")
+    p_cloud_task_cancel.add_argument("task_id", help="Cloud task id")
+    p_cloud_task_events = p_cloud_task_sub.add_parser("events", help="Stream minimal task state events")
+    p_cloud_task_events.add_argument("--max-seconds", type=int, default=300)
+    p_cloud_worker = p_cloud_sub.add_parser("worker", help="Manage a tasks:claim worker")
+    p_cloud_worker.set_defaults(cloud_domain="worker")
+    p_cloud_worker_sub = p_cloud_worker.add_subparsers(dest="cloud_operation", required=True)
+    p_cloud_worker_key = p_cloud_worker_sub.add_parser("create-key", help="Create and save a tasks:claim-only key in the OS keychain")
+    p_cloud_worker_key.add_argument("--name", default="HEX cloud worker")
+    p_cloud_worker_key.add_argument("--ttl-seconds", type=int, default=None)
+    p_cloud_worker_key.add_argument("--monthly-quota", type=int, default=10000)
+    p_cloud_worker_clear_key = p_cloud_worker_sub.add_parser("clear-key", help="Remove the saved worker key")
+    p_cloud_worker_claim = p_cloud_worker_sub.add_parser("claim", help="Atomically claim the next eligible task")
+    p_cloud_worker_claim.add_argument("--lease-seconds", type=int, default=30)
+    p_cloud_worker_get = p_cloud_worker_sub.add_parser("get", help="Read a claimed task")
+    p_cloud_worker_get.add_argument("task_id")
+    p_cloud_worker_heartbeat = p_cloud_worker_sub.add_parser("heartbeat", help="Renew a task lease")
+    p_cloud_worker_heartbeat.add_argument("task_id")
+    p_cloud_worker_heartbeat.add_argument("--status", choices=["PLANNING", "SPECULATING", "RUNNING", "VERIFYING"], default="RUNNING")
+    p_cloud_worker_heartbeat.add_argument("--lease-seconds", type=int, default=30)
+    p_cloud_worker_checkpoint = p_cloud_worker_sub.add_parser("checkpoint", help="Store an opaque encrypted checkpoint reference")
+    p_cloud_worker_checkpoint.add_argument("task_id")
+    p_cloud_worker_checkpoint.add_argument("encrypted_checkpoint_ref")
+    p_cloud_worker_complete = p_cloud_worker_sub.add_parser("complete", help="Complete a task with an encrypted result reference")
+    p_cloud_worker_complete.add_argument("task_id")
+    p_cloud_worker_complete.add_argument("encrypted_result_ref")
+    p_cloud_worker_complete.add_argument("--tokens-used", type=int, default=0)
+    p_cloud_worker_fail = p_cloud_worker_sub.add_parser("fail", help="Fail or retry a task using a safe error code")
+    p_cloud_worker_fail.add_argument("task_id")
+    p_cloud_worker_fail.add_argument("--error-code", choices=["WORKER_ERROR", "TIMEOUT", "WORKER_RELEASED", "INVALID_CHECKPOINT", "RESOURCE_LIMIT"], default="WORKER_ERROR")
+    p_cloud_worker_release = p_cloud_worker_sub.add_parser("release", help="Release a claimed task for retry")
+    p_cloud_worker_release.add_argument("task_id")
+    p_cloud_integrations = p_cloud_sub.add_parser("integrations", help="Manage backend integration connectors and OAuth")
+    p_cloud_integrations.set_defaults(cloud_domain="integrations")
+    p_cloud_integrations_sub = p_cloud_integrations.add_subparsers(dest="cloud_operation", required=True)
+    p_cloud_integrations_sub.add_parser("catalogue", help="List supported integration providers")
+    p_cloud_integrations_sub.add_parser("list", help="List your connected integrations")
+    p_cloud_integrations_oauth = p_cloud_integrations_sub.add_parser("oauth-start", help="Start a PKCE OAuth flow and print the authorize URL")
+    p_cloud_integrations_oauth.add_argument("provider")
+    p_cloud_integrations_oauth.add_argument("--scopes", nargs="*", default=None)
+    p_cloud_integrations_connect = p_cloud_integrations_sub.add_parser("connect", help="Store a connector credential")
+    p_cloud_integrations_connect.add_argument("provider")
+    p_cloud_integrations_connect.add_argument("access_token")
+    p_cloud_integrations_connect.add_argument("--scopes", nargs="*", default=None)
+    p_cloud_integrations_connect.add_argument("--external-account", default=None)
+    p_cloud_integrations_connect.add_argument("--refresh-token", default=None)
+    p_cloud_integrations_connect.add_argument("--expires-in", type=int, default=None)
+    p_cloud_integrations_rotate = p_cloud_integrations_sub.add_parser("rotate", help="Rotate a stored connector credential")
+    p_cloud_integrations_rotate.add_argument("integration_id")
+    p_cloud_integrations_rotate.add_argument("access_token")
+    p_cloud_integrations_rotate.add_argument("--refresh-token", default=None)
+    p_cloud_integrations_rotate.add_argument("--expires-in", type=int, default=None)
+    p_cloud_integrations_health = p_cloud_integrations_sub.add_parser("health", help="Check a connected integration")
+    p_cloud_integrations_health.add_argument("integration_id")
+    p_cloud_integrations_disconnect = p_cloud_integrations_sub.add_parser("disconnect", help="Remove a connected integration")
+    p_cloud_integrations_disconnect.add_argument("integration_id")
+    for p_cloud_cmd in (
+        p_cloud_status, p_cloud_register, p_cloud_login, p_cloud_logout,
+        p_cloud_devices, p_cloud_revoke,
+        p_cloud_task_submit, p_cloud_task_list, p_cloud_task_get, p_cloud_task_cancel,
+        p_cloud_task_events,
+        p_cloud_worker_key, p_cloud_worker_clear_key,
+        p_cloud_worker_claim, p_cloud_worker_get, p_cloud_worker_heartbeat,
+        p_cloud_worker_checkpoint, p_cloud_worker_complete, p_cloud_worker_fail,
+        p_cloud_worker_release,
+        p_cloud_integrations_oauth, p_cloud_integrations_connect,
+        p_cloud_integrations_rotate, p_cloud_integrations_health,
+        p_cloud_integrations_disconnect,
+    ):
+        p_cloud_cmd.add_argument("--base-url", default=argparse.SUPPRESS, help="hex-backend base URL override")
+        p_cloud_cmd.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit raw JSON output")
+    for p_cloud_worker_cmd in (
+        p_cloud_worker_claim, p_cloud_worker_get, p_cloud_worker_heartbeat,
+        p_cloud_worker_checkpoint, p_cloud_worker_complete, p_cloud_worker_fail,
+        p_cloud_worker_release,
+    ):
+        p_cloud_worker_cmd.add_argument("--worker-key", action="store_true", help="Prompt for a worker API key without echoing it")
+        p_cloud_worker_cmd.add_argument("--worker-key-file", default=None, help="Read the worker key from a private file")
+
+    p_registry = sub.add_parser("registry", help="Search, inspect, and safely install signed packages")
+    p_registry.add_argument("--base-url", default=None, help="hex-backend base URL override")
+    p_registry.add_argument("--json", action="store_true", help="Emit raw JSON output")
+    p_registry_sub = p_registry.add_subparsers(dest="registry_cmd", required=False)
+    p_registry.set_defaults(registry_cmd="search")
+    p_registry_search = p_registry_sub.add_parser("search", help="Search trusted registry packages")
+    p_registry_search.add_argument("query", nargs="?", default="")
+    p_registry_get = p_registry_sub.add_parser("get", help="Inspect package metadata")
+    p_registry_get.add_argument("package_id")
+    p_registry_install = p_registry_sub.add_parser("install", help="Verify, scan, and install a signed package")
+    p_registry_install.add_argument("package_id")
+    p_registry_install.add_argument("--destination", required=True, help="New installation directory")
+    p_registry_install.add_argument("--version", default=None)
+    p_registry_install.add_argument(
+        "--installed-component", action="append", default=[], metavar="NAME=VERSION",
+        help="Installed component version used for compatibility checks (repeatable)",
+    )
+    for p_registry_cmd in (p_registry_search, p_registry_get, p_registry_install):
+        p_registry_cmd.add_argument("--base-url", default=argparse.SUPPRESS, help="hex-backend base URL override")
+        p_registry_cmd.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit raw JSON output")
+    p_registry_search.add_argument("--kind", choices=["skill", "plugin", "tool"], default=None)
+    p_registry_search.add_argument("--tag", default=None)
+    p_registry_search.add_argument(
+        "--min-trust", choices=["quarantined", "community_scanned", "verified_publisher", "official"],
+        default="community_scanned",
+    )
+    p_registry_search.add_argument("--include-deprecated", action="store_true")
+
+    p_telemetry = sub.add_parser("telemetry", help="Inspect or send opt-in operational telemetry")
+    p_telemetry.add_argument("--base-url", default=None, help="hex-backend base URL override")
+    p_telemetry.add_argument("--json", action="store_true", help="Emit raw JSON output")
+    p_telemetry_sub = p_telemetry.add_subparsers(dest="telemetry_cmd", required=False)
+    p_telemetry.set_defaults(telemetry_cmd="status")
+    p_telemetry_status = p_telemetry_sub.add_parser("status", help="Show telemetry opt-in status")
+    p_telemetry_record = p_telemetry_sub.add_parser("record", help="Send an allowlisted operational metric")
+    p_telemetry_record.add_argument("--kind", required=True, choices=["crash_report", "model_latency", "provider_latency", "cold_start", "tool_failure", "client_health"])
+    p_telemetry_record.add_argument("--metric", action="append", default=[], metavar="NAME=VALUE")
+    p_telemetry_record.add_argument("--enable", action="store_true", help="Explicitly opt in for this command")
+    p_telemetry_record.add_argument("--component", default=None)
+    p_telemetry_record.add_argument("--version", default=None)
+    p_telemetry_record.add_argument("--os", default=None)
+    p_telemetry_latency = p_telemetry_sub.add_parser("latency", help="Read aggregated latency metrics")
+    p_telemetry_latency.add_argument("--kind", default="model_latency", choices=["crash_report", "model_latency", "provider_latency", "cold_start", "tool_failure", "client_health"])
+    for p_telemetry_cmd in (p_telemetry_status, p_telemetry_record, p_telemetry_latency):
+        p_telemetry_cmd.add_argument("--base-url", default=argparse.SUPPRESS, help="hex-backend base URL override")
+        p_telemetry_cmd.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit raw JSON output")
+
+    p_support = sub.add_parser("support", help="Create and list redacted support tickets")
+    p_support.add_argument("--base-url", default=None, help="hex-backend base URL override")
+    p_support.add_argument("--json", action="store_true", help="Emit raw JSON output")
+    p_support_sub = p_support.add_subparsers(dest="support_cmd", required=False)
+    p_support.set_defaults(support_cmd="list")
+    p_support_list = p_support_sub.add_parser("list", help="List your support tickets")
+    p_support_create = p_support_sub.add_parser("create", help="Create a support ticket without uploading source or credentials")
+    p_support_create.add_argument("--category", choices=["bug", "billing", "security", "feedback", "other"], default="bug")
+    p_support_create.add_argument("--subject", required=True)
+    p_support_description = p_support_create.add_mutually_exclusive_group(required=True)
+    p_support_description.add_argument("--description", default=None)
+    p_support_description.add_argument("--description-file", default=None)
+    p_support_create.add_argument("--bundle-ref", default=None, help="Opaque r2:// or s3:// redacted diagnostic bundle reference")
+    p_support_create.add_argument("--incident", default=None)
+    for p_support_cmd in (p_support_list, p_support_create):
+        p_support_cmd.add_argument("--base-url", default=argparse.SUPPRESS, help="hex-backend base URL override")
+        p_support_cmd.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit raw JSON output")
+
+    p_notifications = sub.add_parser("notifications", help="Manage cloud notification preferences")
+    p_notifications.add_argument("--base-url", default=None, help="hex-backend base URL override")
+    p_notifications.add_argument("--json", action="store_true", help="Emit raw JSON output")
+    p_notifications_sub = p_notifications.add_subparsers(dest="notifications_cmd", required=True)
+    p_notifications_set = p_notifications_sub.add_parser("set", help="Enable or disable a notification category")
+    p_notifications_set.add_argument("--category", required=True, choices=["billing", "quota", "update", "security", "task", "provider_outage", "team_failover", "account"])
+    p_notifications_set.add_argument("--enabled", required=True, choices=["true", "false"])
+    p_notifications_set.add_argument("--base-url", default=argparse.SUPPRESS, help="hex-backend base URL override")
+    p_notifications_set.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit raw JSON output")
 
     p_update = sub.add_parser("update", help="Check hex-backend for signed component updates and rollout verdicts")
     p_update.add_argument("--channel", default=None, help="Release channel (default: HEX_CLOUD_CHANNEL or stable)")
     p_update.add_argument("--manifest", action="store_true", help="Print the signed release manifest for the channel")
     p_update.add_argument("--base-url", default=None, help="hex-backend base URL override (default: HEX_BACKEND_URL or http://127.0.0.1:8787)")
     p_update.add_argument("--json", action="store_true", help="Emit raw JSON output")
+
+    p_sync = sub.add_parser("sync", help="Inspect personal sync state or run an encrypted peer exchange")
+    p_sync_sub = p_sync.add_subparsers(dest="sync_cmd", required=False)
+    p_sync_status = p_sync_sub.add_parser("status", help="Show workspace sync capabilities and peer cursors")
+    p_sync_run = p_sync_sub.add_parser("run", help="Synchronize with a pinned WebSocket peer")
+    p_sync_run.add_argument("url", help="Peer ws:// (loopback only) or certificate-verified wss:// URL")
+    p_sync_run.add_argument("--peer-id", default=None, help="Expected remote device record id")
+    p_sync_run.add_argument("--peer-key", default=None, help="Expected remote ed25519: signing public key")
+    for p_sync_cmd in (p_sync_status, p_sync_run):
+        p_sync_cmd.add_argument("--workspace", default=None, help="Workspace to synchronize (default: current directory)")
+        p_sync_cmd.add_argument("--config-dir", default=None, help="Global HEX configuration directory")
+        p_sync_cmd.add_argument("--data-dir", default=argparse.SUPPRESS, help="Local ledger storage directory")
+        p_sync_cmd.add_argument("--base-url", default=None, help="hex-backend base URL override")
+        p_sync_cmd.add_argument("--timeout", type=float, default=120.0, help="Sync timeout in seconds")
+        p_sync_cmd.add_argument("--json", action="store_true", help="Emit raw JSON output")
+
+    p_team = sub.add_parser("team", help="Manage Teams, RBAC, project sessions, and Coordinator leases")
+    p_team.add_argument("--base-url", default=None, help="hex-backend base URL override")
+    p_team.add_argument("--json", action="store_true", help="Emit raw JSON output")
+    p_team_sub = p_team.add_subparsers(dest="team_cmd", required=False)
+    p_team.set_defaults(team_cmd="list")
+    p_team_list = p_team_sub.add_parser("list", help="List your teams")
+    p_team_create = p_team_sub.add_parser("create", help="Create a team")
+    p_team_create.add_argument("--name", required=True, help="Team name")
+    p_team_invite = p_team_sub.add_parser("invite", help="Create an email-bound team invite")
+    p_team_invite.add_argument("--team", required=True, help="Team id")
+    p_team_invite.add_argument("--email", required=True, help="Invited account email")
+    p_team_invite.add_argument("--role", choices=["admin", "developer", "observer"], default="developer")
+    p_team_accept = p_team_sub.add_parser("accept", help="Accept a team invite")
+    p_team_accept.add_argument("--token", required=True, help="Invite token")
+    p_team_members = p_team_sub.add_parser("members", help="List team members and roles")
+    p_team_members.add_argument("--team", required=True, help="Team id")
+    p_team_role = p_team_sub.add_parser("role", help="Change a non-owner member's role")
+    p_team_role.add_argument("--team", required=True, help="Team id")
+    p_team_role.add_argument("--user", required=True, help="Target user id")
+    p_team_role.add_argument("--role", choices=["admin", "developer", "observer"], required=True)
+    p_team_sessions = p_team_sub.add_parser("sessions", help="List a team's project sessions")
+    p_team_sessions.add_argument("--team", required=True, help="Team id")
+    p_team_session_create = p_team_sub.add_parser("session-create", help="Create a project session and signed lease")
+    p_team_session_create.add_argument("--team", required=True, help="Team id")
+    p_team_session_create.add_argument("--name", required=True, help="Session name")
+    p_team_session_create.add_argument("--device", required=True, help="Initial Coordinator device record id")
+    p_team_session_create.add_argument("--repo-fingerprint", default="", help="Repository fingerprint")
+    p_team_lease = p_team_sub.add_parser("lease", help="Fetch the current signed Coordinator lease")
+    p_team_lease.add_argument("--session", required=True, help="Project session id")
+    p_team_failover = p_team_sub.add_parser("failover", help="Fail over or hand off the Coordinator lease")
+    p_team_failover.add_argument("--session", required=True, help="Project session id")
+    p_team_failover.add_argument("--failed-device", default=None, help="Failed active Coordinator device id")
+    p_team_failover.add_argument("--target-device", default=None, help="Explicit eligible handoff target")
+    for p_team_cmd in (
+        p_team_list, p_team_create, p_team_invite, p_team_accept, p_team_members,
+        p_team_role, p_team_sessions, p_team_session_create, p_team_lease, p_team_failover,
+    ):
+        p_team_cmd.add_argument("--base-url", default=argparse.SUPPRESS, help="hex-backend base URL override")
+        p_team_cmd.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit raw JSON output")
 
     p_quota = sub.add_parser("quota", help="Inspect live Google Antigravity model quota windows and reset times")
     p_quota.add_argument("--auth-file", default=None, help="Custom path to antigravity_auth.json")
@@ -447,6 +682,7 @@ def build_parser(default_dir: str | None = None) -> argparse.ArgumentParser:
     p_doc.add_argument("--json", action="store_true", help="Output raw JSON report instead of formatted text")
     p_doc.add_argument("--no-color", action="store_true", help="Disable ANSI color formatting")
     p_doc.add_argument("--workspace", default=None, help="Custom project workspace root")
+    p_doc.add_argument("--bundle", nargs="?", const=".hex/doctor-bundle.zip", default=None, metavar="PATH", help="Write a deterministic, secret-scanned diagnostic ZIP (default: .hex/doctor-bundle.zip); never uploads automatically")
 
     p_rcp = sub.add_parser("recipe", help="Auto-detect project bootstrap, build, test, and start commands")
     p_rcp.add_argument("workspace", nargs="?", default=".", help="Target project workspace directory")
@@ -745,10 +981,40 @@ def _main_impl(argv: list[str] | None = None, *, process_handoff: bool = False) 
 
         return run_cloud_command(args)
 
+    if args.cmd == "registry":
+        from harness_core.client.commands.registry import run_registry_command
+
+        return run_registry_command(args)
+
+    if args.cmd == "telemetry":
+        from harness_core.client.commands.cloud_services import run_telemetry_command
+
+        return run_telemetry_command(args)
+
+    if args.cmd == "support":
+        from harness_core.client.commands.cloud_services import run_support_command
+
+        return run_support_command(args)
+
+    if args.cmd == "notifications":
+        from harness_core.client.commands.cloud_services import run_notification_command
+
+        return run_notification_command(args)
+
     if args.cmd == "update":
         from harness_core.client.commands.update import run_update_command
 
         return run_update_command(args)
+
+    if args.cmd == "sync":
+        from harness_core.client.commands.sync import run_sync_command
+
+        return run_sync_command(args)
+
+    if args.cmd == "team":
+        from harness_core.client.commands.team import run_team_command
+
+        return run_team_command(args)
 
     if args.cmd == "quota":
         from harness_core.client.commands.antigravity import run_quota_command
@@ -1574,18 +1840,35 @@ def _main_impl(argv: list[str] | None = None, *, process_handoff: bool = False) 
             return 1
 
     if args.cmd == "doctor":
-        from harness_core.client.doctor import HexDoctor
+        from harness_core.client.doctor import DiagnosticBundleError, HexDoctor, build_diagnostic_bundle
 
         ws_dir = getattr(args, "workspace", None)
         data_dir = getattr(args, "data_dir", None)
         doc = HexDoctor(workspace_root=ws_dir, data_dir=data_dir)
         report = doc.run_diagnostics(fix=args.fix, live=args.live)
+        bundle_path = None
+        if getattr(args, "bundle", None):
+            try:
+                bundle_path = build_diagnostic_bundle(
+                    report,
+                    Path(args.bundle),
+                    workspace_root=doc.workspace_root,
+                )
+            except (DiagnosticBundleError, OSError, ValueError) as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 1
 
         if getattr(args, "json", False):
-            print(json.dumps(report.to_dict(), indent=2))
+            payload = report.to_dict()
+            if bundle_path is not None:
+                payload["diagnostic_bundle"] = str(bundle_path)
+            print(json.dumps(payload, indent=2))
         else:
             no_color = getattr(args, "no_color", False)
             print(report.format_summary(color=not no_color))
+            if bundle_path is not None:
+                print(f"Diagnostic bundle : {bundle_path} (local only; not uploaded)")
+                print("Bundle SHA-256     : " + hashlib.sha256(bundle_path.read_bytes()).hexdigest())
 
         return 0 if report.is_healthy else 1
 

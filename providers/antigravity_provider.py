@@ -424,6 +424,7 @@ class AntigravityOAuthManager:
         )
         self.http_transport = http_transport
         self.allow_keychain = allow_keychain
+        self.last_refresh_error: str | None = None
 
     @staticmethod
     def _default_ide_db_paths() -> list[Path]:
@@ -672,6 +673,7 @@ class AntigravityOAuthManager:
 
     def resolve_credential(self, auto_refresh: bool = True) -> AntigravityCredential | None:
         """Discover local Antigravity OAuth credentials across env, HEX store, IDE SQLite, and Keychain."""
+        self.last_refresh_error = None
         if self._explicit_auth_file:
             cred = (
                 self._from_hex_auth_file()
@@ -704,12 +706,16 @@ class AntigravityOAuthManager:
                 cred.refresh_token = aux.refresh_token
             if not cred.project_id and aux.project_id:
                 cred.project_id = aux.project_id
-            # If aux has a fresher unexpired access token with a valid later expiry, adopt it
+            # If aux has a fresher unexpired access token with a valid later expiry (or cred is expired), adopt it
             if (
                 aux.access_token
                 and not aux.is_expired()
                 and aux.access_token != cred.access_token
-                and (cred.expires_at_ms <= 0 or aux.expires_at_ms > cred.expires_at_ms)
+                and (
+                    cred.is_expired()
+                    or cred.expires_at_ms <= 0
+                    or aux.expires_at_ms > cred.expires_at_ms
+                )
             ):
                 cred.access_token = aux.access_token
                 cred.expires_at_ms = aux.expires_at_ms
@@ -720,13 +726,14 @@ class AntigravityOAuthManager:
                     cred.refresh_token = aux.refresh_token
             elif cred.expires_at_ms <= 0 and aux.expires_at_ms > 0:
                 cred.expires_at_ms = aux.expires_at_ms
-            if cred.refresh_token and cred.project_id:
+            if cred.refresh_token and cred.project_id and not cred.is_expired():
                 break
 
         if auto_refresh and cred.is_expired() and cred.refresh_token:
             try:
                 cred = self.refresh_access_token(cred)
-            except Exception:
+            except Exception as exc:
+                self.last_refresh_error = str(exc)
                 # If offline or mock environment without refresh server, retain if access_token exists
                 if not cred.access_token:
                     raise

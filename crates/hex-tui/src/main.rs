@@ -2447,12 +2447,14 @@ mod session_lifecycle_tests {
                 prompt: "first question".into(),
                 response: "first answer".into(),
                 status: "completed".into(),
+                duration: None,
             },
             SessionHistoryTurn {
                 task_id: Some("tsk_2".into()),
                 prompt: "follow-up".into(),
                 response: "second answer".into(),
                 status: "completed".into(),
+                duration: None,
             },
         ];
         app.replay_session_history(&history);

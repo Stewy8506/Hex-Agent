@@ -8,20 +8,30 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from cloud.auth_client import (
     DeviceIdentity,
+    HexAuthClient,
     encrypt_device_id,
     enrollment_signing_payload,
     generate_device_identity,
     sign_enrollment_challenge,
 )
 from cloud.remote_config import RemoteConfigClient
+from cloud.p2p_transport import PeerIdentity
 from cloud.signaling import P2PSignalingClient
-from cloud.team_mesh import TeamMeshCoordinator, TurnCommitBundle
+from cloud.team_mesh import (
+    SignedTurnCommitBundle,
+    TeamMeshCoordinator,
+    TurnCommitBundle,
+    sign_turn_ack,
+    sign_turn_commit,
+)
 from cloud.updater import ComponentUpdaterClient, canonical_json_bytes, verify_signed_envelope
 
 
@@ -39,6 +49,13 @@ class _TestServerKey:
         raw = canonical_json_bytes(payload)
         sig = base64.urlsafe_b64encode(self._private.sign(raw)).rstrip(b"=").decode("ascii")
         return {"payload": payload, "signature": f"ed25519:{sig}", "etag": "test"}
+
+
+class _RecordingReplication:
+    def apply_turn(self, signed, payload, keys):
+        if not payload:
+            raise ValueError("missing content")
+        return {"status": "applied"}
 
 
 class HarnessCloudClientTests(unittest.TestCase):
@@ -167,8 +184,71 @@ class HarnessCloudClientTests(unittest.TestCase):
             self.assertTrue(rc.is_enabled("p2p_cross_device_sync"))
             self.assertFalse(rc.is_enabled("cloud_task_workers"))
 
+    def test_session_turn_commit_sends_only_signed_control_metadata(self) -> None:
+        signed = {
+            "bundle": {"turn_seq": 3},
+            "author_device_record_id": "dev_author",
+            "protocol_version": 1,
+            "signature": "ed25519:signed",
+        }
+        response = {"payload": {"turn_seq": 3}, "signature": "ed25519:receipt"}
+        with patch("cloud.auth_client.urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = json.dumps(response).encode()
+            result = HexAuthClient("https://backend.example").commit_session_turn(
+                "access-token", "proj_1", "dev_host_a", signed
+            )
+        self.assertEqual(result, response)
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://backend.example/v1/sessions/proj_1/turn-commit")
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.get_header("Authorization"), "Bearer access-token")
+        self.assertEqual(json.loads(request.data), {
+            "coordinator_device_record_id": "dev_host_a",
+            "signed_bundle": signed,
+        })
+
+    def test_team_device_roster_uses_authenticated_team_endpoint(self) -> None:
+        response = {"devices": [{
+            "device_record_id": "dev_peer_a",
+            "user_id": "user_a",
+            "role": "developer",
+            "device_pubkey": "ed25519:public",
+            "host_eligible": True,
+            "trust_state": "trusted",
+        }]}
+        with patch("cloud.auth_client.urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = json.dumps(response).encode()
+            result = HexAuthClient("https://backend.example").list_team_devices(
+                "access-token", "team_1"
+            )
+        self.assertEqual(result, response["devices"])
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://backend.example/v1/teams/team_1/devices")
+        self.assertEqual(request.get_method(), "GET")
+        self.assertEqual(request.get_header("Authorization"), "Bearer access-token")
+
+    def test_signed_turn_ack_matches_backend_domain_and_rejects_tampering(self) -> None:
+        signer = PeerIdentity.generate("dev_peer_a")
+        ack = sign_turn_ack(signer, "proj_1", 2, 7, "a" * 64)
+        payload = {key: value for key, value in ack.items() if key != "signature"}
+        raw = b"hex/turn-ack/v1\0" + canonical_json_bytes(payload)
+        signature = base64.urlsafe_b64decode(ack["signature"].split(":", 1)[1] + "==")
+        public_raw = bytes.fromhex(signer.signing_public_key.split(":", 1)[1])
+        Ed25519PublicKey.from_public_bytes(public_raw).verify(signature, raw)
+        with self.assertRaises(InvalidSignature):
+            Ed25519PublicKey.from_public_bytes(public_raw).verify(
+                signature, raw.replace(b'"turn_seq":7', b'"turn_seq":8')
+            )
+        with self.assertRaises(ValueError):
+            sign_turn_ack(signer, "proj_1", 2, 0, "a" * 64)
+
     def test_team_mesh_host_epoch_fencing_and_turn_commit_replication(self) -> None:
-        mesh = TeamMeshCoordinator("dev_peer_b", self.server.public_key_hex)
+        mesh = TeamMeshCoordinator(
+            "dev_peer_b",
+            self.server.public_key_hex,
+            "proj_1",
+            replication_service=_RecordingReplication(),
+        )
         self.assertEqual(mesh.mode, "LOCAL")
 
         lease_e1 = self.server.sign_envelope(
@@ -181,19 +261,33 @@ class HarnessCloudClientTests(unittest.TestCase):
         )
         self.assertEqual(mesh.apply_signed_host_lease(lease_e1), "TEAM_REPLICA_PEER")
 
+        author = PeerIdentity.generate("dev_peer_a")
+        bundle = TurnCommitBundle(
+            project_session_id="proj_1",
+            host_epoch=1,
+            turn_seq=1,
+            cow_delta_sha256="sha256:" + "a" * 64,
+            ledger_chain_tip="sha256:" + "b" * 64,
+            memory_delta_sha256="sha256:" + "c" * 64,
+            proof_merkle_root="sha256:" + "d" * 64,
+        )
+        signed = sign_turn_commit(bundle, author)
+        keys = {author.device_id: author.signing_public_key}
         ack = mesh.accept_turn_commit(
-            TurnCommitBundle(
-                project_session_id="proj_1",
-                host_epoch=1,
-                turn_seq=1,
-                cow_delta_sha256="sha256:cow1",
-                ledger_chain_tip="sha256:tip1",
-                memory_delta_sha256="sha256:mem1",
-                proof_merkle_root="sha256:proof1",
-            )
+            signed, keys, sender_device_id="dev_host_a", replication_payload={"content": True}
         )
         self.assertTrue(ack["ack"])
+        self.assertEqual(ack["author_device_record_id"], author.device_id)
         self.assertEqual(mesh.last_applied_turn_seq, 1)
+
+        forged = signed.to_dict()
+        forged["bundle"]["turn_seq"] = 2
+        with self.assertRaises(ValueError):
+            mesh.accept_turn_commit(SignedTurnCommitBundle.from_dict(forged), keys, sender_device_id="dev_host_a")
+        with self.assertRaises(ValueError):
+            mesh.accept_turn_commit(signed, keys, sender_device_id=author.device_id)
+        with self.assertRaises(ValueError):
+            mesh.accept_turn_commit(signed, {}, sender_device_id="dev_host_a")
 
         # Failover promotes dev_peer_b at epoch 2.
         lease_e2 = self.server.sign_envelope(

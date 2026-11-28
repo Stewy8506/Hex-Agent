@@ -55,6 +55,16 @@ def _print_devices(devices: list[dict[str, Any]]) -> None:
 
 
 def run_cloud_command(args: argparse.Namespace) -> int:
+    if getattr(args, "cloud_domain", None) in {"task", "worker"}:
+        from .cloud_tasks import run_cloud_task_command
+
+        return run_cloud_task_command(args)
+
+    if getattr(args, "cloud_domain", None) == "integrations":
+        from .integrations import run_integrations_command
+
+        return run_integrations_command(args)
+
     from cloud.session import CloudAccountError, CloudAccountManager
 
     manager = CloudAccountManager(base_url=getattr(args, "base_url", None))

@@ -85,7 +85,7 @@ def fetch_available_models(
     provider_type: CloudProviderType | str,
     api_key: str | None = None,
     base_url: str | None = None,
-    timeout: float = 3.0,
+    timeout: float = 10.0,
 ) -> list[tuple[str, str]]:
     """Discover available models from live provider API or curated provider fallback."""
     raw_type = getattr(provider_type, "value", provider_type)
@@ -253,7 +253,10 @@ def fetch_available_models(
         models_url = f"{target_base}/models" if not target_base.endswith("/models") else target_base
 
         if resolved_key or not spec.requires_api_key:
-            headers = {"User-Agent": "HEX/0.1.0"}
+            headers = {
+                "User-Agent": "HEX/0.1.0",
+                "Accept": "application/json",
+            }
             if resolved_key:
                 headers["Authorization"] = f"Bearer {resolved_key}"
             headers.update(spec.extra_headers)
@@ -488,6 +491,8 @@ class CloudModelProvider(ModelProvider):
     def is_available(self) -> bool:
         if self._antigravity_delegate is not None:
             return self._antigravity_delegate.is_available()
+        if self.spec and not self.spec.requires_api_key:
+            return bool(self.base_url) or (self.http_transport is not None)
         return bool(self.api_key) or (self.http_transport is not None)
 
     def get_capabilities(self) -> ProviderCapabilities:
@@ -497,12 +502,12 @@ class CloudModelProvider(ModelProvider):
 
         max_ctx = get_model_context_length(
             self.model_id,
-            provider=self.provider_name,
+            provider=self.provider_type.value,
             base_url=self.base_url,
         )
         return ProviderCapabilities(
             supports_system_prompt=True,
-            supports_streaming=False,
+            supports_streaming=True,
             max_context_window=max_ctx,
             quantization=None,
             local_unified_memory=False,
@@ -572,6 +577,14 @@ class CloudModelProvider(ModelProvider):
             else (self.enable_prompt_caching or clean_prefix is not None)
         )
 
+        stream_cb = kwargs.get("stream_callback")
+        use_stream = callable(stream_cb) and self.http_transport is None
+        transport = (
+            self.spec.transport
+            if self.spec
+            else ("anthropic_messages" if self.provider_type == CloudProviderType.ANTHROPIC else "openai_chat")
+        )
+
         # Build backend request with stable -> context -> volatile ordering
         url, headers, req_body_bytes = self._build_request(
             clean_prompt,
@@ -585,10 +598,17 @@ class CloudModelProvider(ModelProvider):
             tools=tools,
             tool_choice=tool_choice,
             reasoning_effort=eff_effort,
+            stream=use_stream,
         )
 
         t0 = time.perf_counter()
-        status_code, resp_bytes = self._execute_http(url, headers, req_body_bytes)
+        status_code, resp_bytes = self._execute_http(
+            url,
+            headers,
+            req_body_bytes,
+            stream_callback=(stream_cb if use_stream else None),
+            transport=("gemini" if self.provider_type == CloudProviderType.GEMINI else transport),
+        )
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
         if status_code not in (200, 201):
@@ -704,11 +724,235 @@ class CloudModelProvider(ModelProvider):
             "cost_usd": resp.usage.cost_usd,
         }
 
-    def _execute_http(self, url: str, headers: dict[str, str], body: bytes) -> tuple[int, bytes]:
+    @staticmethod
+    def _parse_sse_stream(
+        resp: Any,
+        transport: str,
+        stream_callback: Any,
+    ) -> bytes:
+        """Consume an SSE response stream incrementally, forwarding deltas via
+        `stream_callback` and returning a canonical JSON response payload."""
+        content_type = ""
+        try:
+            content_type = str(resp.headers.get("Content-Type") or "").lower()
+        except Exception:
+            content_type = ""
+
+        # Some custom OpenAI-compatible proxies ignore `"stream": true` and return
+        # a single application/json payload; buffer and pass through transparently.
+        first_line = resp.readline()
+        if not first_line:
+            return b"{}"
+        first_decoded = first_line.decode("utf-8", errors="replace").lstrip()
+        if "text/event-stream" not in content_type and first_decoded.startswith("{"):
+            return first_line + resp.read()
+
+        def _iter_lines() -> Any:
+            yield first_line
+            for line in resp:
+                yield line
+
+        in_think = False
+
+        def _emit_think(delta: str) -> None:
+            nonlocal in_think
+            if not delta:
+                return
+            if not in_think:
+                in_think = True
+                stream_callback("<think>")
+            stream_callback(delta)
+
+        def _close_think() -> None:
+            nonlocal in_think
+            if in_think:
+                in_think = False
+                stream_callback("</think>")
+
+        if transport == "gemini":
+            parts_acc: list[dict[str, Any]] = []
+            finish_reason = "stop"
+            usage_meta: dict[str, Any] = {}
+            for raw_line in _iter_lines():
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                payload_s = line[5:].strip()
+                if not payload_s or payload_s == "[DONE]":
+                    continue
+                try:
+                    chunk = json.loads(payload_s)
+                except Exception:
+                    continue
+                if isinstance(chunk.get("usageMetadata"), dict):
+                    usage_meta = chunk["usageMetadata"]
+                for cand in chunk.get("candidates") or []:
+                    if cand.get("finishReason"):
+                        finish_reason = cand["finishReason"]
+                    for part in (cand.get("content") or {}).get("parts") or []:
+                        if not isinstance(part, dict):
+                            continue
+                        parts_acc.append(part)
+                        txt = part.get("text")
+                        if isinstance(txt, str) and txt:
+                            if part.get("thought") is True:
+                                _emit_think(txt)
+                            else:
+                                _close_think()
+                                stream_callback(txt)
+            _close_think()
+            return json.dumps({
+                "candidates": [{"content": {"parts": parts_acc}, "finishReason": finish_reason}],
+                "usageMetadata": usage_meta,
+            }).encode("utf-8")
+
+        if transport == "anthropic_messages":
+            blocks: dict[int, dict[str, Any]] = {}
+            usage: dict[str, Any] = {}
+            stop_reason = "end_turn"
+            saw_tool_use = False
+            for raw_line in _iter_lines():
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                payload_s = line[5:].strip()
+                if not payload_s or payload_s == "[DONE]":
+                    continue
+                try:
+                    ev = json.loads(payload_s)
+                except Exception:
+                    continue
+                etype = ev.get("type")
+                if etype == "message_start":
+                    msg_usage = (ev.get("message") or {}).get("usage")
+                    if isinstance(msg_usage, dict):
+                        usage.update(msg_usage)
+                elif etype == "content_block_start":
+                    idx = int(ev.get("index", len(blocks)))
+                    blk = dict(ev.get("content_block") or {})
+                    if blk.get("type") == "tool_use":
+                        saw_tool_use = True
+                        blk.setdefault("_raw_json", "")
+                    blocks[idx] = blk
+                elif etype == "content_block_delta":
+                    idx = int(ev.get("index", 0))
+                    blk = blocks.setdefault(idx, {"type": "text", "text": ""})
+                    delta = ev.get("delta") or {}
+                    dtype = delta.get("type")
+                    if dtype == "thinking_delta":
+                        th = str(delta.get("thinking") or "")
+                        blk["thinking"] = str(blk.get("thinking") or "") + th
+                        _emit_think(th)
+                    elif dtype == "signature_delta":
+                        blk["signature"] = str(blk.get("signature") or "") + str(delta.get("signature") or "")
+                    elif dtype == "text_delta":
+                        txt = str(delta.get("text") or "")
+                        blk["text"] = str(blk.get("text") or "") + txt
+                        if txt and not saw_tool_use:
+                            _close_think()
+                            stream_callback(txt)
+                    elif dtype == "input_json_delta":
+                        _close_think()
+                        blk["_raw_json"] = str(blk.get("_raw_json") or "") + str(delta.get("partial_json") or "")
+                elif etype == "message_delta":
+                    if (ev.get("delta") or {}).get("stop_reason"):
+                        stop_reason = ev["delta"]["stop_reason"]
+                    if isinstance(ev.get("usage"), dict):
+                        usage.update(ev["usage"])
+            _close_think()
+            out_blocks: list[dict[str, Any]] = []
+            for idx in sorted(blocks):
+                blk = dict(blocks[idx])
+                raw_json = blk.pop("_raw_json", None)
+                if blk.get("type") == "tool_use" and isinstance(raw_json, str) and raw_json.strip():
+                    try:
+                        blk["input"] = json.loads(raw_json)
+                    except Exception:
+                        blk["input"] = {}
+                out_blocks.append(blk)
+            return json.dumps({
+                "content": out_blocks,
+                "stop_reason": stop_reason,
+                "usage": usage,
+            }).encode("utf-8")
+
+        # OpenAI-compatible SSE chat completions
+        text_parts: list[str] = []
+        tool_calls_acc: dict[int, dict[str, Any]] = {}
+        finish_reason = "stop"
+        usage: dict[str, Any] = {}
+        for raw_line in _iter_lines():
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line.startswith("data:"):
+                continue
+            payload_s = line[5:].strip()
+            if not payload_s or payload_s == "[DONE]":
+                continue
+            try:
+                chunk = json.loads(payload_s)
+            except Exception:
+                continue
+            if isinstance(chunk.get("usage"), dict):
+                usage = chunk["usage"]
+            choices = chunk.get("choices") or []
+            if not choices or not isinstance(choices[0], dict):
+                continue
+            c0 = choices[0]
+            if c0.get("finish_reason"):
+                finish_reason = str(c0["finish_reason"])
+            delta = c0.get("delta") or {}
+            if not isinstance(delta, dict):
+                continue
+            reasoning_delta = delta.get("reasoning_content") or delta.get("reasoning")
+            if isinstance(reasoning_delta, str) and reasoning_delta:
+                _emit_think(reasoning_delta)
+            if isinstance(delta.get("tool_calls"), list):
+                _close_think()
+                for tc in delta["tool_calls"]:
+                    if not isinstance(tc, dict):
+                        continue
+                    idx = int(tc.get("index", 0))
+                    acc = tool_calls_acc.setdefault(
+                        idx,
+                        {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                    )
+                    if tc.get("id"):
+                        acc["id"] = str(tc["id"])
+                    fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                    if fn.get("name"):
+                        acc["function"]["name"] += str(fn["name"])
+                    if fn.get("arguments"):
+                        acc["function"]["arguments"] += str(fn["arguments"])
+            c_txt = delta.get("content")
+            if isinstance(c_txt, str) and c_txt:
+                _close_think()
+                text_parts.append(c_txt)
+                if not tool_calls_acc:
+                    stream_callback(c_txt)
+        _close_think()
+        message_out: dict[str, Any] = {
+            "role": "assistant",
+            "content": "".join(text_parts),
+        }
+        if tool_calls_acc:
+            message_out["tool_calls"] = [tool_calls_acc[i] for i in sorted(tool_calls_acc)]
+        return json.dumps({
+            "choices": [{"message": message_out, "finish_reason": finish_reason}],
+            "usage": usage,
+        }).encode("utf-8")
+
+    def _execute_http(
+        self,
+        url: str,
+        headers: dict[str, str],
+        body: bytes,
+        stream_callback: Any = None,
+        transport: str = "openai_chat",
+    ) -> tuple[int, bytes]:
         if self.http_transport is not None:
             return self.http_transport(url, headers, body)
 
-        if not self.api_key:
+        if not self.api_key and (not self.spec or self.spec.requires_api_key):
             raise ProviderUnavailableError(
                 f"No API key configured for cloud provider '{self.provider_type.value}'."
             )
@@ -716,6 +960,8 @@ class CloudModelProvider(ModelProvider):
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=30.0) as resp:
+                if stream_callback is not None:
+                    return resp.status, self._parse_sse_stream(resp, transport, stream_callback)
                 return resp.status, resp.read()
         except urllib.error.HTTPError as e:
             return e.code, e.read()
@@ -806,6 +1052,7 @@ class CloudModelProvider(ModelProvider):
         tools: list[dict[str, Any]] | None = None,
         tool_choice: Any | None = None,
         reasoning_effort: str | None = None,
+        stream: bool = False,
     ) -> tuple[str, dict[str, str], bytes]:
         if (
             (self.api_key is None or not str(self.api_key).strip())
@@ -841,7 +1088,8 @@ class CloudModelProvider(ModelProvider):
 
         if self.provider_type == CloudProviderType.GEMINI:
             api_key = self.api_key or "mock-key"
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model_id}:generateContent?key={api_key}"
+            endpoint_op = "streamGenerateContent?alt=sse&" if stream else "generateContent?"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model_id}:{endpoint_op}key={api_key}"
             headers = {"content-type": "application/json"}
             contents, eff_system = build_gemini_contents_and_system(
                 messages_to_use,
@@ -999,6 +1247,8 @@ class CloudModelProvider(ModelProvider):
                     "max_tokens": max_tokens,
                     "temperature": temperature,
                 }
+                if stream:
+                    payload["stream"] = True
                 if eff_system:
                     if enable_prompt_caching:
                         payload["system"] = [
@@ -1053,6 +1303,8 @@ class CloudModelProvider(ModelProvider):
                 "max_tokens": max_tokens,
                 "temperature": temperature,
             }
+            if stream:
+                payload["stream"] = True
             if system_prompt:
                 if enable_prompt_caching:
                     payload["system"] = [
@@ -1124,6 +1376,8 @@ class CloudModelProvider(ModelProvider):
                     "max_tokens": max_tokens,
                     "temperature": temperature,
                 }
+                if stream:
+                    payload["stream"] = True
                 if stop_sequences:
                     payload["stop"] = stop_sequences
                 if "messages" in payload and isinstance(payload["messages"], list):
@@ -1162,6 +1416,8 @@ class CloudModelProvider(ModelProvider):
                 "max_tokens": max_tokens,
                 "temperature": temperature,
             }
+            if stream:
+                payload["stream"] = True
             if stop_sequences:
                 payload["stop"] = stop_sequences
             if norm_tools:

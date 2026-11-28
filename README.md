@@ -50,9 +50,13 @@ Most AI coding assistants edit your files in place. If an agent hallucinates or 
 <tr><td><b>Proof Before Commit</b></td><td>Verifies tests and diagnostics inside the sandbox before touching a single line of your working branch.</td></tr>
 <tr><td><b>Native GPUI Desktop Cockpit (experimental)</b></td><td>Native macOS app built with Zed's GPUI crate. Streams real ACP chat sessions with tool cards, approvals, cancellation, and per-session drafts. Source builds only; not yet a supported daily surface.</td></tr>
 <tr><td><b>Native Rust Terminal Cockpit</b></td><td>Ultra-responsive 60 FPS Ratatui terminal interface with multiline editing, fuzzy slash autocomplete, and side-by-side split diffs.</td></tr>
-<tr><td><b>Timeline Rewind & Branching</b></td><td>Roll back conversation turns and code states with <code>/rewind &lt;turn | -N&gt;</code> (Python console), preserving historical attempts in soft branches.</td></tr>
-<tr><td><b>Mixture-of-Agents (MoA)</b></td><td>Core proposer/aggregator engine ships in the ReAct loop, enabled via configuration. A <code>/moa</code> toggle command is not yet exposed on any client surface.</td></tr>
-<tr><td><b>Temporal Approval Leases</b></td><td>Auto-approve trusted command prefixes or directory paths for 15m, 1h, or custom TTL (<code>/lease</code> in the Python console) without tedious confirmation friction.</td></tr>
+<tr><td><b>Timeline Rewind &amp; Branching</b></td><td>Rewind conversation turns with <code>/rewind &lt;turn | -N&gt;</code> (Python console), preserving historical attempts in soft branches. Workspace files are not changed.</td></tr>
+<tr><td><b>Mixture-of-Agents (MoA)</b></td><td>Proposer/aggregator engine runs in the ReAct loop when configured programmatically through <code>ReActConfig(moa_config=...)</code>. There is no YAML <code>moa:</code> parser or <code>/moa</code> command.</td></tr>
+<tr><td><b>Temporal Approval Leases</b></td><td>Auto-approve trusted command prefixes for a TTL in seconds (<code>/lease grant &lt;prefix&gt; [ttl_seconds]</code> in the Python console). ACP allow-again decisions can create exact-invocation leases; remote Team approvals use a separate signed RBAC protocol.</td></tr>
+<tr><td><b>Teams &amp; Verified Replication</b></td><td>Peer-executed, Coordinator-sequenced turns with signed task offers, advisory scopes, RBAC approvals, epoch fencing, durable outboxes, and verified CoW delta replication over WebSocket, QUIC, WebRTC, or encrypted relay.</td></tr>
+<tr><td><b>Device-to-Device Provider-Key Vault</b></td><td>Transfer provider keys directly between authenticated enrolled peers and keep them only in OS keychains. Backend databases, ACP responses, telemetry, logs, and support bundles never receive key values.</td></tr>
+<tr><td><b>Cloud Control &amp; Personal Sync</b></td><td>Account/device management, cloud tasks and workers, integrations, signed registry, telemetry, notifications, support, and personal ledger/cognition sync. Personal workspace-file sync is reserved, not active.</td></tr>
+<tr><td><b>Project Navigation</b></td><td>Register, list, switch, prune, and clean projects from the CLI; ACP and the desktop also expose project listing, creation, switching, and removal.</td></tr>
 <tr><td><b>Multi-Key Resilience Pool</b></td><td>Round-robin credential routing, automatic HTTP 429 rotation with jittered backoff, model cooldown queues, and 30s endpoint blackholing.</td></tr>
 <tr><td><b>Active Cognition & Memory</b></td><td>JIT AST-scoped memory injection into tool observations (100% frozen KV-cache prompt), negative [AVOID] guardrails, and executable <code>verify:</code> skill hooks.</td></tr>
 <tr><td><b>Storage GC & Retention</b></td><td>Automated background TTL sweeps, reference-counted CAS pruning, task pinning, and zero-downtime incremental vacuum (<code>hex gc</code>).</td></tr>
@@ -112,8 +116,8 @@ cd your-project
 # Launch the native terminal cockpit (default):
 hex
 
-# Experimental GPUI desktop (from a source checkout, macOS only):
-cargo run -p hex-desktop
+# Experimental GPUI desktop (from the sibling source checkout, macOS only):
+(cd ../Hex-App && cargo run -p hex-desktop)
 ```
 
 > The desktop app is experimental and runs from a source checkout only; there
@@ -149,11 +153,7 @@ HEX will clone an isolated scratchpad, implement the code, run your test runner,
 
 ## 🖥️ Native macOS GPUI Desktop Cockpit (`hex-desktop`) — Experimental
 
-> **Status: experimental.** The desktop runs a working chat flow against the
-> Python engine over ACP, covered end to end by `../Hex-App/tests/test_chat_flow.rs`.
-> It is distributed from source only, and some panels are not yet fed by live
-> data (see *Not yet live* below). Performance figures (FPS, RAM) have not been
-> benchmarked and are not claimed. The mockup below shows the target design.
+> **Status: experimental.** The desktop runs ACP chat, live thought/tool feeds, real token usage, settings, project switching, session management, Teams, and the provider-key vault against the Python engine. It is distributed from source only. Performance figures (FPS, RAM) have not been benchmarked and are not claimed. The mockup below shows the target design, not the current navigation inventory; nonfunctional Files/Terminal/Browser/Notebook/Automations/Extensions destinations are hidden rather than presented as working panes.
 
 ```bash
 cd ../Hex-App
@@ -196,16 +196,18 @@ The desktop is built with Zed's **GPUI** framework in the sibling
 - **Hardware-Accelerated Metal Rendering**: GPU-accelerated GPUI rendering with blurred vibrancy (`WindowBackgroundAppearance::Blurred`) and native macOS traffic lights.
 - **Ultra-Lean Resource Footprint**: Native Rust + Metal stack with no bundled browser runtime; memory usage is far below Electron-based desktop apps.
 - **Dark Zinc Design Tokens**: Canvas `#09090b`, card `#18181b`, elevated `#27272a`, structural borders `#3f3f46`, sage green diffs `#8fbf93`, rose red diffs `#c98b8b`, electric blue accents `#7aa7ff`.
-- **Live Chat Feed**: Streaming replies, tool execution cards with running/completed/failed status, fenced code rendered as code blocks, and explicit cancelled, failed, and disconnected states. Assistant messages show the model the runtime reported, never a guessed one.
-- **Composer**: Enter sends, Shift+Enter inserts a newline, `⌘A`/`⌘C`/`⌘X`/`⌘V` edit text, and drafts are kept per session when you switch away and back. `Esc` cancels a running turn.
-- **Sessions**: `⌘N` starts a session, the sidebar and palette switch between them, and new sessions get an automatic title from the first prompt.
+- **Live Chat Feed**: Streaming replies, live thought disclosures, tool execution cards with bounded diffs and running/completed/failed status, fenced code, and explicit cancelled, failed, and disconnected states. Assistant messages show the model the runtime reported, never a guessed one.
+- **Composer**: Enter sends, Shift+Enter inserts a newline, `⌘A`/`⌘C`/`⌘X`/`⌘V` edit text, attachments are supported, and drafts are kept per session when you switch away and back. `Esc` cancels a running turn.
+- **Sessions & Projects**: `⌘N` starts a session, the sidebar and palette switch between them, new sessions get an automatic title from the first prompt, and the project navigator can add, select, and remove registered workspaces.
+- **Teams & Vault**: Start, refresh, flush, and hand off Team sessions; inspect offers, claim shared tasks, respond to signed approvals, and push/pull provider keys between enrolled peers. Key values remain in OS keychains and never appear in the UI or ACP payloads.
 - **Modals**: Each modal takes keyboard focus while open and hands it back to the composer on close.
-  - **Command Palette (`⌘K`)**: Fuzzy search over sessions and actions (new chat, toggle sidebar, clear history). Actions the desktop cannot perform yet say so instead of pretending.
-  - **Tool Approval**: Allow once (`y`/`1`), allow for this session (`a`/`2`), or deny (`n`/`3`); decisions are sent to the runtime via `session/approvalDecision`. The 15-minute lease toggle (`l`) is sent along but not yet honored by the server.
+  - **Command Palette (`⌘K`)**: Fuzzy search over sessions and implemented desktop actions; unavailable actions say so instead of pretending.
+  - **Tool Approval**: Allow once (`y`/`1`), allow for this session (`a`/`2`), or deny (`n`/`3`); decisions use `session/approvalDecision`. The optional 15-minute toggle sends `leaseTtlSeconds=900`, which the runtime validates and grants as an exact-invocation lease for allow-again decisions. Remote Team approvals use separate signed RBAC requests.
   - **Model Picker**: Filterable catalog; the chosen model is used for sessions started afterwards.
+  - **Settings (`⌘,`)**: Edit supported engine configuration and provider settings through ACP.
 - **Message Actions**: Copy a reply to the clipboard or regenerate it from the preceding prompt.
 - **ACP Integration (stdio)**: Speaks the canonical `session/update` wire contract shared with the Python server and `hex-tui` (see [ACP Integration](docs/reference/ACP_INTEGRATION.md)).
-- **Not yet live**: The token gauge shows a placeholder budget, `<think>` reasoning folds and inline diff views are implemented but not yet fed by ACP events, and Settings (`⌘,`) is not available.
+- **Source-build status**: Automated tests cover protocol and interaction logic. Native Metal rendering, layout polish, and animation smoothness still require manual visual QA; Files, Terminal, Browser, Notebook, Automations, and Extensions panes are not shipped.
 
 ---
 
@@ -247,9 +249,9 @@ HEX separates developer intent into three focused interaction modes. Press **`Ta
 Ever have an AI agent take a wrong path 5 turns into an architectural refactoring? Traditional agents make you delete your entire session and start over.
 
 HEX features **Conversational Timeline Rewind** (`/rewind`, available in the Python console `hex chat`):
-- **Turn-Targeted Rollback**: Execute `/rewind 3` or `/rewind -2` to rewind dialogue buffers back to any previous turn.
+- **Turn-Targeted Rollback**: Execute `/rewind 3` or `/rewind -2` in the Python console to rewind dialogue buffers to a previous turn.
 - **Soft Branching in SQLite**: Historical turns are never deleted; instead, they are preserved under a unique `branch_id` in the `tasks` table with cryptographic `TIMELINE_REWOUND` audit events.
-- **CoW Sandbox Synchronization**: Sandbox file modifications and step journals are reset in sync with conversation turns, giving you a clean slate to steer the agent in a new direction.
+- **Conversation-Only Scope**: Tool messages and ReAct tool-call records from superseded turns are archived. Workspace files are not moved or restored; sandbox rollback is a separate operation.
 
 ---
 
@@ -257,22 +259,22 @@ HEX features **Conversational Timeline Rewind** (`/rewind`, available in the Pyt
 
 For critical architectural decisions, schema migrations, or subtle concurrency bugs, single models often suffer from blind spots.
 
-HEX ships a **Mixture-of-Agents** engine (`harness_core.core.moa`) that runs inside the ReAct loop when enabled via configuration:
-- **Parallel Proposer Generation**: Queries multiple diverse frontier models (e.g. Claude 3.7 Sonnet, GPT-4o, Gemini 2.5 Pro) in parallel scratchpads.
-- **Aggregator Synthesis**: Feeds candidate proposals and critiques to an aggregator model that cross-examines edge cases and compiles the optimal solution.
-- **Resilient Fallback**: If any secondary proposer times out or encounters rate limits, the aggregator seamlessly synthesizes available proposals without stalling the interaction.
+HEX ships a **Mixture-of-Agents** engine (`harness_core.core.moa`) that runs inside `ReActLoop` when a caller supplies `ReActConfig(moa_config=...)`:
+- **Parallel Proposer Generation**: Queries multiple configured models concurrently with bounded workers and deadlines.
+- **Aggregator Synthesis**: Feeds candidate proposals and critiques to an aggregator model that cross-examines edge cases and compiles the final solution.
+- **Resilient Fallback**: If a secondary proposer times out or encounters rate limits, the aggregator can synthesize from available proposals.
 - **Ledger Evidence**: MoA synthesis steps and token metrics are recorded as `mixture_of_agents` tool events in the proof ledger.
 
-> **Status:** The engine is configuration-driven today. A `/moa` slash-command toggle is not yet implemented on any client surface.
+> **Status:** MoA is programmatic, not file-configured. `TwoTierModelRouter` does not accept a MoA configuration; there is no YAML `moa:` parser and no `/moa` command on any client surface.
 
 ---
 
 ## ⏱️ Temporal Auto-Approval Leases (`/lease`)
 
 Eliminate prompt fatigue during extended autonomous workflows without sacrificing security (available today in the Python console, `hex chat`):
-- **Time-Bounded Leases**: Use `/lease grant npm test 3600` to grant temporal auto-approvals for specific command prefixes or directory paths.
+- **Time-Bounded Leases**: Use `/lease grant npm test 3600` in the Python console to grant a 3,600-second temporal lease for a command prefix. The optional TTL is integer seconds and defaults to 900.
 - **Automatic Expiration**: Leases automatically expire after their TTL, restoring default confirmation prompts.
-- **Desktop UI Integration (partial)**: The Desktop Tool Approval Modal's lease toggle sends a `lease_duration:900` reason with the decision, but the server does not yet grant a lease from it.
+- **Desktop/ACP Integration**: The Desktop Tool Approval Modal can send `leaseTtlSeconds=900` with an allow-again decision. The runtime validates the integer range (60–86,400 seconds) and grants a task/session-bound exact-invocation lease. Remote Team approvals are separate signed RBAC decisions, not local leases.
 
 ---
 
@@ -298,6 +300,7 @@ Harness/
 ├── agent/           # Orchestrator, ReAct loop, router, subagents, MoA, approval leases
 ├── storage/         # DB, CoW sandboxes, rewind, GC, Keychain, project_init.py
 ├── cognition/       # Memory, reflections, SkillSpector, title synthesizer, repetition sentry
+├── cloud/           # Backend clients, signaling, ledger/cognition sync, Teams, provider-key vault
 ├── runtime/         # Process registry, code execution kernels, daemon, task scheduler
 ├── hex_cli/         # CLI, ACP, TUI, onboarding; commands/, terminal/, onboarding/ helpers
 ├── hex_platform/    # hardware.py, diagnostics.py
@@ -325,7 +328,7 @@ python -m pip install -e ".[full]"
 (cd ../Hex-App && cargo run -p hex-desktop)
 ```
 
-Re-run the editable install after the relocation, even in an existing environment, to refresh setuptools' editable package mappings. Adding the repository root to `PYTHONPATH` is not a substitute for this install. See [Contributing](docs/development/CONTRIBUTING.md) for setup and tests.
+Re-run the editable install after the relocation, even in an existing environment, to refresh setuptools' editable package mappings. Adding the repository root to `PYTHONPATH` is not a substitute for this install. See [Contributing](CONTRIBUTING.md) for setup and tests.
 
 ---
 
@@ -416,14 +419,14 @@ The table below is a human-friendly summary of that catalog.
 | **`/mode`** | Cycle interaction mode (`agent`, `plan`, `code`) | ✅ | ✅ | — |
 | **`/plan`**, **`/agent`**, **`/code`** | Jump straight to a specific interaction mode | ✅ | ✅ | — |
 | **`/compressor [mode]`** | Inspect or switch the context compressor mode | ✅ | ✅ | ✅ |
-| **`/rewind <turn>`** | Roll back conversation history and sandbox state to a previous turn | ✅ | — | — |
+| **`/rewind <turn>`** | Rewind conversation history and associated tool-call records; workspace files are unchanged | ✅ | — | — |
 | **`/lease grant <prefix> [ttl]`** | Grant temporary auto-approval lease for trusted commands or paths | ✅ | — | — |
 | **`/gc`** | Run on-demand storage garbage collection sweep | ✅ | — | — |
 | **`/learn [target]`** | Compile reusable verified `SKILL.md` bundle with regression hooks | ✅ | — | — |
 | **`/rename <name>`** | Set persona or agent name across session and global `SOUL.md` | ✅ | — | — |
 | **`/skin`** | Switch color theme (`sapphire`, `amber`, `cyberpunk`, `matrix`, `nord`, `mono`, `light`) | ✅ | — | — |
 
-> The GPUI desktop cockpit is experimental and does not yet expose slash commands (see the desktop section above). `/moa` is not implemented on any surface; MoA runs via configuration in the ReAct loop.
+> The GPUI desktop cockpit is experimental and does not expose the console slash-command catalog. `/moa` is not implemented on any surface; MoA runs programmatically in the ReAct loop.
 
 ---
 
@@ -431,8 +434,13 @@ The table below is a human-friendly summary of that catalog.
 
 For comprehensive guides, architecture deep-dives, and production integrations:
 
-- 📖 **[Operator Runbook](docs/guides/RUNBOOK.md)** — Production operations, CLI command reference, desktop build instructions, database backups, disaster recovery, and storage GC maintenance.
-- 🏗️ **[System Architecture](docs/architecture/ARCHITECTURE.md)** — GPUI Metal desktop architecture, Copy-on-Write sandboxing, Python package layout, cryptographic SHA-256 chain, and AST code intelligence.
+- 📖 **[Operator Runbook](docs/guides/RUNBOOK.md)** — Production operations, CLI command reference, desktop build instructions, cloud/Teams/vault operations, database backups, disaster recovery, and storage GC maintenance.
+- 🗺️ **[Roadmap](ROADMAP.md)** — Delivered backend, Teams, CLI/ACP, and desktop work plus explicitly deferred backlog.
+- 📋 **[Backend Plan](BACKEND_PLAN.md)** — Implemented backend/client phases and the normative integration map.
+- 🤝 **[Teams Architecture](TEAMS_ARCHITECTURE.md)** — Delivered peer execution, Coordinator fencing, replication, task queue, approvals, transports, and provider-key vault.
+- 🏗️ **[System Architecture](docs/architecture/ARCHITECTURE.md)** — GPUI Metal desktop architecture, Copy-on-Write sandboxing, Python package layout, cloud/sync/Teams, cryptographic SHA-256 chain, and AST code intelligence.
+- 🔐 **[Security Policy](SECURITY.md)** — Vulnerability reporting and the credential, approval, replication, and peer-trust boundaries.
+- 🧪 **[Tests](tests/README.md)** — Python subsystem, contract, integration, and packaging suite layout.
 - 🤖 **[Supported Models & 26 Providers](docs/reference/SUPPORTED_MODELS.md)** — Complete catalog of 26 providers, curated model IDs, and environment variables.
 - 🤖 **[Sub-Agent Delegation](docs/guides/SUBAGENTS.md)** — Hierarchical child workers, role-based tool gating, and sandbox scratchpads.
 - 🌐 **[Browser & Vision](docs/guides/BROWSER_AND_VISION.md)** — Headless browser automation, `ariaSnapshot` semantic DOM trees, and visual regression testing.

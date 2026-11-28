@@ -471,6 +471,8 @@ pub struct SessionHistoryTurn {
     pub response: String,
     #[serde(default)]
     pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -512,6 +514,12 @@ pub struct SessionPromptParams {
     /// size budget and appends it to the prompt. Empty means no attachments.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "project_session_id"
+    )]
+    pub project_session_id: Option<String>,
 }
 
 impl SessionPromptParams {
@@ -520,6 +528,7 @@ impl SessionPromptParams {
             session_id: session_id.into(),
             prompt: serde_json::Value::String(prompt_text.into()),
             attachments: Vec::new(),
+            project_session_id: None,
         }
     }
 
@@ -532,6 +541,7 @@ impl SessionPromptParams {
             session_id: session_id.into(),
             prompt: serde_json::Value::String(prompt_text.into()),
             attachments,
+            project_session_id: None,
         }
     }
 }
@@ -589,6 +599,8 @@ pub struct SessionListItem {
     pub model: String,
     #[serde(skip_serializing_if = "Option::is_none", alias = "created_at")]
     pub created_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "updated_at")]
+    pub updated_at: Option<f64>,
     pub turns: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -627,6 +639,63 @@ pub struct SessionFlagResponse {
     pub session_id: String,
     pub archived: bool,
     pub pinned: bool,
+}
+
+// -- Project registry (`project/list`, `project/add`, `project/switch`) ---
+
+/// Registered project record returned by `ProjectRegistry` (`~/.hex/projects.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectRecord {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub stack: String,
+    pub last_active: String,
+    pub task_count: u64,
+    pub config_path: String,
+}
+
+impl Default for ProjectRecord {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            path: String::new(),
+            stack: "generic".to_string(),
+            last_active: String::new(),
+            task_count: 0,
+            config_path: String::new(),
+        }
+    }
+}
+
+/// Result returned from `project/list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProjectListResponse {
+    pub projects: Vec<ProjectRecord>,
+    pub active_workspace: String,
+    pub initialized: bool,
+}
+
+/// Result returned from `project/add` and `project/switch`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectMutationResponse {
+    pub project: ProjectRecord,
+    pub active_workspace: String,
+    #[serde(default)]
+    pub initialized: bool,
+}
+
+/// Result returned from `project/remove`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProjectRemoveResponse {
+    pub removed: bool,
+    pub projects: Vec<ProjectRecord>,
+    pub active_workspace: String,
 }
 
 // -- Settings surface (`config/get`, `config/set`) -------------------------
@@ -911,6 +980,474 @@ pub struct CloudRevokeResult {
     pub device_record_id: String,
 }
 
+/// Authenticated team peer link reported by `team/status`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamPeerStatus {
+    pub device_record_id: String,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub host_eligible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transport: Option<String>,
+    #[serde(default)]
+    pub closed: bool,
+    #[serde(default)]
+    pub pending_turns: u64,
+    #[serde(default)]
+    pub pending_scopes: u64,
+    #[serde(default)]
+    pub pending_activities: u64,
+    #[serde(default)]
+    pub activity_queue: u64,
+    #[serde(default)]
+    pub pending_queries: u64,
+    #[serde(default)]
+    pub pending_approvals: u64,
+    #[serde(default)]
+    pub receiving_turn: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    /// Enrolled peer signing key, published so the desktop can address the
+    /// E2EE provider-key vault at this peer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_public_key: Option<String>,
+}
+
+/// One signed, epoch-fenced Teams fast-lane event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamActivityEvent {
+    pub version: u32,
+    pub event_id: String,
+    pub kind: String,
+    pub project_session_id: String,
+    pub host_epoch: u64,
+    pub author_device_record_id: String,
+    pub created_at: u64,
+    pub summary: String,
+    pub paths: Vec<String>,
+    pub symbols: Vec<String>,
+    pub data: serde_json::Value,
+}
+
+/// An active soft scope claim with its deterministic expiry and conflict state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamScopeLock {
+    #[serde(flatten)]
+    pub event: TeamActivityEvent,
+    pub expires_at: u64,
+    pub conflicts: bool,
+}
+
+/// Local durable blackboard journal accounting.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamActivityStoreStatus {
+    pub events: u64,
+    pub journal_events: u64,
+    pub bytes: u64,
+    pub event_limit: u64,
+    pub bytes_limit: u64,
+    pub corrupt: bool,
+    pub path: String,
+}
+
+/// Session-scoped fast-lane snapshot returned by `team/activity/status`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamActivityStatus {
+    pub store: TeamActivityStoreStatus,
+    pub scope_locks: Vec<TeamScopeLock>,
+    pub peer_state: Vec<TeamActivityEvent>,
+    pub blackboard: Vec<TeamActivityEvent>,
+    pub recent: Vec<TeamActivityEvent>,
+}
+
+/// Result of publishing a signed scope, blackboard, or contract event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamActivityMutation {
+    pub accepted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duplicate: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<TeamActivityEvent>,
+}
+
+/// Parameters for claiming or renewing a soft scope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamScopeClaimParams {
+    pub task_id: String,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub symbols: Vec<String>,
+    pub ttl_seconds: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+}
+
+/// Parameters for releasing an owned soft scope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamScopeReleaseParams {
+    pub task_id: String,
+    pub claim_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbols: Option<Vec<String>>,
+}
+
+/// Parameters for extending an active claim without changing its identity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamScopeRenewParams {
+    pub task_id: String,
+    pub claim_id: String,
+    pub ttl_seconds: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+}
+
+/// Parameters for publishing a shared architectural note.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamBlackboardNoteParams {
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// Parameters for publishing a public interface contract change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamContractChangeParams {
+    pub task_id: String,
+    pub path: String,
+    pub symbol: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// Parameters for a bounded one-hop peer question.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamPeerQueryParams {
+    pub device_record_id: String,
+    pub question: String,
+    pub task_id: String,
+}
+
+/// Cached answer returned by `team/peer/query`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamPeerQueryResult {
+    pub accepted: bool,
+    pub request_id: String,
+    pub device_record_id: String,
+    pub answer: String,
+    pub cached: bool,
+    pub shared: bool,
+}
+
+/// Parameters for offering a task to the shared team queue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamTaskOfferParams {
+    pub task_id: String,
+    pub goal: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbols: Option<Vec<String>>,
+}
+
+/// Parameters for claiming from the shared team queue; omit `task_id` to
+/// claim the first open offer that does not overlap the given paths.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamTaskClaimParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbols: Option<Vec<String>>,
+}
+
+/// Result of claiming a shared task-queue offer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamTaskClaimResult {
+    pub task_id: String,
+    pub claim_id: String,
+    pub state: String,
+    #[serde(default)]
+    pub claimed_by: String,
+    #[serde(default)]
+    pub offered_by: String,
+}
+
+/// Payload of one open task-queue offer event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamTaskOfferData {
+    pub task_id: String,
+    pub goal: String,
+    pub state: String,
+    #[serde(default)]
+    pub claim_id: String,
+}
+
+/// One signed task-queue offer from `team/task/list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamTaskOffer {
+    pub event_id: String,
+    pub author_device_record_id: String,
+    pub created_at: u64,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub symbols: Vec<String>,
+    pub data: TeamTaskOfferData,
+}
+
+/// Open task-queue offers returned by `team/task/list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamTaskList {
+    #[serde(default)]
+    pub offers: Vec<TeamTaskOffer>,
+}
+
+/// Result of checking the workspace for `jj` conflicts needing reconciliation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamConflictReport {
+    pub checked: bool,
+    #[serde(default)]
+    pub conflicts: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub reported: Vec<TeamConflictReported>,
+}
+
+/// One reported `jj` conflict change and its conflicted paths.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamConflictReported {
+    pub change_id: String,
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+/// Per-session replication health from `team/replication/doctor`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamReplicationSessionHealth {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_applied_seq: Option<u64>,
+    #[serde(default)]
+    pub turn_records: usize,
+    #[serde(default)]
+    pub pending: bool,
+    #[serde(default)]
+    pub base_snapshot_present: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_tree_sha_matches: Option<bool>,
+}
+
+/// One detected replication problem.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamReplicationProblem {
+    pub session: String,
+    pub issue: String,
+}
+
+/// Integrity and disk-usage report from `team/replication/doctor`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamReplicationDoctor {
+    #[serde(default)]
+    pub version: u64,
+    #[serde(default)]
+    pub sessions: std::collections::BTreeMap<String, TeamReplicationSessionHealth>,
+    #[serde(default)]
+    pub problems: Vec<TeamReplicationProblem>,
+    #[serde(default)]
+    pub orphaned_heads: usize,
+    #[serde(default)]
+    pub orphaned_staging: usize,
+    #[serde(default)]
+    pub bytes_on_disk: u64,
+    #[serde(default)]
+    pub root: String,
+}
+
+/// Counts removed by `team/replication/prune`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamReplicationPruneResult {
+    #[serde(default)]
+    pub removed_turn_records: u64,
+    #[serde(default)]
+    pub removed_head_snapshots: u64,
+    #[serde(default)]
+    pub removed_staging_entries: u64,
+}
+
+/// Parameters for pruning replicated team history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamReplicationPruneParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_turns: Option<u64>,
+}
+
+/// Provider ids stored in the local OS-keychain key vault (never key material).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VaultStatus {
+    #[serde(default)]
+    pub providers: Vec<String>,
+    #[serde(default)]
+    pub keychain_available: bool,
+}
+
+/// Parameters for an E2EE provider-key transfer with one enrolled peer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VaultTransferParams {
+    pub peer_device_id: String,
+    pub peer_signing_public_key: String,
+    #[serde(default)]
+    pub providers: Vec<String>,
+}
+
+/// Result of a device-to-device provider-key transfer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VaultTransferResult {
+    #[serde(default)]
+    pub pushed: Vec<String>,
+    #[serde(default)]
+    pub imported: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_device: Option<String>,
+    #[serde(default)]
+    pub peer_device_record_id: String,
+}
+
+/// Result of activating one vaulted provider key locally.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VaultActivateResult {
+    #[serde(default)]
+    pub provider: serde_json::Value,
+    #[serde(default)]
+    pub activated: bool,
+}
+
+/// Safe remote approval metadata; raw tool arguments never cross the Team wire.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamApprovalRequest {
+    pub request_id: String,
+    pub project_session_id: String,
+    pub host_epoch: u64,
+    pub task_id: String,
+    pub tool_name: String,
+    pub risk_class: String,
+    pub args_sha256: String,
+    pub summary: String,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub author_device_record_id: String,
+}
+
+/// Pending incoming and outgoing approvals for one runtime.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamApprovalStatus {
+    #[serde(default)]
+    pub incoming: Vec<TeamApprovalRequest>,
+    #[serde(default)]
+    pub outgoing: Vec<TeamApprovalRequest>,
+    pub local_device_id: String,
+    pub local_role: String,
+}
+
+/// Parameters for a verified manual Coordinator lease handoff.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamHandoffParams {
+    pub project_session_id: String,
+    pub target_device_id: String,
+}
+
+/// Parameters for a signed, one-time remote approval decision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamApprovalRespondParams {
+    pub project_session_id: String,
+    pub request_id: String,
+    pub decision: String,
+}
+
+/// Result of delivering a signed Team approval decision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamApprovalResponse {
+    pub accepted: bool,
+    pub request_id: String,
+    pub decision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duplicate: Option<bool>,
+}
+
+/// Session-scoped team runtime status returned by `team/status` and `team/start`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamRuntimeStatus {
+    #[serde(default)]
+    pub running: bool,
+    pub team_id: String,
+    pub project_session_id: String,
+    pub local_device_id: String,
+    pub mode: String,
+    pub host_epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_device_record_id: Option<String>,
+    pub committed_turn_seq: u64,
+    pub applied_turn_seq: u64,
+    #[serde(default)]
+    pub pending_turns: u64,
+    #[serde(default)]
+    pub peers: Vec<TeamPeerStatus>,
+    #[serde(default)]
+    pub connecting: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<TeamActivityStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<TeamApprovalStatus>,
+}
+
+/// Teams notification forwarded through the existing `cloud/event` channel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamEvent {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_epoch: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_record_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_device_record_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relayed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duplicate: Option<bool>,
+}
+
 /// Push notification emitted by the ACP server as `cloud/event`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CloudEvent {
@@ -1042,7 +1579,7 @@ pub struct ToolPolicyMutationResponse {
     pub changed: Vec<String>,
 }
 
-/// Read-only retention preview returned by `maintenance/gcPreview`.
+/// Read-only retention preview or completed sweep report returned by `maintenance/gcPreview` and `maintenance/gcRun`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GcPreviewResponse {
@@ -1061,6 +1598,75 @@ pub struct GcPreviewResponse {
     pub duration_ms: u64,
     #[serde(default)]
     pub errors: Vec<String>,
+}
+
+/// Discovered derived build or cache directory inside a project workspace.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BuildCacheEntry {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    pub path: String,
+    pub bytes: u64,
+    pub size_human: String,
+    pub git_tracked_files: u64,
+    pub safe_to_clean: bool,
+    pub active_processes: Vec<String>,
+}
+
+/// Storage & build-cache disk usage breakdown returned by `maintenance/storageBreakdown`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StorageBreakdownResponse {
+    pub data_dir: String,
+    pub workspace_root: String,
+    pub ledger_db_bytes: u64,
+    pub workspaces_bytes: u64,
+    pub snapshots_bytes: u64,
+    pub cas_bytes: u64,
+    pub sessions_bytes: u64,
+    pub total_hex_bytes: u64,
+    pub total_hex_human: String,
+    pub disk_free_bytes: u64,
+    pub disk_free_human: String,
+    pub disk_total_bytes: u64,
+    pub build_caches: Vec<BuildCacheEntry>,
+    pub total_build_cache_bytes: u64,
+    pub total_build_cache_human: String,
+    pub duration_ms: u64,
+}
+
+/// Parameters for `maintenance/cleanArtifacts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanArtifactsParams {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace_root: Option<String>,
+    #[serde(default)]
+    pub targets: Vec<String>,
+    pub dry_run: bool,
+    pub confirm: bool,
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// Response returned by `maintenance/cleanArtifacts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CleanArtifactsResponse {
+    pub dry_run: bool,
+    pub targets_cleaned: Vec<String>,
+    pub files_removed: u64,
+    pub logical_bytes_reclaimed: u64,
+    pub logical_reclaimed_human: String,
+    pub physical_bytes_reclaimed: u64,
+    pub physical_reclaimed_human: String,
+    pub disk_free_after_bytes: u64,
+    pub disk_free_after_human: String,
+    pub warnings: Vec<String>,
+    pub errors: Vec<String>,
+    pub duration_ms: u64,
 }
 
 /// Parameters for `tools/call`.
@@ -1349,6 +1955,137 @@ pub struct SessionSubagentsResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn team_runtime_status_and_events_deserialize_from_acp() {
+        let status: TeamRuntimeStatus = serde_json::from_value(serde_json::json!({
+            "running": true, "team_id": "team_1", "project_session_id": "proj_1",
+            "local_device_id": "dev_a", "mode": "TEAM_PRIMARY_HOST", "host_epoch": 2,
+            "primary_device_record_id": "dev_a", "committed_turn_seq": 4,
+            "applied_turn_seq": 3, "pending_turns": 1,
+            "peers": [{"device_record_id": "dev_b", "role": "developer",
+                       "host_eligible": true, "transport": "relay", "closed": false, "pending_turns": 1,
+                       "pending_scopes": 2, "pending_activities": 3,
+                       "activity_queue": 4, "pending_queries": 5, "pending_approvals": 1,
+                       "receiving_turn": true, "remote_role": "coordinator"}],
+            "connecting": ["dev_c"],
+            "local_role": "owner",
+            "approvals": {"incoming": [], "outgoing": [],
+                          "local_device_id": "dev_a", "local_role": "owner"}
+        })).unwrap();
+        assert_eq!(status.host_epoch, 2);
+        assert_eq!(status.peers[0].transport.as_deref(), Some("relay"));
+        assert_eq!(status.peers[0].pending_scopes, 2);
+        assert_eq!(status.peers[0].pending_activities, 3);
+        assert_eq!(status.peers[0].activity_queue, 4);
+        assert_eq!(status.peers[0].pending_queries, 5);
+        assert_eq!(status.peers[0].pending_approvals, 1);
+        assert!(status.peers[0].host_eligible);
+        assert!(status.peers[0].receiving_turn);
+        assert_eq!(status.local_role.as_deref(), Some("owner"));
+        assert_eq!(status.approvals.unwrap().local_role, "owner");
+        assert_eq!(status.peers[0].remote_role.as_deref(), Some("coordinator"));
+        let event: TeamEvent = serde_json::from_value(serde_json::json!({
+            "kind": "team/turn_committed", "team_id": "team_1", "project_session_id": "proj_1",
+            "host_epoch": 2, "turn_seq": 4, "author_device_record_id": "dev_b"
+        })).unwrap();
+        assert_eq!(event.turn_seq, Some(4));
+        assert_eq!(event.team_id.as_deref(), Some("team_1"));
+        assert_eq!(event.author_device_record_id.as_deref(), Some("dev_b"));
+    }
+
+    #[test]
+    fn team_handoff_and_approval_models_round_trip_without_raw_arguments() {
+        let handoff = TeamHandoffParams {
+            project_session_id: "proj_1".into(),
+            target_device_id: "dev_b".into(),
+        };
+        let restored: TeamHandoffParams =
+            serde_json::from_value(serde_json::to_value(&handoff).unwrap()).unwrap();
+        assert_eq!(restored, handoff);
+
+        let request = TeamApprovalRequest {
+            request_id: "approval_1".into(),
+            project_session_id: "proj_1".into(),
+            host_epoch: 4,
+            task_id: "task_1".into(),
+            tool_name: "shell".into(),
+            risk_class: "R3".into(),
+            args_sha256: "b".repeat(64),
+            summary: "Run the test suite".into(),
+            created_at: 1_800_000_000,
+            expires_at: 1_800_000_120,
+            author_device_record_id: "dev_a".into(),
+        };
+        let status = TeamApprovalStatus {
+            incoming: vec![request.clone()],
+            outgoing: vec![],
+            local_device_id: "dev_b".into(),
+            local_role: "developer".into(),
+        };
+        let value = serde_json::to_value(&status).unwrap();
+        assert!(value.get("arguments").is_none());
+        assert!(value["incoming"][0].get("arguments").is_none());
+        assert_eq!(value["incoming"][0]["args_sha256"], "b".repeat(64));
+        let restored: TeamApprovalStatus = serde_json::from_value(value).unwrap();
+        assert_eq!(restored, status);
+
+        let params = TeamApprovalRespondParams {
+            project_session_id: "proj_1".into(),
+            request_id: request.request_id,
+            decision: "APPROVE".into(),
+        };
+        let value = serde_json::to_value(&params).unwrap();
+        assert_eq!(value["decision"], "APPROVE");
+        let response = TeamApprovalResponse {
+            accepted: true,
+            request_id: "approval_1".into(),
+            decision: "APPROVE".into(),
+            duplicate: Some(false),
+        };
+        let restored: TeamApprovalResponse =
+            serde_json::from_value(serde_json::to_value(&response).unwrap()).unwrap();
+        assert_eq!(restored, response);
+    }
+
+    #[test]
+    fn team_fastlane_models_round_trip() {
+        let event = TeamActivityEvent {
+            version: 1,
+            event_id: "event_1".into(),
+            kind: "INTENT_CLAIM".into(),
+            project_session_id: "proj_1".into(),
+            host_epoch: 2,
+            author_device_record_id: "dev_a".into(),
+            created_at: 1_800_000_000,
+            summary: "Edit parser".into(),
+            paths: vec!["src/parser.py".into()],
+            symbols: vec!["parse".into()],
+            data: serde_json::json!({"task_id": "task_1", "claim_id": "claim_1", "ttl_seconds": 60}),
+        };
+        let lock = TeamScopeLock {
+            event: event.clone(),
+            expires_at: 1_800_000_060,
+            conflicts: true,
+        };
+        let value = serde_json::to_value(&lock).unwrap();
+        assert_eq!(value["event_id"], "event_1");
+        assert_eq!(value["data"]["claim_id"], "claim_1");
+        let restored: TeamScopeLock = serde_json::from_value(value).unwrap();
+        assert_eq!(restored, lock);
+
+        let query = TeamPeerQueryResult {
+            accepted: true,
+            request_id: "a".repeat(32),
+            device_record_id: "dev_b".into(),
+            answer: "Use the canonical parser.".into(),
+            cached: true,
+            shared: false,
+        };
+        let restored: TeamPeerQueryResult =
+            serde_json::from_value(serde_json::to_value(&query).unwrap()).unwrap();
+        assert_eq!(restored, query);
+    }
 
     #[test]
     fn test_request_id_serialization() {
@@ -1688,19 +2425,28 @@ mod tests {
         let plain = SessionPromptParams::new_text("ses_1", "hi");
         let plain_json = serde_json::to_value(&plain).unwrap();
         assert!(plain_json.get("attachments").is_none());
+        assert!(plain_json.get("project_session_id").is_none());
+        assert!(plain_json.get("projectSessionId").is_none());
 
-        let attached = SessionPromptParams::new_text_with_attachments(
+        let mut attached = SessionPromptParams::new_text_with_attachments(
             "ses_1",
             "review this",
             vec!["C:/tmp/a.py".to_string(), "C:/tmp/b.md".to_string()],
         );
+        attached.project_session_id = Some("proj_team_1".into());
         let attached_json = serde_json::to_value(&attached).unwrap();
         assert_eq!(
             attached_json.get("attachments").unwrap(),
             &serde_json::json!(["C:/tmp/a.py", "C:/tmp/b.md"])
         );
+        assert_eq!(
+            attached_json.get("project_session_id").unwrap(),
+            &serde_json::json!("proj_team_1")
+        );
+        assert!(attached_json.get("projectSessionId").is_none());
 
         let de: SessionPromptParams = serde_json::from_value(attached_json).unwrap();
         assert_eq!(de.attachments.len(), 2);
+        assert_eq!(de.project_session_id.as_deref(), Some("proj_team_1"));
     }
 }

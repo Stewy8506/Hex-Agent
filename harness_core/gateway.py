@@ -152,6 +152,21 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         },
     },
     {
+        "id": "ask_peer",
+        "name": "ask_peer",
+        "description": "Ask one bounded question about a peer's claimed scope or planned contract change; the answer is cached on the shared team blackboard (R1; requires a running team session).",
+        "risk_class": "R1",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "peer_device_id": {"type": "string", "description": "Target device record id"},
+                "task_id": {"type": "string", "description": "Task the question is scoped to"},
+                "question": {"type": "string", "description": "Bounded question (max 512 characters)"},
+            },
+            "required": ["peer_device_id", "task_id", "question"],
+        },
+    },
+    {
         "id": "list_files",
         "name": "list_files",
         "description": "List files in the repository workspace (R0/R1 Fast-Path eligible).",
@@ -206,7 +221,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "enum": ["pending", "in_progress", "completed"],
                     "description": "Target status for update",
                 },
-                "items": {"type": "array", "description": "Multiple todo items for add"},
+                "items": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Multiple todo items for add",
+                },
             },
             "required": ["action"],
         },
@@ -1139,6 +1158,23 @@ class ToolGateway(FileToolsMixin):
                 handler=self._tool_code_kernel,
             )
         )
+        self.register_tool(
+            ToolSpec(
+                tool_id="ask_peer",
+                description="Ask one bounded question about a peer's claimed scope or planned contract change; the answer is cached on the shared team blackboard (R1; requires a running team session).",
+                risk_class=RiskClass.R1,
+                handler=self._tool_ask_peer,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "peer_device_id": {"type": "string", "description": "Target device record id"},
+                        "task_id": {"type": "string", "description": "Task the question is scoped to"},
+                        "question": {"type": "string", "description": "Bounded question (max 512 characters)"},
+                    },
+                    "required": ["peer_device_id", "task_id", "question"],
+                },
+            )
+        )
 
     def execute_tool(
         self,
@@ -1216,7 +1252,12 @@ class ToolGateway(FileToolsMixin):
                         f"{task_id}|{spec.tool_id}|{canonical_json(redact_secrets(args))}"
                     )
                     approvals = self.ledger.list_approvals(task_id=task_id, decision="APPROVED")
-                    if any(a["action_hash"] == action_hash for a in approvals):
+                    # Signed Team decisions authorize one invocation, not a reusable policy grant.
+                    if any(
+                        a["action_hash"] == action_hash
+                        and not str(a.get("decided_by") or "").startswith("team:")
+                        for a in approvals
+                    ):
                         return (PolicyDecisionType.ALLOW, "Global user-profile mutation explicitly pre-approved by owner")
                 return (
                     PolicyDecisionType.REQUIRE_APPROVAL,
@@ -1230,7 +1271,12 @@ class ToolGateway(FileToolsMixin):
             # Check if an approved approval record already exists for this exact action
             action_hash = sha256_hex(f"{task['task_id']}|{spec.tool_id}|{canonical_json(redact_secrets(args))}")
             approvals = self.ledger.list_approvals(task_id=task["task_id"], decision="APPROVED")
-            if any(a["action_hash"] == action_hash for a in approvals):
+            # Signed Team decisions authorize one invocation, not a reusable policy grant.
+            if any(
+                a["action_hash"] == action_hash
+                and not str(a.get("decided_by") or "").startswith("team:")
+                for a in approvals
+            ):
                 return (PolicyDecisionType.ALLOW, "Action explicitly pre-approved by owner")
             return (PolicyDecisionType.REQUIRE_APPROVAL, f"Tool '{spec.tool_id}' requires human approval")
 
@@ -1306,6 +1352,7 @@ class ToolGateway(FileToolsMixin):
                     arguments=redacted_args,
                     risk_class=spec.risk_class.value,
                     blast_radius=str(approval.get("blast_radius_summary") or ""),
+                    args_fingerprint=sha256_hex(canonical_json(args)),
                 )
                 try:
                     bridge_dec = self.approval_bridge.request_approval(req)
@@ -1454,6 +1501,16 @@ class ToolGateway(FileToolsMixin):
                         self.ledger.append_blast_radius_checks(
                             task_id, br.impacted_tests, br.warning_message
                         )
+
+        advisor = getattr(self, "peer_activity_advisor", None)
+        if advisor is not None and tool_id in getattr(advisor, "tools", frozenset()):
+            try:
+                peer_block = advisor.advise(tool_id, args, workspace_dir=ws_path)
+            except Exception as exc:
+                logger.debug("Peer activity advisor failed: %s", exc)
+                peer_block = None
+            if peer_block:
+                sanitized_result["peer_activity"] = peer_block
 
         self.ledger.seal_tool_call(call_id, sanitized_result, status="SEALED", fencing_token=fencing_token)
         return sanitized_result
@@ -2488,6 +2545,36 @@ class ToolGateway(FileToolsMixin):
             return {"ok": False, "error": "Missing required 'image_path' or 'prompt' parameter"}
         detail = args.get("detail", "auto")
         return engine.inspect_image(img_p, prompt, detail=detail, workspace_dir=workspace_dir)
+
+    def _tool_ask_peer(self, workspace_dir: Path, args: dict[str, Any]) -> dict[str, Any]:
+        """Bounded 1-hop peer query routed through the active team session."""
+        provider = getattr(self, "team_ask_peer_provider", None)
+        if provider is None:
+            return {
+                "ok": False,
+                "status": "error",
+                "error": "No team session is running; ask_peer is unavailable.",
+            }
+        peer_device_id = str(args.get("peer_device_id") or "").strip()
+        task_id = str(args.get("task_id") or "").strip()
+        question = str(args.get("question") or "").strip()
+        if not peer_device_id or not task_id or not question:
+            return {
+                "ok": False,
+                "status": "error",
+                "error": "peer_device_id, task_id, and question are required.",
+            }
+        if len(question) > 512:
+            return {
+                "ok": False,
+                "status": "error",
+                "error": "Peer questions are bounded to 512 characters.",
+            }
+        try:
+            result = provider(peer_device_id, question, task_id)
+        except Exception as exc:
+            return {"ok": False, "status": "error", "error": redact_secrets(str(exc))}
+        return {"ok": True, "status": "ok", **dict(result or {})}
 
     def _tool_code_kernel(self, workspace_dir: Path, args: dict[str, Any]) -> dict[str, Any]:
         """Execute Python code in a persistent interactive REPL kernel."""
