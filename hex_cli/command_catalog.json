@@ -14,15 +14,15 @@
       "aliases": ["/m"],
       "usage": "/mode [plan|agent|code]",
       "description": "Switch execution mode: plan (read-only spec), agent (autonomous), code (direct synthesis)",
-      "surfaces": {"console": "supported", "tui": "supported", "acp": "unavailable"},
+      "surfaces": {"console": "supported", "tui": "supported", "acp": "supported"},
       "tui_local": true
     },
     {
       "name": "/plan",
       "aliases": ["/ask"],
-      "usage": "/plan",
+      "usage": "/plan [task]",
       "description": "Switch to read-only architecture planning mode",
-      "surfaces": {"console": "supported", "tui": "supported", "acp": "unavailable"},
+      "surfaces": {"console": "supported", "tui": "supported", "acp": "supported"},
       "tui_local": true
     },
     {
@@ -30,7 +30,7 @@
       "aliases": [],
       "usage": "/agent",
       "description": "Switch to autonomous agent execution mode",
-      "surfaces": {"console": "supported", "tui": "supported", "acp": "unavailable"},
+      "surfaces": {"console": "supported", "tui": "supported", "acp": "supported"},
       "tui_local": true
     },
     {
@@ -38,7 +38,7 @@
       "aliases": [],
       "usage": "/code",
       "description": "Switch to direct code synthesis mode",
-      "surfaces": {"console": "supported", "tui": "supported", "acp": "unavailable"},
+      "surfaces": {"console": "supported", "tui": "supported", "acp": "supported"},
       "tui_local": true
     },
     {

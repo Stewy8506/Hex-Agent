@@ -2725,6 +2725,7 @@ mod control_recovery_tests {
             result: Ok(SessionCommandResponse {
                 session_id, command: "/model".into(), output: "opaque".into(),
                 is_error: Some(false), model: Some("canonical".into()), provider: None,
+                mode: None,
             }),
         });
         assert_eq!(app.model_name, "canonical");
@@ -2747,6 +2748,7 @@ mod control_recovery_tests {
                 result: Ok(SessionCommandResponse {
                     session_id: "ses_default".into(), command: "/model".into(), output: "opaque output".into(),
                     is_error: Some(failed), model: model.map(str::to_string), provider: Some("canonical-provider".into()),
+                    mode: None,
                 }),
             });
             assert_eq!(app.model_name, expected);

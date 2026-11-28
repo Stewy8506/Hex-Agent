@@ -611,6 +611,21 @@ class SQLiteHistory(Sequence[dict[str, Any]]):
         return result
 
 
+_SESSION_MODES = ("plan", "agent", "code")
+
+
+def _normalize_session_mode(raw: Any) -> str:
+    """Validate and normalize a session execution mode ('plan' | 'agent' | 'code')."""
+    if not isinstance(raw, str):
+        raise ValueError("Invalid mode: expected one of plan, agent, code")
+    cleaned = raw.strip().lower()
+    if cleaned == "ask":
+        cleaned = "plan"
+    if cleaned not in _SESSION_MODES:
+        raise ValueError(f"Invalid mode {raw!r}: expected one of plan, agent, code")
+    return cleaned
+
+
 @dataclass
 class ACPSession:
     """Active ACP editor session."""
@@ -618,6 +633,7 @@ class ACPSession:
     session_id: str
     workspace_root: Path
     model: str = "default"
+    mode: str = "agent"
     history: list[dict[str, Any]] | SQLiteHistory = field(default_factory=list)
     cancelled: bool = False
     created_at: float = field(default_factory=time.time)
@@ -1639,6 +1655,7 @@ class ACPServer:
                     "session_id": sess.session_id,
                     "workspace_root": str(sess.workspace_root),
                     "model": sess.model,
+                    "mode": sess.mode,
                     "created_at": sess.created_at,
                     "updated_at": sess.updated_at,
                     "last_task_id": sess.last_task_id,
@@ -1679,10 +1696,16 @@ class ACPServer:
                         raw_updated = max(created_ts, float(path.stat().st_mtime))
                     except OSError:
                         raw_updated = created_ts
+                raw_mode = data.get("mode")
+                try:
+                    loaded_mode = _normalize_session_mode(raw_mode) if raw_mode is not None else "agent"
+                except ValueError:
+                    loaded_mode = "agent"
                 sess = ACPSession(
                     session_id=session_id,
                     workspace_root=Path(data.get("workspace_root") or self.workspace_root),
                     model=data.get("model", "default"),
+                    mode=loaded_mode,
                     history=history,
                     created_at=created_ts,
                     updated_at=float(raw_updated),
@@ -2091,10 +2114,13 @@ class ACPServer:
 
         session_id = f"acp_sess_{uuid.uuid4().hex[:12]}"
         model = params.get("model", "default")
+        raw_mode = params.get("mode")
+        mode = _normalize_session_mode(raw_mode) if raw_mode is not None else "agent"
         sess = ACPSession(
             session_id=session_id,
             workspace_root=cwd_path,
             model=model,
+            mode=mode,
         )
 
         with self._lock:
@@ -2131,6 +2157,7 @@ class ACPServer:
             "sessionId": session_id,
             "cwd": str(cwd_path),
             "model": active_model,
+            "mode": sess.mode,
             "provider": provider_label,
             "toolsCount": tools_count,
             "skillsCount": skills_count,
@@ -2225,6 +2252,7 @@ class ACPServer:
             "sessionId": sess.session_id,
             "cwd": str(sess.workspace_root),
             "model": sess.model,
+            "mode": sess.mode,
             "pendingApprovalsWithdrawn": withdrawn,
         }
         if paged:
@@ -2286,6 +2314,9 @@ class ACPServer:
                 "A turn is already running in this session; wait for completion or send session/cancel."
             )
 
+        if "mode" in params and params.get("mode") is not None:
+            sess.mode = _normalize_session_mode(params.get("mode"))
+
         prompt_data = params.get("prompt")
         prompt_text = ""
         if isinstance(prompt_data, str):
@@ -2327,6 +2358,7 @@ class ACPServer:
             "surface": "acp",
             "conversation_id": sess.session_id,
             "conversation_history": conversation_history,
+            "mode": sess.mode,
         }
         if team_session_id is not None:
             constraints["team_project_session_id"] = team_session_id
@@ -2647,7 +2679,7 @@ class ACPServer:
             known = dict(self.sessions)
 
         def summary(sess: ACPSession) -> dict[str, Any]:
-            return {
+            item = {
                 "sessionId": sess.session_id,
                 "cwd": str(sess.workspace_root),
                 "model": sess.model,
@@ -2658,6 +2690,9 @@ class ACPServer:
                 "archived": sess.archived,
                 "pinned": sess.pinned,
             }
+            if sess.mode != "agent":
+                item["mode"] = sess.mode
+            return item
 
         sess_list = [summary(sess) for sess in known.values()]
         # Inactive sessions contribute only metadata, never retained transcripts.
@@ -3921,7 +3956,7 @@ class ACPServer:
                 if not is_error:
                     metadata = {
                         key: result[key]
-                        for key in ("model", "provider")
+                        for key in ("model", "provider", "mode")
                         if result.get(key) is not None
                     }
             else:
@@ -3948,6 +3983,12 @@ class ACPServer:
     def _command_handlers(self) -> dict[str, Any]:
         return {
             "/help": self._cmd_help,
+            "/mode": self._cmd_mode,
+            "/m": self._cmd_mode,
+            "/plan": self._cmd_plan,
+            "/ask": self._cmd_plan,
+            "/agent": self._cmd_agent,
+            "/code": self._cmd_code,
             "/status": self._cmd_status,
             "/doctor": self._cmd_doctor,
             "/skills": self._cmd_skills,
@@ -4141,6 +4182,39 @@ class ACPServer:
             state = "VALID" if report.valid else f"INVALID ({len(report.errors)} errors)"
             lines.append(f"  Event chain: {state} ({report.verified_events} events verified)")
         return "\n".join(lines)
+
+    def _apply_session_mode(self, sess: ACPSession, target_mode: str, note: str = "") -> dict[str, Any]:
+        mode = _normalize_session_mode(target_mode)
+        sess.mode = mode
+        sess.updated_at = time.time()
+        self._persist_session(sess)
+        msg = f"Active mode switched to: {mode}"
+        if note:
+            msg = f"{msg}. {note}"
+        return {
+            "output": msg,
+            "mode": mode,
+        }
+
+    def _cmd_mode(self, sess: ACPSession, args: str) -> dict[str, Any]:
+        clean = args.strip()
+        if not clean:
+            return {
+                "output": f"Active mode: {sess.mode} (available: plan, agent, code)",
+                "mode": sess.mode,
+            }
+        return self._apply_session_mode(sess, clean)
+
+    def _cmd_plan(self, sess: ACPSession, args: str) -> dict[str, Any]:
+        task_note = args.strip()
+        note = f"Ready to plan: {task_note}" if task_note else "Read-only planning and specification enabled."
+        return self._apply_session_mode(sess, "plan", note=note)
+
+    def _cmd_agent(self, sess: ACPSession, args: str) -> dict[str, Any]:
+        return self._apply_session_mode(sess, "agent", note="Autonomous execution enabled.")
+
+    def _cmd_code(self, sess: ACPSession, args: str) -> dict[str, Any]:
+        return self._apply_session_mode(sess, "code", note="Direct code synthesis enabled.")
 
     def _cmd_model(self, sess: ACPSession, args: str) -> dict[str, Any]:
         if not args:

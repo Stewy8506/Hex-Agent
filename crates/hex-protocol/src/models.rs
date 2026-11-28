@@ -296,6 +296,103 @@ impl fmt::Display for SessionStatus {
     }
 }
 
+/// Execution mode for a session (`plan` | `agent` | `code`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionMode {
+    /// Read-only architecture planning and specification (`/plan`, `/ask`).
+    #[serde(alias = "ask")]
+    Plan,
+    /// Autonomous coding and tool execution (`/agent`).
+    #[default]
+    Agent,
+    /// Direct surgical code synthesis (`/code`).
+    Code,
+}
+
+impl SessionMode {
+    pub const ALL: [SessionMode; 3] = [SessionMode::Plan, SessionMode::Agent, SessionMode::Code];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            SessionMode::Plan => "plan",
+            SessionMode::Agent => "agent",
+            SessionMode::Code => "code",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            SessionMode::Plan => "Plan",
+            SessionMode::Agent => "Agent",
+            SessionMode::Code => "Code",
+        }
+    }
+
+    /// Cycle to the next mode (`Plan -> Agent -> Code -> Plan`).
+    pub const fn next(self) -> Self {
+        match self {
+            SessionMode::Plan => SessionMode::Agent,
+            SessionMode::Agent => SessionMode::Code,
+            SessionMode::Code => SessionMode::Plan,
+        }
+    }
+
+    /// Parse a case-insensitive mode name (accepting `ask` as an alias for `plan`).
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "plan" | "ask" => Some(Self::Plan),
+            "agent" => Some(Self::Agent),
+            "code" => Some(Self::Code),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for SessionMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Status of an item in a live structured todo checklist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TodoStatus {
+    Pending,
+    InProgress,
+    Completed,
+    Cancelled,
+}
+
+/// One structured item in the runtime's session todo list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoItem {
+    pub id: String,
+    #[serde(alias = "task")]
+    pub content: String,
+    pub status: TodoStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "updated_at")]
+    pub updated_at: Option<String>,
+}
+
+/// Metadata and markdown preview for a generated plan document (`.hex/plans/*.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanArtifact {
+    pub path: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
+}
+
 // ---------------------------------------------------------------------------
 // ACP Protocol Requests and Responses
 // ---------------------------------------------------------------------------
@@ -417,6 +514,8 @@ pub struct SessionNewParams {
     pub root_uri: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SessionMode>,
 }
 
 /// Result returned from `session/new`.
@@ -426,6 +525,8 @@ pub struct SessionNewResponse {
     pub session_id: String,
     pub cwd: String,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SessionMode>,
     #[serde(default)]
     pub provider: Option<String>,
     #[serde(default)]
@@ -452,6 +553,8 @@ pub struct SessionLoadResponse {
     pub session_id: String,
     pub cwd: String,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SessionMode>,
     pub history_count: usize,
     /// Prior turns (prompt/response pairs) so clients can replay the transcript.
     #[serde(default)]
@@ -500,6 +603,8 @@ pub struct PagedSessionLoad {
     pub session_id: String,
     pub cwd: String,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SessionMode>,
     #[serde(flatten)]
     pub page: HistoryPage,
 }
@@ -520,6 +625,8 @@ pub struct SessionPromptParams {
         rename = "project_session_id"
     )]
     pub project_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SessionMode>,
 }
 
 impl SessionPromptParams {
@@ -529,6 +636,7 @@ impl SessionPromptParams {
             prompt: serde_json::Value::String(prompt_text.into()),
             attachments: Vec::new(),
             project_session_id: None,
+            mode: None,
         }
     }
 
@@ -542,7 +650,13 @@ impl SessionPromptParams {
             prompt: serde_json::Value::String(prompt_text.into()),
             attachments,
             project_session_id: None,
+            mode: None,
         }
+    }
+
+    pub fn with_mode(mut self, mode: SessionMode) -> Self {
+        self.mode = Some(mode);
+        self
     }
 }
 
@@ -597,6 +711,8 @@ pub struct SessionListItem {
     pub session_id: String,
     pub cwd: String,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SessionMode>,
     #[serde(skip_serializing_if = "Option::is_none", alias = "created_at")]
     pub created_at: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none", alias = "updated_at")]
@@ -1704,6 +1820,9 @@ impl ToolCallResponse {
 /// - `updateType=agent_thought` with `delta`: streaming `<think>` reasoning;
 ///   only emitted when the model actually produced think-tag content.
 /// - `updateType=tool` with nested `tool` ([`ToolUpdate`]): tool lifecycle.
+/// - `updateType=mode` with `mode`: updated session execution mode.
+/// - `updateType=todo` with `todos`: live checklist snapshot.
+/// - `updateType=plan` with `plan`: generated `.hex/plans/*.md` artifact.
 /// - `updateType=stream_end` with `status=Ready`: token stream finished.
 /// - `updateType=status` with `status=Ready` (and `delta` when nothing
 ///   streamed): authoritative end of the prompt turn.
@@ -1720,6 +1839,12 @@ pub struct SessionUpdateNotification {
     pub tool: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<SessionUsage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SessionMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub todos: Option<Vec<TodoItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<PlanArtifact>,
 }
 
 /// Token usage of the completed turn, attached by the Python runtime to the
@@ -1824,6 +1949,45 @@ pub struct ApprovalDecisionResponse {
     pub lease_ttl_seconds: Option<u64>,
 }
 
+/// Interactive clarification prompt sent from server (`session/clarifyRequest`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClarifyRequestNotification {
+    pub session_id: String,
+    pub clarify_id: String,
+    pub question: String,
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub context: String,
+    #[serde(default = "default_true")]
+    pub allow_freeform: bool,
+}
+
+/// Parameters for `session/clarifyResponse` sent from client to server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClarifyResponseParams {
+    pub clarify_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    pub answer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_option: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
+}
+
+/// Response returned from `session/clarifyResponse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClarifyResponseResult {
+    pub clarify_id: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<bool>,
+}
+
 /// Parameters for `session/command` method request sent from client to server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1847,6 +2011,8 @@ pub struct SessionCommandResponse {
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SessionMode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

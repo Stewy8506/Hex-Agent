@@ -16,7 +16,8 @@ use tokio::time::timeout;
 
 use crate::error::AcpError;
 use crate::models::{
-    ApprovalDecisionParams, ApprovalDecisionResponse, CleanArtifactsParams, CleanArtifactsResponse,
+    ApprovalDecisionParams, ApprovalDecisionResponse, ClarifyResponseParams,
+    ClarifyResponseResult, CleanArtifactsParams, CleanArtifactsResponse,
     ClientInfo, CloudAuthStatus, CloudDevice,
     CloudDevicesList, CloudFlags, CloudRevokeResult, CloudUpdatePlan, ConfigGetResponse,
     ConfigSetResponse, GcPreviewResponse, InitializeParams, InitializeResponse,
@@ -25,7 +26,7 @@ use crate::models::{
     ProviderEndpointMutationResponse, ProvidersListResponse, RequestId, SessionCancelParams,
     SessionCancelResponse, SessionCommandParams, SessionCommandResponse, SessionDeleteResponse,
     SessionFlagResponse, SessionListItem, SessionListResponse, SessionLoadParams,
-    SessionLoadResponse, SessionNewParams, SessionNewResponse, SessionPromptParams,
+    SessionLoadResponse, SessionMode, SessionNewParams, SessionNewResponse, SessionPromptParams,
     SessionPromptResponse, SessionRenameResponse, SessionSubagentsParams, SessionSubagentsResponse,
     StorageBreakdownResponse, SubagentInfo, TeamActivityMutation, TeamActivityStatus,
     TeamApprovalRespondParams,
@@ -611,10 +612,21 @@ impl AcpClient {
         cwd: Option<&str>,
         model: Option<&str>,
     ) -> Result<SessionNewResponse, AcpError> {
+        self.session_new_with_mode(cwd, model, None).await
+    }
+
+    /// Create a new editor session with an explicit initial [`SessionMode`].
+    pub async fn session_new_with_mode(
+        &self,
+        cwd: Option<&str>,
+        model: Option<&str>,
+        mode: Option<SessionMode>,
+    ) -> Result<SessionNewResponse, AcpError> {
         let params = SessionNewParams {
             cwd: cwd.map(|s| s.to_string()),
             root_uri: None,
             model: model.map(|s| s.to_string()),
+            mode,
         };
         self.send_request("session/new", params).await
     }
@@ -1364,6 +1376,24 @@ impl AcpClient {
             args: args.map(|s| s.to_string()),
         };
         self.send_request("session/command", params).await
+    }
+
+    /// Switch the session's active execution mode (`plan` | `agent` | `code`).
+    pub async fn session_set_mode(
+        &self,
+        session_id: &str,
+        mode: SessionMode,
+    ) -> Result<SessionCommandResponse, AcpError> {
+        self.session_command(session_id, "/mode", Some(mode.as_str()))
+            .await
+    }
+
+    /// Deliver an operator answer to a pending `session/clarifyRequest`.
+    pub async fn session_clarify_response(
+        &self,
+        params: ClarifyResponseParams,
+    ) -> Result<ClarifyResponseResult, AcpError> {
+        self.send_request("session/clarifyResponse", params).await
     }
 
     pub async fn session_tool_result(

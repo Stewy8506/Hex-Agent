@@ -839,3 +839,186 @@ fn test_approval_decision_response_typed_outcome_and_legacy_shape() {
     assert_eq!(resp.lease_id, None);
     assert_eq!(resp.lease_ttl_seconds, None);
 }
+
+#[test]
+fn test_session_mode_prompt_and_command_roundtrip() {
+    use hex_protocol::models::{SessionCommandResponse, SessionMode, SessionPromptParams};
+
+    assert_eq!(SessionMode::parse("PLAN"), Some(SessionMode::Plan));
+    assert_eq!(SessionMode::parse("ask"), Some(SessionMode::Plan));
+    assert_eq!(SessionMode::Plan.next(), SessionMode::Agent);
+    assert_eq!(SessionMode::Agent.next(), SessionMode::Code);
+    assert_eq!(SessionMode::Code.next(), SessionMode::Plan);
+
+    let prompt = SessionPromptParams::new_text("ses_1", "Plan this change").with_mode(SessionMode::Plan);
+    let prompt_json = serde_json::to_value(&prompt).unwrap();
+    assert_eq!(prompt_json["mode"], "plan");
+    let decoded_prompt: SessionPromptParams = serde_json::from_value(prompt_json).unwrap();
+    assert_eq!(decoded_prompt.mode, Some(SessionMode::Plan));
+
+    let cmd_raw = serde_json::json!({
+        "sessionId": "ses_1",
+        "command": "/mode",
+        "output": "Switched to plan mode",
+        "isError": false,
+        "mode": "plan"
+    });
+    let cmd: SessionCommandResponse = serde_json::from_value(cmd_raw.clone()).unwrap();
+    assert_eq!(cmd.mode, Some(SessionMode::Plan));
+    assert_eq!(serde_json::to_value(cmd).unwrap(), cmd_raw);
+}
+
+#[test]
+fn test_session_update_planning_and_clarify_roundtrip() {
+    use hex_protocol::models::{
+        ClarifyRequestNotification, ClarifyResponseParams, ClarifyResponseResult, PlanArtifact,
+        SessionMode, SessionUpdateNotification, TodoItem, TodoStatus,
+    };
+
+    let raw_update = serde_json::json!({
+        "sessionId": "ses_1",
+        "updateType": "todo",
+        "mode": "plan",
+        "todos": [
+            {"id": "1", "task": "Inspect protocol", "status": "in_progress"},
+            {"id": "2", "content": "Write tests", "status": "pending", "parent": "1"}
+        ],
+        "plan": {
+            "path": ".hex/plans/2026-11-29-plan.md",
+            "title": "Plan Mode",
+            "markdown": "# Plan"
+        }
+    });
+    let update: SessionUpdateNotification = serde_json::from_value(raw_update).unwrap();
+    assert_eq!(update.mode, Some(SessionMode::Plan));
+    assert_eq!(
+        update.todos,
+        Some(vec![
+            TodoItem {
+                id: "1".into(),
+                content: "Inspect protocol".into(),
+                status: TodoStatus::InProgress,
+                parent: None,
+                updated_at: None,
+            },
+            TodoItem {
+                id: "2".into(),
+                content: "Write tests".into(),
+                status: TodoStatus::Pending,
+                parent: Some("1".into()),
+                updated_at: None,
+            },
+        ])
+    );
+    assert_eq!(
+        update.plan,
+        Some(PlanArtifact {
+            path: ".hex/plans/2026-11-29-plan.md".into(),
+            title: "Plan Mode".into(),
+            markdown: Some("# Plan".into()),
+        })
+    );
+
+    let clarify_req: ClarifyRequestNotification = serde_json::from_value(serde_json::json!({
+        "sessionId": "ses_1",
+        "clarifyId": "clr_1",
+        "question": "Where should plans live?",
+        "options": [".hex/plans/", ".hermes/plans/"],
+        "context": "Plan storage"
+    }))
+    .unwrap();
+    assert!(clarify_req.allow_freeform);
+    assert_eq!(clarify_req.options.len(), 2);
+
+    let clarify_resp = ClarifyResponseParams {
+        clarify_id: "clr_1".into(),
+        session_id: Some("ses_1".into()),
+        answer: ".hex/plans/".into(),
+        selected_option: Some(".hex/plans/".into()),
+        skipped: false,
+    };
+    let wire = serde_json::to_value(&clarify_resp).unwrap();
+    assert_eq!(wire["clarifyId"], "clr_1");
+    assert!(wire.get("skipped").is_none());
+
+    let result: ClarifyResponseResult = serde_json::from_value(serde_json::json!({
+        "clarifyId": "clr_1",
+        "status": "applied",
+        "applied": true
+    }))
+    .unwrap();
+    assert_eq!(result.applied, Some(true));
+}
+
+#[tokio::test]
+async fn test_client_session_set_mode_and_clarify_response_rpc() {
+    use hex_protocol::models::{ClarifyResponseParams, SessionMode};
+
+    let (client_read, mut server_write) = tokio::io::duplex(8192);
+    let (server_read, client_write) = tokio::io::duplex(8192);
+    let client = AcpClient::from_streams(client_read, client_write);
+
+    let server = tokio::spawn(async move {
+        let mut lines = BufReader::new(server_read).lines();
+
+        let line1 = lines.next_line().await.unwrap().unwrap();
+        let req1: JsonRpcRequest = serde_json::from_str(&line1).unwrap();
+        assert_eq!(req1.method, "session/command");
+        assert_eq!(
+            req1.params,
+            Some(serde_json::json!({
+                "sessionId": "ses_1",
+                "command": "/mode",
+                "args": "plan"
+            }))
+        );
+        let resp1 = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": req1.id,
+            "result": {
+                "sessionId": "ses_1",
+                "command": "/mode",
+                "output": "Active mode switched to: plan",
+                "isError": false,
+                "mode": "plan"
+            }
+        });
+        server_write
+            .write_all((resp1.to_string() + "\n").as_bytes())
+            .await
+            .unwrap();
+
+        let line2 = lines.next_line().await.unwrap().unwrap();
+        let req2: JsonRpcRequest = serde_json::from_str(&line2).unwrap();
+        assert_eq!(req2.method, "session/clarifyResponse");
+        let resp2 = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": req2.id,
+            "result": {
+                "clarifyId": "clr_1",
+                "status": "applied",
+                "applied": true
+            }
+        });
+        server_write
+            .write_all((resp2.to_string() + "\n").as_bytes())
+            .await
+            .unwrap();
+    });
+
+    let mode_res = client.session_set_mode("ses_1", SessionMode::Plan).await.unwrap();
+    assert_eq!(mode_res.mode, Some(SessionMode::Plan));
+
+    let clarify_res = client
+        .session_clarify_response(ClarifyResponseParams {
+            clarify_id: "clr_1".into(),
+            session_id: Some("ses_1".into()),
+            answer: ".hex/plans/".into(),
+            selected_option: Some(".hex/plans/".into()),
+            skipped: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(clarify_res.applied, Some(true));
+    server.await.unwrap();
+}
