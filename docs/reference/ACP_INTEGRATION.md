@@ -42,6 +42,8 @@ require('avante').setup({
 The **HEX Desktop Cockpit** (`Hex-App`) embeds an ACP client (`AcpBridge`) that spawns the Python engine as a local stdio subprocess:
 - Streaming deltas, tool start/complete updates, and authoritative turn completion are consumed through the canonical wire contract below; replayed fixtures in `tests/fixtures/acp_wire` keep the Python server and Rust clients in lockstep.
 - Operator approvals round-trip through `session/approvalDecision`. An optional integer `leaseTtlSeconds` (60–86,400) is validated by the runtime; allow-again decisions receive a task/session-bound exact-invocation lease. Cancellation uses `session/cancel` and the turn ends in the server-reported `cancelled` state. Remote Team approvals use a separate signed RBAC protocol.
+- Plan / Agent / Code mode is live-session state. New, reloaded, and restarted sessions default to Agent; cached desktop sessions preserve their current mode. Plan mode is read-only except for planning checklists and canonical Markdown artifacts under `.hex/plans/`.
+- Structured todo snapshots, durable plan cards, and blocking `session/clarifyRequest` / `session/clarifyResponse` exchanges keep planning state authoritative in the runtime. Plan cards support Copy, Open, Implement Plan, and Refine Plan; Open revalidates workspace confinement and rejects symlink escapes.
 - The end-to-end flow (connect, prompt, tool card, cancel, failure, session switching) is covered against a mock ACP server in `Hex-App/tests/test_chat_flow.rs`; the approval round-trip, including the 15-minute lease payload, is covered in `Hex-App/tests/test_desktop_integration.rs`.
 - Launch from the sibling desktop repository with `cd ../Hex-App && cargo run -p hex-desktop`; there is no `hex desktop` subcommand yet.
 
@@ -55,10 +57,15 @@ The Python server (`hex_cli/acp.py`) is the source of truth. Both Rust clients (
 | --- | --- | --- |
 | `agent_response` | `delta`: text chunk | Streamed assistant token/text delta. |
 | `tool` | `tool`: `{eventType, toolId, callId, durationMs, payload}` | Tool lifecycle. `eventType` is `start` (payload = arguments, truncated to 300 chars), `complete`, or `error`. `callId` correlates start/complete (`<toolId>_<ms>`). `durationMs` is set on completion. |
+| `mode` | `mode`: `Plan`/`Agent`/`Code` | Authoritative live-session mode change. |
+| `todo` | `todos`: `[{id, content, status, parent?, updatedAt?}]` | Authoritative replacement snapshot for the session checklist. |
+| `plan` | `plan`: `{path, title, markdown?}` | Durable Markdown artifact written under `.hex/plans/`. |
 | `stream_end` | `status`: `Ready` | Emitted after a streamed turn finishes. Terminal. |
 | `status` | `status`: `Ready`/`Completed`/`Cancelled`/`Failed`; optional `delta` (full answer when nothing streamed) | Turn status. Terminal when status is a completion state. |
 
 Operator approvals arrive as a separate notification method, `session/approvalRequest` (payload includes `approvalId`); clients respond with the `session/approvalDecision` request.
+
+Blocking clarification uses `session/clarifyRequest` with `{sessionId, clarifyId, question, options, context, allowFreeform}`. The owning client responds through `session/clarifyResponse` with `{sessionId, clarifyId, answer, selectedOption?, skipped}` and receives `{clarifyId, status, applied?}`. The runtime enforces session ownership, non-empty answers unless skipped, listed-option/freeform policy, conflicting answer/option rejection, and a 4,000-character limit. Timeout, cancellation, or a follow-up prompt releases the blocked tool with a skipped/superseded result.
 
 The final `session/prompt` response is authoritative: `{sessionId, status: "completed"|..., content: [{type: "text", text}], taskId}`. Clients must treat the response (not just notification timing) as turn completion.
 
@@ -76,6 +83,14 @@ python tests/client/test_acp_wire_contract.py --regenerate
 - **Conversation context.** Follow-up `session/prompt` turns carry prior dialogue (`constraints.conversation_history`, last 10 turns) into task execution, so the model sees the conversation, not just the latest prompt.
 - **Concurrent cancellation.** `session/prompt` executes on a worker thread while the stdio loop keeps reading. `session/cancel` during a turn sets the cooperative cancel flag, transitions the ledger task to `CANCELED`, and rolls back the uncommitted CoW layer; execution stops at the next tool/step/synthesis boundary. The turn then emits `updateType=status` with `status=Cancelled` and a final response with `status="cancelled"`. Cancellation is per-turn: the next prompt runs normally.
 - **Authoritative completion.** Clients seal a turn on `stream_end`, a terminal `status` (`Ready`/`Completed`/`Cancelled`/`Failed`), or the final `session/prompt` response — never on a delta-gap timer.
+
+### Planning modes and artifacts
+
+- `session/new` accepts `mode` (`plan`, `agent`, or `code`; `ask` aliases `plan`), and `session/prompt` carries the live mode in `constraints.mode` / `allowed_tools`. Mode is not persisted in ACP session metadata: new, reloaded, and restarted sessions default to Agent.
+- Plan mode filters model-visible tools and persists a gateway allowlist. Mutating tools, terminal execution, memory writes, and implementation delegation are denied; read-only inspection, planning todos, `.hex/plans/` artifacts, clarification, and researcher/planner delegation remain available.
+- `write_plan` atomically writes timestamped Markdown files only beneath `<workspace>/.hex/plans/`. Absolute paths, traversal, alternate roots, non-Markdown files, and symlink escapes are rejected.
+- `todo` updates replace the session checklist and use structured `{id, content, status, parent?, updatedAt?}` items. Session load hydrates the workspace checklist when present.
+- Clarification is blocking in every mode. The pending request is owned by its session; cancellation and follow-up prompts wake the waiter, and responses are validated before release.
 
 ---
 
@@ -97,8 +112,9 @@ hex acp
 ### Supported ACP Features:
 - Multi-turn conversational chat with live token streaming and durable session transcripts.
 - Workspace file reading and editing in isolated Copy-on-Write staging.
-- 24 slash commands through `session/command`, from the 53-command catalog shared with the console and TUI.
-- 77 JSON-RPC methods covering sessions, projects, providers, tool policy, configuration, maintenance, cloud services, personal sync, Teams, and the provider-key vault.
+- Slash commands through `session/command`, shared with the runtime command catalog.
+- JSON-RPC methods covering sessions, projects, providers, tool policy, configuration, maintenance, cloud services, personal sync, Teams, and the provider-key vault.
+- Live Plan / Agent / Code session modes, read-only Plan-mode enforcement, structured todos, durable `.hex/plans/` artifacts, and blocking clarification.
 - Interactive operator policy approvals for high-risk tool actions (R3/R4), including validated optional exact-invocation leases.
 - Project listing, creation, switching, and removal; provider credential/endpoint metadata management; Teams status, scopes, queue, approvals, replication health/pruning; and authenticated device-to-device vault push/pull/status/activation.
 - Provider credential and vault responses contain provider IDs, endpoints, and transfer metadata only—never secret values. The backend, telemetry, logs, and support bundles also never receive provider-key values.

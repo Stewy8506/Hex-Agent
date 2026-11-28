@@ -6,10 +6,10 @@
 
 ## Overview
 
-- **Protocol dialect:** JSON-RPC 2.0 over newline-delimited frames using HEX's ACP-style dialect (`protocolVersion: "2024-11-05"`), with streaming text/thought deltas, tool lifecycles, approval gates, paged history, model discovery, settings, projects, cloud accounts, Teams, and the provider-key vault.
+- **Protocol dialect:** JSON-RPC 2.0 over newline-delimited frames using HEX's ACP-style dialect (`protocolVersion: "2024-11-05"`), with streaming text/thought deltas, tool lifecycles, approval gates, Plan / Agent / Code session modes, structured todos, durable plan artifacts, blocking clarification, paged history, model discovery, settings, projects, cloud accounts, Teams, and the provider-key vault.
 - **Lossless notifications:** request/response multiplexing is separate from inbound notification fan-out. Consumers can use a broadcast feed or a byte-budgeted lossless `mpsc` queue with semaphore backpressure.
 - **Cross-language parity:** golden digests and replay fixtures cover canonical JSON shapes shared with `hex_cli/acp.py` and `cloud/team_mesh.py`.
-- **Typed client versus server inventory:** the Python ACP server dispatches 77 methods. `AcpClient` provides typed convenience methods for the surfaces listed below; additional server methods can be invoked through the generic request API.
+- **Typed client versus server inventory:** the Python ACP server dispatches the runtime method inventory. `AcpClient` provides typed convenience methods for the surfaces listed below; additional server methods can be invoked through the generic request API.
 
 ## Core Stack
 
@@ -54,8 +54,9 @@ crates/hex-protocol/
 ### Typed RPC Methods
 
 - **Lifecycle:** `initialize`, `ping`, `close`, `negotiated_contract`, `supports_feature`
-- **Sessions:** `session_new`, `session_load`, `session_load_paged`, `session_load_task_paged`, `session_list`, `session_rename`, `session_delete`, `session_archive`, `session_pin`, `session_models`
+- **Sessions:** `session_new`, `session_load`, `session_load_paged`, `session_load_task_paged`, `session_list`, `session_rename`, `session_delete`, `session_archive`, `session_pin`, `session_models`, `session_set_mode`
 - **Turns and history:** `session_prompt`, `session_prompt_params`, `session_prompt_paged`, `session_prompt_with_attachments`, `session_cancel`, `session_command`, `session_history`, `session_history_content`, `session_tool_result`, `session_subagents`
+- **Clarification:** `session_clarify_response`
 - **Approvals and tools:** `session_approval_decision`, `session_approval_decision_with_ttl`, `tools_list`, `tools_call`, `tools_policy_get`, `tools_policy_set`
 - **Configuration and providers:** `config_get`, `config_set`, `providers_list`, `set_provider_credential`, `delete_provider_credential`, `set_provider_endpoint`
 - **Projects:** `project_list`, `project_add`, `project_switch`, `project_remove`
@@ -77,10 +78,15 @@ The Python server additionally exposes personal sync, signaling, telemetry, supp
 - `Role`, `ContentBlock`, `Message`, `SessionStatus`
 - `ClientInfo`, `ClientCapabilities`, `InitializeParams`, `ServerInfo`, `ServerCapabilities`, `InitializeResponse`
 - Session create/load/history/paging/prompt/cancel/list/mutation models
-- `SessionUpdateNotification`: `agent_response`, `agent_thought`, `tool`, `stream_end`, and terminal `status`, with optional `SessionUsage`
+- `SessionMode`: lowercase `plan`, `agent`, and `code`, with `ask` accepted as a Plan alias and Agent as the default
+- `SessionUpdateNotification`: `agent_response`, `agent_thought`, `tool`, `stream_end`, and terminal `status`, with optional `SessionUsage`, `mode`, `todos`, and `plan`
+- `TodoItem`, `TodoStatus`, and `PlanArtifact` provide typed planning snapshots
+- `ClarifyRequestNotification`, `ClarifyResponseParams`, and `ClarifyResponseResult` for blocking clarification
 - `ToolUpdate`: nested start/complete/error lifecycle, duration, payload, and optional diff
 - `ApprovalRequestNotification`, `ApprovalDecisionParams`, `ApprovalDecisionResponse`
 - `SessionCommand*`, `ToolResultPage*`, `SubagentInfo`, `SessionSubagentsResponse`
+
+Session mode is live-session state: `session/new`, `session/load`, and restarted sessions default to Agent, while prompts carry the selected mode and `session/update` announces runtime changes. Todo and plan fields are session-scoped structured snapshots/artifacts; plan paths are confined to `.hex/plans/*.md` by the runtime. `session/clarifyRequest` is a server notification that blocks the turn until the owning session answers through `session/clarifyResponse`, skips, times out, is canceled, or is superseded.
 
 ### Configuration, Providers, and Tools
 
