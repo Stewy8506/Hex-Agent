@@ -12,6 +12,7 @@ from unittest.mock import patch, MagicMock
 from harness_core.storage.db import LedgerStore
 from harness_core.gateway import PolicyBlockedError, ToolGateway
 from harness_core.core.models import RiskClass, TaskSubmitRequest
+from harness_core.core.subagent import SubagentManager
 
 
 class TestGatewayTools(unittest.TestCase):
@@ -22,6 +23,11 @@ class TestGatewayTools(unittest.TestCase):
         self.db_path = Path(self.temp_dir) / "ledger.db"
         self.ledger = LedgerStore(self.db_path)
         self.gateway = ToolGateway(self.ledger)
+        self.gateway.subagent_manager = SubagentManager(
+            ledger=self.ledger,
+            gateway=self.gateway,
+            demo_mode=True,
+        )
 
     def tearDown(self) -> None:
         self.ledger.close()
@@ -72,7 +78,12 @@ class TestGatewayTools(unittest.TestCase):
         # 1. Delegate tool call
         del_res = self.gateway._tool_delegate(
             self.workspace_dir,
-            {"goal": "Research caching strategies", "role": "researcher", "wait": True},
+            {
+                "goal": "Research caching strategies",
+                "role": "researcher",
+                "wait": True,
+                "task_id": "tsk_gateway_tools",
+            },
         )
         self.assertTrue(del_res["ok"])
         subagent_id = del_res["result"]["subagent_id"]
@@ -244,17 +255,33 @@ class TestGatewayTools(unittest.TestCase):
         self.assertEqual(len(res_clear["todos"]), 0)
 
     def test_clarify(self) -> None:
-        """Test clarify structured question prompting."""
+        """Test clarify forwards structured questions to an interactive bridge."""
+        bridge = MagicMock()
+        bridge.request_clarification.return_value = {
+            "ok": True,
+            "answer": "PostgreSQL",
+            "clarification_needed": False,
+        }
+        self.gateway.clarify_bridge = bridge
+
         res = self.gateway.tools["clarify"].handler(
             self.workspace_dir,
             {
-                "question": "Which database engine should be used?",
+                "question": "Which database engine should we use?",
                 "options": ["PostgreSQL", "SQLite"],
+                "context": "Choose the primary datastore.",
+                "allow_freeform": False,
             },
         )
         self.assertTrue(res["ok"])
-        self.assertTrue(res["clarification_needed"])
-        self.assertEqual(res["options"], ["PostgreSQL", "SQLite"])
+        self.assertEqual(res["answer"], "PostgreSQL")
+        bridge.request_clarification.assert_called_once_with(
+            task_id=getattr(self.gateway._tool_context, "task_id", None),
+            question="Which database engine should we use?",
+            options=["PostgreSQL", "SQLite"],
+            context="Choose the primary datastore.",
+            allow_freeform=False,
+        )
 
     def test_memory_crud(self) -> None:
         """Test memory set, get, list, and delete operations."""

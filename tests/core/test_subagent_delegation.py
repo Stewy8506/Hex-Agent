@@ -207,6 +207,7 @@ class TestSubagentDelegation(unittest.TestCase):
                 "goal": "Audit security vulnerabilities",
                 "role": "reviewer",
                 "wait": True,
+                "task_id": "tsk_gateway_sync",
             },
         )
         self.assertTrue(res["ok"])
@@ -221,6 +222,7 @@ class TestSubagentDelegation(unittest.TestCase):
                 "goal": "Long running task",
                 "role": "tester",
                 "wait": False,
+                "task_id": "tsk_gateway_async",
             },
         )
         self.assertTrue(async_res["ok"])

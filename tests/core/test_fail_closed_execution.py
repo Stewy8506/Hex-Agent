@@ -67,7 +67,13 @@ class TestSubagentFailClosed(unittest.TestCase):
     def test_gateway_delegate_no_router_fails(self) -> None:
         self._manager()
         res = self.gateway._tool_delegate(
-            self.ws, {"goal": "Audit security", "role": "reviewer", "wait": True}
+            self.ws,
+            {
+                "goal": "Audit security",
+                "role": "reviewer",
+                "wait": True,
+                "task_id": "tsk_b11_gateway",
+            },
         )
         self.assertEqual(res["status"], "failed")
         self.assertEqual(res["result"]["status"], "failed")
