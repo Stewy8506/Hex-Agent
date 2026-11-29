@@ -344,7 +344,7 @@ class RegistryClient:
                 bundle_root = entries[0]
             scan_report = None
             if manifest["kind"] == "skill" or (bundle_root / "SKILL.md").is_file():
-                from cognition.skillspector import SkillSpectorScanner
+                from harness_core.cognition.skillspector import SkillSpectorScanner
 
                 scan_report = SkillSpectorScanner().scan_bundle(bundle_root)
                 if scan_report.gate_decision != "ALLOW":

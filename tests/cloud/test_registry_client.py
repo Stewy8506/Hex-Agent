@@ -235,7 +235,7 @@ class RegistryClientTests(unittest.TestCase):
         report.to_dict.return_value = {"gate_decision": "ALLOW"}
         with patch.object(self.client, "install_manifest", return_value=self._payload(safe_data)), patch.object(
             self.client, "download_artifact", return_value=safe_data
-        ), patch("cognition.skillspector.SkillSpectorScanner.scan_bundle", return_value=report):
+        ), patch("harness_core.cognition.skillspector.SkillSpectorScanner.scan_bundle", return_value=report):
             result = self.client.install_package("safe-skill", destination)
         self.assertTrue((destination / "SKILL.md").is_file())
         self.assertEqual(result["local_scan"]["gate_decision"], "ALLOW")
@@ -248,7 +248,7 @@ class RegistryClientTests(unittest.TestCase):
                 report.gate_decision = decision
                 with patch.object(self.client, "install_manifest", return_value=self._payload(safe_data)), patch.object(
                     self.client, "download_artifact", return_value=safe_data
-                ), patch("cognition.skillspector.SkillSpectorScanner.scan_bundle", return_value=report):
+                ), patch("harness_core.cognition.skillspector.SkillSpectorScanner.scan_bundle", return_value=report):
                     with self.assertRaisesRegex(RegistryError, decision):
                         self.client.install_package("safe-skill", blocked)
                 self.assertFalse(blocked.exists())
