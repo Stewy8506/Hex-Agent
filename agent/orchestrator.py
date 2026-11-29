@@ -1604,8 +1604,9 @@ class HarnessOrchestrator:
                     prompt=prompt_str,
                     task_class="title",
                     risk_class="R0",
+                    system_prompt='Generate a 3 to 5 word title as JSON: {"title": "..."}. Output JSON only.',
                     workspace_dir=effective_ws,
-                    max_tokens=64,
+                    max_tokens=512,
                     messages=messages,
                     compress_logs=False,
                 )
