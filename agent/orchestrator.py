@@ -1112,6 +1112,7 @@ class HarnessOrchestrator:
         resume_from_task_id: str | None = None,
         stream_callback: Callable[[str], None] | None = None,
         tool_callback: Callable[..., None] | None = None,
+        title_callback: Callable[[str], None] | None = None,
         conversation_history: list[dict[str, Any]] | None = None,
         conversation_id: str | None = None,
         surface: str = "tui",
@@ -1553,6 +1554,10 @@ class HarnessOrchestrator:
                     data.get("output"),
                     int(data.get("duration_ms") or 0),
                 )
+            elif event_type == "session_title" and title_callback is not None:
+                title_txt = str(data.get("title") or "").strip()
+                if title_txt:
+                    title_callback(title_txt)
 
         effective_moa_cfg = moa_config if moa_config is not None else getattr(self, "moa_config", None)
         react_cfg = ReActConfig(
@@ -1561,7 +1566,7 @@ class HarnessOrchestrator:
             moa_config=effective_moa_cfg,
             mode=clean_mode,
             allowed_tools=allowed_tools,
-            on_event=_on_react_event if (stream_callback or tool_callback) else None,
+            on_event=_on_react_event if (stream_callback or tool_callback or title_callback) else None,
         )
 
         # Wire ContextCompactor from router if available
@@ -1581,6 +1586,44 @@ class HarnessOrchestrator:
             if len(goal) > max_chars:
                 goal = elide_middle(goal, head_chars=max_chars // 2, tail_chars=max_chars // 2)
 
+        def _title_model_caller(messages: list[dict[str, Any]]) -> str:
+            router = getattr(self, "router", None)
+            if router is None:
+                return ""
+            cloud_provider = getattr(router, "cloud_provider", None)
+            if cloud_provider is None or not hasattr(cloud_provider, "is_available"):
+                return ""
+            try:
+                if not cloud_provider.is_available():
+                    return ""
+            except Exception:
+                return ""
+            prompt_str = ReActLoop._format_messages_to_prompt(messages)
+            try:
+                _, model_resp = router.execute_routed_request(
+                    prompt=prompt_str,
+                    task_class="title",
+                    risk_class="R0",
+                    workspace_dir=effective_ws,
+                    max_tokens=64,
+                    messages=messages,
+                    compress_logs=False,
+                )
+                return (getattr(model_resp, "text", "") or "").strip() if model_resp else ""
+            except Exception:
+                return ""
+
+        title_synthesizer = None
+        try:
+            from harness_core.cognition.title_synthesizer import SessionTitleSynthesizer
+            title_synthesizer = SessionTitleSynthesizer(
+                model_caller=_title_model_caller,
+                router=getattr(self, "router", None),
+                ledger=self.ledger,
+            )
+        except Exception:
+            title_synthesizer = None
+
         loop = ReActLoop(
             model_caller=_react_model_caller,
             moa_caller=_moa_route_caller,
@@ -1589,13 +1632,21 @@ class HarnessOrchestrator:
             config=react_cfg,
             ledger=self.ledger,
             context_compactor=compactor,
+            title_synthesizer=title_synthesizer,
             cancel_check=lambda: self.is_cancel_requested(active_task_id),
             dialogue_turn_base=dialogue_turn_base,
+            on_title_ready=lambda _tid, title: _on_react_event(
+                "session_title",
+                {"task_id": active_task_id, "title": title},
+            ),
         )
 
         loop_prompt = build_plan_turn_directive(goal) if clean_mode == "plan" else goal
         session_res = loop.run(
-            prompt=loop_prompt, task_id=active_task_id, initial_messages=initial_messages or None
+            prompt=loop_prompt,
+            task_id=active_task_id,
+            initial_messages=initial_messages or None,
+            title_prompt=goal,
         )
 
         # Record completion in ledger
@@ -1816,6 +1867,7 @@ class HarnessOrchestrator:
                     mode=str(task.get("mode") or "agent"),
                     stream_callback=kwargs.get("stream_callback"),
                     tool_callback=kwargs.get("tool_callback"),
+                    title_callback=kwargs.get("title_callback"),
                     conversation_history=constraints.get("conversation_history") or [],
                     conversation_id=constraints.get("conversation_id"),
                     surface=str(constraints.get("surface") or "tui"),

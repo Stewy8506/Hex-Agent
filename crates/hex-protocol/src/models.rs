@@ -1855,6 +1855,8 @@ pub struct SessionUpdateNotification {
     pub todos: Option<Vec<TodoItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<PlanArtifact>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// Token usage of the completed turn, attached by the Python runtime to the

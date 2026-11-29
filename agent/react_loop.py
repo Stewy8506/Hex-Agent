@@ -207,10 +207,13 @@ class ReActLoop:
         cancel_check: Callable[[], bool] | None = None,
         moa_caller: Callable[..., Any] | None = None,
         dialogue_turn_base: int = 0,
+        on_title_ready: Callable[[str, str], None] | None = None,
     ) -> None:
         self.model_caller = model_caller
         self.gateway = gateway
         self._cancel_check = cancel_check
+        self._on_title_ready = on_title_ready
+        self._title_prompt: str | None = None
         self.workspace_root = Path(workspace_root).resolve() if workspace_root else None
         self.config = config or ReActConfig()
         self.ledger = ledger
@@ -1326,7 +1329,12 @@ class ReActLoop:
         """Schedule background LLM title synthesis after turn 1 completion."""
         if turn_index == 1 and self.title_synthesizer and self.ledger and task_id:
             try:
-                self.title_synthesizer.synthesize_async(task_id=task_id, prompt=prompt)
+                title_prompt = self._title_prompt or prompt
+                self.title_synthesizer.synthesize_async(
+                    task_id=task_id,
+                    prompt=title_prompt,
+                    on_title_ready=self._on_title_ready,
+                )
             except Exception:
                 pass
 
@@ -1605,12 +1613,14 @@ class ReActLoop:
         task_id: str = "task_react",
         initial_messages: list[dict[str, Any]] | None = None,
         session_id: str | None = None,
+        title_prompt: str | None = None,
     ) -> ReActSessionResult:
         """Execute the multi-turn ReAct loop synchronously."""
         if session_id:
             self.session_id = session_id
         self.active_task_id = task_id
         self._active_prompt = prompt
+        self._title_prompt = title_prompt
         self.retry_count = 0
         self.turn_repair_count = 0
         self.repair_attempts = 0

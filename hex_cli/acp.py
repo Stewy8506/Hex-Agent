@@ -2573,11 +2573,37 @@ class ACPServer:
                 },
             })
 
-        exec_res = self.orchestrator.execute_task(
-            task_id,
-            stream_callback=stream_cb,
-            tool_callback=tool_cb,
-        )
+        def title_cb(new_title: str) -> None:
+            cleaned = str(new_title or "").strip()[:120]
+            if not cleaned:
+                return
+            sess.title = cleaned
+            self._emit({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": sess.session_id,
+                    "updateType": "title",
+                    "title": cleaned,
+                },
+            })
+
+        import inspect
+        exec_kwargs: dict[str, Any] = {
+            "stream_callback": stream_cb,
+            "tool_callback": tool_cb,
+        }
+        try:
+            sig = inspect.signature(self.orchestrator.execute_task)
+            if "title_callback" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD
+                for p in sig.parameters.values()
+            ):
+                exec_kwargs["title_callback"] = title_cb
+        except Exception:
+            pass
+
+        exec_res = self.orchestrator.execute_task(task_id, **exec_kwargs)
         # Any buffered tail (split tags or an unterminated thought) must land
         # before the stream_end notification below.
         flush_splitter()
