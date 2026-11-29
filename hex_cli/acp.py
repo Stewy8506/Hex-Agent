@@ -3365,25 +3365,66 @@ class ACPServer:
             for row in ledger.list_extensions()
         }
         skills = []
+        seen_names: set[str] = set()
+        seen_paths: set[Path] = set()
         for skill in ledger.list_skills():
+            path = Path(str(skill.get("disk_path") or "")).resolve()
+            seen_paths.add(path)
+            name = str(skill.get("name") or skill.get("skill_id") or "")
+            if name:
+                seen_names.add(name.lower())
             if status is not None and skill.get("status") != status:
                 continue
-            path = Path(str(skill.get("disk_path") or "")).resolve()
             owner = next(
-                (name for name, root in extension_roots.items() if path.is_relative_to(root)),
+                (item_name for item_name, root in extension_roots.items() if path.is_relative_to(root)),
                 None,
             )
             if extension_id is not None and owner != extension_id:
                 continue
             skills.append({
                 "id": skill["skill_id"],
-                "name": skill["name"],
+                "name": name,
                 "description": skill.get("description", ""),
                 "status": skill.get("status", "candidate"),
                 "riskClass": skill.get("risk_class", "R1"),
                 "bundleSha256": skill.get("bundle_sha256"),
                 "extensionId": owner,
             })
+        if extension_id is None and status in (None, "active"):
+            try:
+                from harness_core.resources import bundled_skills_dir
+                from harness_core.cognition.skillspector import parse_skill_frontmatter
+
+                builtin_dir = bundled_skills_dir()
+                if builtin_dir.is_dir():
+                    for skill_file in sorted(builtin_dir.rglob("SKILL.md")):
+                        skill_root = skill_file.parent.resolve()
+                        if skill_root in seen_paths or skill_file.resolve() in seen_paths:
+                            continue
+                        try:
+                            text = skill_file.read_text(encoding="utf-8", errors="replace")
+                            fm, _ = parse_skill_frontmatter(text)
+                        except OSError:
+                            fm = {}
+                        name = str(fm.get("name") or skill_file.parent.name).strip()
+                        if not name or name.lower() in seen_names:
+                            continue
+                        seen_names.add(name.lower())
+                        desc = " ".join(str(fm.get("description") or "").split())
+                        if len(desc) > 280:
+                            desc = desc[:279].rstrip() + "…"
+                        risk = str(fm.get("risk_class") or "R1").strip() or "R1"
+                        skills.append({
+                            "id": f"builtin:{name}",
+                            "name": name,
+                            "description": desc,
+                            "status": "active",
+                            "riskClass": risk,
+                            "bundleSha256": None,
+                            "extensionId": None,
+                        })
+            except Exception:
+                pass
         return {"skills": skills, "revision": runtime.revision}
 
     @staticmethod

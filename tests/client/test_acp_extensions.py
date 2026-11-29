@@ -102,6 +102,10 @@ class TestAcpExtensions(unittest.TestCase):
         self.assertTrue(enabled["result"]["extension"]["enabled"])
         skills = self.request("skills/list", {"extensionId": extension_id, "status": "active"})
         self.assertEqual([item["id"] for item in skills["result"]["skills"]], ["skl_acp-extension"])
+        all_skills = self.request("skills/list", {})
+        self.assertTrue(
+            any(item["id"].startswith("builtin:") for item in all_skills["result"]["skills"])
+        )
 
         listed = self.request("extensions/list")["result"]
         self.assertEqual(listed["extensions"][0]["secretCount"], 1)
