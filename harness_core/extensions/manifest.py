@@ -174,6 +174,18 @@ def load_manifest(root: Path | str) -> dict[str, Any]:
         raise ExtensionManifestError("Extension homepage must be an HTTP(S) URL.")
     manifest["license"] = str(manifest.get("license", "")).strip()[:100]
     manifest["category"] = str(manifest.get("category", "Tools & Automation")).strip()[:80]
+    icon_rel = manifest.get("icon")
+    if icon_rel is not None:
+        if not isinstance(icon_rel, str) or not _relative_pattern(icon_rel.strip()):
+            raise ExtensionManifestError("Extension icon must be a relative path inside the bundle.")
+        icon_clean = icon_rel.strip()
+        if Path(icon_clean).suffix.lower() not in {".png", ".svg", ".webp", ".jpg", ".jpeg", ".ico"}:
+            raise ExtensionManifestError("Extension icon must be a PNG, SVG, WebP, JPG, or ICO asset.")
+        resolved_icon = (root / icon_clean).resolve()
+        if resolved_icon.is_file() and not resolved_icon.is_symlink() and resolved_icon.is_relative_to(root.resolve()):
+            manifest["icon"] = icon_clean
+        else:
+            manifest.pop("icon", None)
 
     permissions = manifest.get("permissions", [])
     if not isinstance(permissions, list) or any(not isinstance(p, str) for p in permissions):

@@ -61,9 +61,15 @@ class MarketplaceEntry:
     installable: bool
     unavailable_reason: str = ""
     updated_at: str = ""
+    icon_url: str = ""
+    icon_path: str = ""
+    icon_slug: str = ""
+    verified: bool = False
+    featured: bool = False
+    section: str = ""
 
     def public(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "id": self.id,
             "name": self.name,
             "description": self.description,
@@ -76,7 +82,18 @@ class MarketplaceEntry:
             "installable": self.installable,
             "unavailableReason": self.unavailable_reason,
             "updatedAt": self.updated_at,
+            "verified": self.verified,
+            "featured": self.featured,
         }
+        if self.icon_url:
+            payload["iconUrl"] = self.icon_url
+        if self.icon_path:
+            payload["iconPath"] = self.icon_path
+        if self.icon_slug:
+            payload["iconSlug"] = self.icon_slug
+        if self.section:
+            payload["section"] = self.section
+        return payload
 
 
 def _public_addresses(hostname: str, port: int) -> list[str]:
@@ -409,14 +426,23 @@ class RegistryClient:
             if manifest["id"] in seen_ids:
                 continue
             seen_ids.add(manifest["id"])
+            icon_url = _extract_server_icon_url(server)
+            icon_slug = _infer_icon_slug(
+                manifest["id"], manifest["name"], manifest["homepage"], manifest["description"]
+            )
+            category = _classify_category(
+                manifest["id"], manifest["name"], manifest["description"], manifest["category"]
+            )
+            verified = bool(icon_url or manifest["author"].startswith(("io.github.", "com.")))
             entries.append(MarketplaceEntry(
                 id=manifest["id"], name=manifest["name"], description=manifest["description"],
                 version=manifest["version"], author=manifest["author"], homepage=manifest["homepage"],
-                category=manifest["category"], permissions=manifest["permissions"],
+                category=category, permissions=manifest["permissions"],
                 source={"kind": "mcp-registry", "registryUrl": self.base_url,
                         "serverName": manifest["registry"]["serverName"], "version": manifest["version"]},
                 installable=not reason, unavailable_reason=reason,
-                updated_at=updated_at,
+                updated_at=updated_at, icon_url=icon_url, icon_slug=icon_slug,
+                verified=verified, featured=bool(icon_url and not reason),
             ))
         next_cursor = metadata.get("nextCursor")
         if next_cursor is not None and (not isinstance(next_cursor, str) or len(next_cursor) > 4096):
@@ -688,15 +714,430 @@ def atomic_write_json(path: Path, value: dict[str, Any]) -> None:
             os.unlink(temporary)
 
 
+_MAX_ICON_BYTES = 256 * 1024
+_ICON_MAGIC_EXT = {
+    b"\x89PNG\r\n\x1a\n": ".png",
+    b"\xff\xd8\xff": ".jpg",
+    b"GIF87a": ".gif",
+    b"GIF89a": ".gif",
+    b"\x00\x00\x01\x00": ".ico",
+}
+_ICON_SLUG_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("github", ("github", "octokit")),
+    ("gitlab", ("gitlab",)),
+    ("linear", ("linear",)),
+    ("jira", ("jira", "atlassian", "confluence")),
+    ("slack", ("slack",)),
+    ("discord", ("discord",)),
+    ("telegram", ("telegram",)),
+    ("notion", ("notion",)),
+    ("figma", ("figma",)),
+    ("blender", ("blender",)),
+    ("postgres", ("postgres", "postgresql", "pgvector", "neon")),
+    ("sqlite", ("sqlite",)),
+    ("redis", ("redis", "upstash")),
+    ("supabase", ("supabase",)),
+    ("playwright", ("playwright", "browser-use")),
+    ("sentry", ("sentry",)),
+    ("docker", ("docker", "container")),
+    ("kubernetes", ("kubernetes", "k8s", "helm")),
+    ("cloudflare", ("cloudflare", "workers")),
+    ("vercel", ("vercel", "nextjs")),
+    ("aws", ("amazonaws", "aws-", "aws ")),
+    ("stripe", ("stripe",)),
+    ("context7", ("context7",)),
+    ("huggingface", ("huggingface", "hugging face")),
+    ("filesystem", ("filesystem", "file-system")),
+    ("memory", ("memory", "knowledge-graph")),
+)
+
+
+def _extract_server_icon_url(server: dict[str, Any]) -> str:
+    icons = server.get("icons")
+    if not isinstance(icons, list):
+        return ""
+    candidates: list[tuple[int, str]] = []
+    for item in icons:
+        if not isinstance(item, dict):
+            continue
+        src = item.get("src")
+        if not isinstance(src, str):
+            continue
+        try:
+            url = validate_public_https_url(src.strip(), resolve=False)
+        except MarketplaceError:
+            continue
+        mime = str(item.get("mimeType") or "").lower()
+        theme = str(item.get("theme") or "").lower()
+        score = 0
+        if "png" in mime or url.lower().endswith(".png"):
+            score += 4
+        elif "webp" in mime or url.lower().endswith(".webp"):
+            score += 3
+        elif "svg" in mime or url.lower().endswith(".svg"):
+            score += 2
+        if theme == "dark":
+            score += 2
+        candidates.append((score, url))
+    if not candidates:
+        return ""
+    candidates.sort(key=lambda pair: pair[0], reverse=True)
+    return candidates[0][1]
+
+
+def _infer_icon_slug(ext_id: str, name: str, homepage: str = "", description: str = "") -> str:
+    haystack = f"{ext_id} {name} {homepage} {description}".lower()
+    for slug, tokens in _ICON_SLUG_PATTERNS:
+        if any(token in haystack for token in tokens):
+            return slug
+    return ""
+
+
+def _classify_category(ext_id: str, name: str, description: str, raw_category: str = "") -> str:
+    canonical = {
+        "version control": "Version control",
+        "databases": "Databases",
+        "database & analytics": "Databases",
+        "testing": "Testing",
+        "security & testing": "Testing",
+        "deploy": "Deploy",
+        "docs": "Docs",
+        "messaging": "Messaging",
+        "im": "Messaging",
+        "design": "Design",
+        "visual design": "Design",
+        "tools & automation": "Tools & Automation",
+        "productivity": "Tools & Automation",
+    }
+    if raw_category and raw_category.strip().lower() in canonical:
+        return canonical[raw_category.strip().lower()]
+    text = f"{ext_id} {name} {description}".lower()
+    if any(k in text for k in ("github", "gitlab", "git ", "pull request", "branch", "commit")):
+        return "Version control"
+    if any(k in text for k in ("postgres", "mysql", "sqlite", "supabase", "redis", "sql", "database", "query")):
+        return "Databases"
+    if any(k in text for k in ("playwright", "jest", "pytest", "sentry", "test", "trace", "error", "debug")):
+        return "Testing"
+    if any(k in text for k in ("docker", "kubernetes", "vercel", "cloudflare", "deploy", "aws", "cloud")):
+        return "Deploy"
+    if any(k in text for k in ("docs", "documentation", "context7", "notion", "wiki", "markdown")):
+        return "Docs"
+    if any(k in text for k in ("slack", "discord", "telegram", "email", "chat", "message", "feishu", "wechat")):
+        return "Messaging"
+    if any(k in text for k in ("figma", "blender", "design", "ui", "canvas", "3d", "image")):
+        return "Design"
+    return "Tools & Automation"
+
+
+def cache_icon(url: str, cache_dir: Path | None = None, timeout: float = 4.0) -> str:
+    """Safely download and cache a remote HTTPS extension icon via pinned IP validation."""
+    try:
+        validated = validate_public_https_url(url, resolve=False)
+    except MarketplaceError:
+        return ""
+    target_dir = cache_dir or (Path.home() / ".hex" / "cache" / "extension-icons")
+    digest = hashlib.sha256(validated.encode("utf-8")).hexdigest()[:32]
+    for ext in (".png", ".webp", ".jpg", ".gif", ".ico", ".svg"):
+        existing = target_dir / f"{digest}{ext}"
+        if existing.is_file() and existing.stat().st_size > 0:
+            return str(existing)
+    try:
+        parsed = urlsplit(validated)
+        port = parsed.port or 443
+        addresses = _public_addresses(parsed.hostname or "", port)
+        target = parsed.path or "/"
+        if parsed.query:
+            target += "?" + parsed.query
+        conn = _PinnedHTTPSConnection(parsed.hostname or "", port, addresses, timeout)
+        try:
+            conn.request("GET", target, headers={"User-Agent": "HEX-Extensions/1", "Accept": "image/*"})
+            resp = conn.getresponse()
+            if resp.status != 200:
+                return ""
+            length = resp.getheader("Content-Length")
+            if length is not None and (not length.isdigit() or int(length) > _MAX_ICON_BYTES):
+                return ""
+            data = resp.read(_MAX_ICON_BYTES + 1)
+        finally:
+            conn.close()
+        if not data or len(data) > _MAX_ICON_BYTES:
+            return ""
+        ext = ""
+        for magic, candidate_ext in _ICON_MAGIC_EXT.items():
+            if data.startswith(magic):
+                ext = candidate_ext
+                break
+        if not ext and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+            ext = ".webp"
+        if not ext:
+            head = data[:512].lstrip().lower()
+            if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in head):
+                ext = ".svg"
+        if not ext:
+            return ""
+        target_dir.mkdir(parents=True, exist_ok=True)
+        dest = target_dir / f"{digest}{ext}"
+        dest.write_bytes(data)
+        return str(dest)
+    except Exception:
+        return ""
+
+
+_CURATED_CATALOG: tuple[dict[str, Any], ...] = (
+    {
+        "id": "io.github.github.github-mcp-server",
+        "name": "GitHub",
+        "description": "Branches, pull requests, issues, and code reviews directly from agent sessions.",
+        "version": "1.0.0",
+        "author": "github",
+        "homepage": "https://github.com/github/github-mcp-server",
+        "category": "Version control",
+        "permissions": ["mcp:http", "secrets"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "io.github.github/github-mcp-server", "version": "latest"},
+        "installable": True,
+        "icon_slug": "github",
+        "verified": True,
+        "featured": True,
+        "section": "Featured",
+    },
+    {
+        "id": "com.upstash.context7",
+        "name": "Context7",
+        "description": "Up-to-date library documentation and version-accurate code examples for any framework.",
+        "version": "1.0.0",
+        "author": "upstash",
+        "homepage": "https://context7.com",
+        "category": "Docs",
+        "permissions": ["mcp:http"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "io.github.upstash/context7-mcp", "version": "latest"},
+        "installable": True,
+        "icon_slug": "context7",
+        "verified": True,
+        "featured": True,
+        "section": "Featured",
+    },
+    {
+        "id": "app.linear.mcp",
+        "name": "Linear",
+        "description": "Create, triage, and update issues, cycles, and project roadmaps from agent plans.",
+        "version": "1.0.0",
+        "author": "linear",
+        "homepage": "https://linear.app",
+        "category": "Tools & Automation",
+        "permissions": ["mcp:http", "secrets"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "app.linear/linear", "version": "latest"},
+        "installable": True,
+        "icon_slug": "linear",
+        "verified": True,
+        "featured": True,
+        "section": "New & noteworthy",
+    },
+    {
+        "id": "io.sentry.mcp",
+        "name": "Sentry",
+        "description": "Pull recent production errors, stack traces, and release diagnostics into a session.",
+        "version": "1.0.0",
+        "author": "sentry",
+        "homepage": "https://sentry.io",
+        "category": "Testing",
+        "permissions": ["mcp:http", "secrets"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "io.sentry/sentry-mcp", "version": "latest"},
+        "installable": True,
+        "icon_slug": "sentry",
+        "verified": True,
+        "featured": True,
+        "section": "New & noteworthy",
+    },
+    {
+        "id": "com.figma.mcp",
+        "name": "Figma",
+        "description": "Read frames, design tokens, and component specs for faithful design-to-code handoff.",
+        "version": "1.0.0",
+        "author": "figma",
+        "homepage": "https://figma.com",
+        "category": "Design",
+        "permissions": ["mcp:http", "secrets"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "com.figma/mcp", "version": "latest"},
+        "installable": True,
+        "icon_slug": "figma",
+        "verified": True,
+        "featured": True,
+        "section": "Featured",
+    },
+    {
+        "id": "org.postgresql.mcp",
+        "name": "Postgres",
+        "description": "Read-only schema inspection, EXPLAIN plans, and safe SQL query execution.",
+        "version": "1.0.0",
+        "author": "postgresql",
+        "homepage": "https://www.postgresql.org",
+        "category": "Databases",
+        "permissions": ["mcp:http"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "io.github.modelcontextprotocol/postgres", "version": "latest"},
+        "installable": True,
+        "icon_slug": "postgres",
+        "verified": True,
+        "featured": False,
+        "section": "New & noteworthy",
+    },
+    {
+        "id": "dev.playwright.mcp",
+        "name": "Playwright",
+        "description": "Run browser automation, inspect DOM state, and capture screenshots for verification.",
+        "version": "1.0.0",
+        "author": "microsoft",
+        "homepage": "https://playwright.dev",
+        "category": "Testing",
+        "permissions": ["mcp:http"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "com.microsoft/playwright-mcp", "version": "latest"},
+        "installable": True,
+        "icon_slug": "playwright",
+        "verified": True,
+        "featured": False,
+        "section": "New & noteworthy",
+    },
+    {
+        "id": "com.slack.mcp",
+        "name": "Slack",
+        "description": "Search workspace threads, post session summaries, and approve actions from channels.",
+        "version": "1.0.0",
+        "author": "slack",
+        "homepage": "https://slack.com",
+        "category": "Messaging",
+        "permissions": ["mcp:http", "secrets"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "com.slack/slack-mcp", "version": "latest"},
+        "installable": True,
+        "icon_slug": "slack",
+        "verified": True,
+        "featured": True,
+        "section": "Featured",
+    },
+    {
+        "id": "com.docker.mcp",
+        "name": "Docker",
+        "description": "Build, inspect, and run isolated containers and compose stacks safely.",
+        "version": "1.0.0",
+        "author": "docker",
+        "homepage": "https://docker.com",
+        "category": "Deploy",
+        "permissions": ["mcp:http"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "com.docker/mcp", "version": "latest"},
+        "installable": True,
+        "icon_slug": "docker",
+        "verified": True,
+        "featured": False,
+        "section": "New & noteworthy",
+    },
+    {
+        "id": "com.notion.mcp",
+        "name": "Notion",
+        "description": "Search team wikis, architecture specs, and project databases in Notion.",
+        "version": "1.0.0",
+        "author": "notion",
+        "homepage": "https://notion.so",
+        "category": "Docs",
+        "permissions": ["mcp:http", "secrets"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "com.notion/mcp", "version": "latest"},
+        "installable": True,
+        "icon_slug": "notion",
+        "verified": True,
+        "featured": False,
+        "section": "Docs",
+    },
+    {
+        "id": "com.supabase.mcp",
+        "name": "Supabase",
+        "description": "Manage Postgres branches, migrations, edge functions, and project logs.",
+        "version": "1.0.0",
+        "author": "supabase",
+        "homepage": "https://supabase.com",
+        "category": "Databases",
+        "permissions": ["mcp:http", "secrets"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "com.supabase/mcp", "version": "latest"},
+        "installable": True,
+        "icon_slug": "supabase",
+        "verified": True,
+        "featured": False,
+        "section": "Databases",
+    },
+    {
+        "id": "com.cloudflare.mcp",
+        "name": "Cloudflare",
+        "description": "Deploy Workers, inspect KV/D1/R2 bindings, and debug edge deployments.",
+        "version": "1.0.0",
+        "author": "cloudflare",
+        "homepage": "https://cloudflare.com",
+        "category": "Deploy",
+        "permissions": ["mcp:http", "secrets"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "com.cloudflare/mcp", "version": "latest"},
+        "installable": True,
+        "icon_slug": "cloudflare",
+        "verified": True,
+        "featured": False,
+        "section": "Deploy",
+    },
+    {
+        "id": "com.stripe.mcp",
+        "name": "Stripe",
+        "description": "Inspect customers, invoices, subscriptions, and webhook events in test or live mode.",
+        "version": "1.0.0",
+        "author": "stripe",
+        "homepage": "https://stripe.com",
+        "category": "Tools & Automation",
+        "permissions": ["mcp:http", "secrets"],
+        "source": {"kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL, "serverName": "com.stripe/mcp", "version": "latest"},
+        "installable": True,
+        "icon_slug": "stripe",
+        "verified": True,
+        "featured": False,
+        "section": "Tools & Automation",
+    },
+)
+
+
+def _curated_entries(query: str) -> list[dict[str, Any]]:
+    needle = query.strip().lower()
+    items: list[dict[str, Any]] = []
+    for raw in _CURATED_CATALOG:
+        if needle and needle not in (
+            f"{raw['id']} {raw['name']} {raw['description']} {raw['category']} {raw['author']}".lower()
+        ):
+            continue
+        entry = MarketplaceEntry(
+            id=raw["id"],
+            name=raw["name"],
+            description=raw["description"],
+            version=raw["version"],
+            author=raw["author"],
+            homepage=raw["homepage"],
+            category=raw["category"],
+            permissions=list(raw["permissions"]),
+            source=dict(raw["source"]),
+            installable=bool(raw["installable"]),
+            icon_slug=raw["icon_slug"],
+            verified=bool(raw["verified"]),
+            featured=bool(raw["featured"]),
+            section=raw["section"],
+        )
+        items.append(entry.public())
+    return items
+
+
 def search_sources(catalog: SourceCatalog, query: str, cursor: str | None = None, limit: int = 30) -> dict[str, Any]:
     query = _clean_text(query, 200)
     entries: list[dict[str, Any]] = []
+    if cursor is None:
+        entries.extend(_curated_entries(query))
     next_cursor: str | None = None
     for source in catalog.list():
         if source.kind == "mcp-registry":
-            result = RegistryClient(source.url).search(query, cursor=cursor, limit=limit)
-            entries.extend(result["entries"])
-            next_cursor = result["nextCursor"]
+            try:
+                result = RegistryClient(source.url).search(query, cursor=cursor, limit=limit)
+                entries.extend(result["entries"])
+                next_cursor = result["nextCursor"]
+            except MarketplaceError:
+                if not entries:
+                    raise
             continue
         if cursor is not None:
             raise MarketplaceError("Git sources support only the first search page.")
@@ -710,14 +1151,40 @@ def search_sources(catalog: SourceCatalog, query: str, cursor: str | None = None
                 if query and query.lower() not in json.dumps(manifest, ensure_ascii=True).lower():
                     continue
                 relative = str(root.relative_to(clone))
+                icon_path = ""
+                if isinstance(manifest.get("icon"), str):
+                    candidate = (root / manifest["icon"]).resolve()
+                    if candidate.is_file():
+                        icon_path = str(candidate)
                 entry = MarketplaceEntry(
                     id=manifest["id"], name=manifest["name"], description=manifest["description"],
                     version=manifest["version"], author=manifest["author"], homepage=manifest["homepage"],
-                    category=manifest["category"], permissions=manifest["permissions"],
+                    category=_classify_category(manifest["id"], manifest["name"], manifest["description"], manifest["category"]),
+                    permissions=manifest["permissions"],
                     source={"kind": "git", "url": source.url, "ref": commit, "path": relative},
                     installable=True, updated_at="",
+                    icon_path=icon_path,
+                    icon_slug=_infer_icon_slug(manifest["id"], manifest["name"], manifest["homepage"], manifest["description"]),
+                    verified=True,
                 )
                 entries.append(entry.public())
     unique = {entry["id"]: entry for entry in entries}
-    return {"entries": list(unique.values())[:MAX_SEARCH_RESULTS], "nextCursor": next_cursor,
+    deduped = list(unique.values())
+    deduped.sort(
+        key=lambda item: (
+            bool(item.get("verified")),
+            bool(item.get("featured")),
+            bool(item.get("installable")),
+            bool(item.get("iconUrl") or item.get("iconSlug")),
+        ),
+        reverse=True,
+    )
+    hydrated = 0
+    for item in deduped:
+        if item.get("iconUrl") and not item.get("iconPath") and hydrated < 10:
+            cached = cache_icon(str(item["iconUrl"]))
+            if cached:
+                item["iconPath"] = cached
+            hydrated += 1
+    return {"entries": deduped[:MAX_SEARCH_RESULTS], "nextCursor": next_cursor,
             "sources": [{"id": s.id, "name": s.name, "kind": s.kind} for s in catalog.list()]}

@@ -3389,6 +3389,9 @@ class ACPServer:
                 "riskClass": skill.get("risk_class", "R1"),
                 "bundleSha256": skill.get("bundle_sha256"),
                 "extensionId": owner,
+                "category": skill.get("category") or "Extensions",
+                "iconSlug": self._skill_icon_slug(name, owner or ""),
+                "verified": owner is None,
             })
         if extension_id is None and status in (None, "active"):
             try:
@@ -3414,6 +3417,9 @@ class ACPServer:
                         if len(desc) > 280:
                             desc = desc[:279].rstrip() + "…"
                         risk = str(fm.get("risk_class") or "R1").strip() or "R1"
+                        rel_parts = skill_file.relative_to(builtin_dir).parts
+                        raw_group = rel_parts[0] if len(rel_parts) > 1 else "software-development"
+                        category = self._builtin_skill_category(raw_group)
                         skills.append({
                             "id": f"builtin:{name}",
                             "name": name,
@@ -3422,10 +3428,55 @@ class ACPServer:
                             "riskClass": risk,
                             "bundleSha256": None,
                             "extensionId": None,
+                            "category": category,
+                            "iconSlug": self._skill_icon_slug(name, raw_group),
+                            "verified": True,
                         })
             except Exception:
                 pass
         return {"skills": skills, "revision": runtime.revision}
+
+    @staticmethod
+    def _builtin_skill_category(folder: str) -> str:
+        mapping = {
+            "software-development": "Engineering",
+            "repo_understanding": "Engineering",
+            "github": "Version control",
+            "research": "Research",
+            "technical_research": "Research",
+            "productivity": "Productivity",
+            "note-taking": "Docs & Notes",
+            "creative": "Creative & Media",
+            "media": "Creative & Media",
+            "mlops": "ML & Data",
+            "apple": "Apple & macOS",
+            "email": "Messaging",
+            "social-media": "Messaging",
+            "smart-home": "Automation",
+            "autonomous-ai-agents": "Agents",
+        }
+        return mapping.get(folder.lower(), "Engineering")
+
+    @staticmethod
+    def _skill_icon_slug(name: str, group: str) -> str:
+        text = f"{name} {group}".lower()
+        if "github" in text or "git" in text or "pr" in text:
+            return "github"
+        if "debug" in text or "test" in text or "tdd" in text:
+            return "testing"
+        if "design" in text or "ui" in text or "frontend" in text or "css" in text:
+            return "design"
+        if "research" in text or "search" in text:
+            return "docs"
+        if "email" in text or "slack" in text or "social" in text:
+            return "messaging"
+        if "apple" in text or "mac" in text or "swift" in text:
+            return "apple"
+        if "ml" in text or "data" in text or "sql" in text:
+            return "database"
+        if "media" in text or "creative" in text or "video" in text or "image" in text:
+            return "media"
+        return "skill"
 
     @staticmethod
     def _extension_wire(extension: dict[str, Any]) -> dict[str, Any]:
@@ -3451,6 +3502,10 @@ class ACPServer:
             "updated_at": "updatedAt",
             "manifest": "manifest",
             "secrets": "secrets",
+            "icon_url": "iconUrl",
+            "icon_path": "iconPath",
+            "icon_slug": "iconSlug",
+            "verified": "verified",
         }
         result = {wire: extension[key] for key, wire in keys.items() if key in extension}
         if "skills" in extension:
