@@ -72,7 +72,7 @@ The illustration below is a design reference, not an inventory of currently expo
 - **Blurred Vibrancy**: Configured with `WindowBackgroundAppearance::Blurred` and `TitlebarOptions` with transparent titlebar and traffic lights offset at `(14.0, 16.0)`.
 - **Memory Footprint**: Native Rust + Metal stack with no bundled browser runtime; substantially lighter than Electron-based agent desktop apps.
 
-> **Status:** The desktop cockpit is experimental and distributed from source only. `ChatView` (`chat.rs`) owns the composer, focus, keybindings, `AcpBridge`, live Teams destination, and responsive layout. Streaming text/thoughts, tool diffs, approval cards, attachments, real token usage, settings, project switching, and session management are fed by ACP. Native visual quality and platform packaging remain manual/release work; automated tests do not prove Metal rendering behavior.
+> **Status:** The desktop cockpit is experimental and distributed from source only. `ChatView` (`chat.rs`) owns the composer, focus, keybindings, `AcpBridge`, live Teams destination, native Extensions manager, and responsive layout. Streaming text/thoughts, tool diffs, approval cards, attachments, real token usage, settings, project switching, and session management are fed by ACP. Native visual quality and platform packaging remain manual/release work; automated tests do not prove Metal rendering behavior.
 
 ### 2.2 Dark Zinc Design Tokens (`theme.rs`)
 Implements a Dark Zinc visual hierarchy:
@@ -93,6 +93,7 @@ Implements a Dark Zinc visual hierarchy:
 - **`ToolApprovalModal`**: Allow once, allow for the session, or deny. Optional exact-match scoped leases are transmitted as `leaseTtlSeconds` and validated by the runtime; remote Team approvals use a separate signed RBAC protocol.
 - **`CommandPaletteModal`**: Fuzzy searchable command overlay (`⌘K`) for switching sessions and running implemented desktop actions; unavailable custom actions report that plainly.
 - **`ModelPickerModal`**: Live multi-provider model browser with context capacities; the chosen model applies to sessions started afterwards.
+- **`ExtensionsModal`**: Native installed-extension manager with search/categories, details, skills/connectors, health, explicit approval, lifecycle actions, and write-only keychain credential entry. See [Extensions](../guides/EXTENSIONS.md).
 - **`AcpBridge`**: Handles JSON-RPC 2.0 over a spawned stdio subprocess. Socket transport is explicit-only and is never auto-adopted from an ambient path (see [ACP Integration](../reference/ACP_INTEGRATION.md)).
 
 ---

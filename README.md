@@ -153,7 +153,7 @@ HEX will clone an isolated scratchpad, implement the code, run your test runner,
 
 ## 🖥️ Native macOS GPUI Desktop Cockpit (`hex-desktop`) — Experimental
 
-> **Status: experimental.** The desktop runs ACP chat, live thought/tool feeds, real token usage, settings, project switching, session management, Teams, and the provider-key vault against the Python engine. It is distributed from source only. Performance figures (FPS, RAM) have not been benchmarked and are not claimed. The mockup below shows the target design, not the current navigation inventory; nonfunctional Files/Terminal/Browser/Notebook/Automations/Extensions destinations are hidden rather than presented as working panes.
+> **Status: experimental.** The desktop runs ACP chat, live thought/tool feeds, real token usage, settings, project switching, session management, Teams, the provider-key vault, and the native Extensions manager against the Python engine. It is distributed from source only. Performance figures (FPS, RAM) have not been benchmarked and are not claimed. The mockup below shows the target design, not the current navigation inventory; nonfunctional Files/Terminal/Browser/Notebook/Automations destinations are hidden rather than presented as working panes.
 
 ```bash
 cd ../Hex-App
@@ -205,9 +205,10 @@ The desktop is built with Zed's **GPUI** framework in the sibling
   - **Tool Approval**: Allow once (`y`/`1`), allow for this session (`a`/`2`), or deny (`n`/`3`); decisions use `session/approvalDecision`. The optional 15-minute toggle sends `leaseTtlSeconds=900`, which the runtime validates and grants as an exact-invocation lease for allow-again decisions. Remote Team approvals use separate signed RBAC requests.
   - **Model Picker**: Filterable catalog; the chosen model is used for sessions started afterwards.
   - **Settings (`⌘,`)**: Edit supported engine configuration and provider settings through ACP.
+  - **Extensions**: Search installed bundles, inspect permissions/skills/connectors/health, install a local folder for review, explicitly approve candidates, manage lifecycle actions, and write or delete OS-keychain credentials. See [Extensions](docs/guides/EXTENSIONS.md).
 - **Message Actions**: Copy a reply to the clipboard or regenerate it from the preceding prompt.
 - **ACP Integration (stdio)**: Speaks the canonical `session/update` wire contract shared with the Python server and `hex-tui` (see [ACP Integration](docs/reference/ACP_INTEGRATION.md)).
-- **Source-build status**: Automated tests cover protocol and interaction logic. Native Metal rendering, layout polish, and animation smoothness still require manual visual QA; Files, Terminal, Browser, Notebook, Automations, and Extensions panes are not shipped.
+- **Source-build status**: Automated tests cover protocol and interaction logic. Native Metal rendering, layout polish, and animation smoothness still require manual visual QA; Files, Terminal, Browser, Notebook, and Automations panes are not shipped.
 
 ---
 

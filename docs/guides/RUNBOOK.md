@@ -300,7 +300,24 @@ Run `hex scan-skill <path>` or use the registry install flow, which verifies and
 
 Inspect the generated scan report, verify suspicious constructs against the actual skill source, and rescan after remediation. Do not bypass quarantine by manually copying a rejected bundle into an active skill directory.
 
-### 2.12 Daemon and Service Management
+### 2.12 Extension Operations
+
+Install a local bundle for review, inspect it, then explicitly approve and enable it:
+
+```bash
+hex extensions install /path/to/extension
+hex extensions show <extension-id>
+hex extensions doctor
+hex extensions enable <extension-id>
+hex extensions disable <extension-id>
+hex extensions uninstall <extension-id>
+```
+
+Installation is disabled and `candidate` by default. Enable checks manifest integrity, SkillSpector state, required keychain secrets, and MCP registration; failed activation rolls back runtime registrations. Extension secrets are write-only through desktop/ACP and live under the `HEX Extensions` keychain service. Never place their values in manifests, logs, support bundles, or configuration files.
+
+The desktop manager is available from **Settings → Tools → Manage extensions** and the command palette. It supports search/categories, details, skills/connectors, health, local folder install, explicit approval, lifecycle actions, and credential metadata. See [Extensions](EXTENSIONS.md) for the full bundle and security contract.
+
+### 2.13 Daemon and Service Management
 
 ```bash
 hex daemon install

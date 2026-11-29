@@ -62,7 +62,7 @@ The slash catalog contains 53 commands: 46 available in the Python console, 35 i
 
 ## Delivered Desktop Work
 
-The source-built GPUI app now provides live ACP chat, lossless coalesced streaming, reasoning disclosures, tool diffs, approval cards and modals, attachments, real token usage, session lifecycle/search/history, model selection, editable settings, cloud account/update controls, registered-project switching, and the Teams workspace.
+The source-built GPUI app now provides live ACP chat, lossless coalesced streaming, reasoning disclosures, tool diffs, approval cards and modals, attachments, real token usage, session lifecycle/search/history, model selection, editable settings, cloud account/update controls, registered-project switching, the Teams workspace, and a native Extensions manager.
 
 - **DX1 — Shell honesty:** real usage reporting; removed dead controls and misleading placeholder navigation.
 - **DX2 — Session management:** rename, delete, archive, pin, search, and durable titles/history.
@@ -70,9 +70,10 @@ The source-built GPUI app now provides live ACP chat, lossless coalesced streami
 - **DX4 — Feed fidelity:** live thought/reasoning updates, bounded diffs, approval cards, and attachments.
 - **Project navigation:** `project/list`, `project/add`, `project/switch`, and `project/remove` are implemented across ACP, `hex-protocol`, and desktop.
 - **Teams:** runtime lifecycle, roster, scopes, blackboard, contracts, peer queries, task queue, approvals, handoff, conflict reporting, and provider-key vault controls.
+- **Extensions:** secure local bundle lifecycle, SkillSpector gating, keychain-only secrets, MCP registration/teardown, typed ACP/Rust models, CLI operations, and a native manager with search, details, approval, credentials, and health.
 - **Motion AN1–AN4:** spring core, animated modals, feed/composer interactions, and shell/layout motion, with reduced-motion handling and deterministic tests.
 
-Files, Terminal, Browser, Notebook, Automations, and Extensions destinations were removed rather than presented as working panes. Their absence is intentional, not a hidden placeholder surface. Manual visual QA remains user-run; automated tests do not establish native rendering quality.
+Files, Terminal, Browser, Notebook, and Automations destinations remain absent rather than being presented as working panes. Manual visual QA remains user-run; automated tests do not establish native rendering quality. See [Extensions](docs/guides/EXTENSIONS.md) for the delivered bundle, trust, credential, CLI, ACP, and desktop contracts.
 
 ## Deferred and Unscheduled
 
@@ -80,7 +81,7 @@ The following are backlog items, not claims of current support:
 
 - Packaged desktop releases and broader platform distribution; the GPUI app remains source-built and experimental.
 - Native visual QA of motion, responsive layouts, and long-running desktop sessions on each supported OS/GPU configuration.
-- Product scope for a workspace file tree/read-only preview, integrated terminal, browser pane, notebooks, scheduled UI automations, and a desktop registry/connectors browser.
+- Product scope for a workspace file tree/read-only preview, integrated terminal, browser pane, notebooks, and scheduled UI automations. Remote extension marketplace discovery, updates, and project lockfiles are separate follow-on work.
 - Personal workspace-file synchronization beyond the active ledger/cognition capabilities.
 - Advanced PRD capabilities not present in the current backend, including object-storage telemetry lifecycle, external account recovery/passkeys, enterprise policy controls, and production cloud-worker artifact storage.
 - Managed GPU/upstream inference activation. The adapter and backend routes exist but remain disabled by default.

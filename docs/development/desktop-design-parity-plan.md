@@ -1,6 +1,6 @@
 # HEX Desktop Design-Parity Delivery Record
 
-**Status:** DX1–DX4, AN1–AN4, registered-project navigation, and the Teams workspace are implemented. The mockups remain the visual reference, but native pixel parity and interaction quality still require manual QA.
+**Status:** DX1–DX4, AN1–AN4, registered-project navigation, the Teams workspace, and the native Extensions manager are implemented. The mockups remain the visual reference, but native pixel parity and interaction quality still require manual QA.
 
 This document replaces the former staged parity plan. Historical mockup artifacts remain in [`docs/design/mockups-desktop/`](../design/mockups-desktop/); current behavior is documented in [`ROADMAP.md`](../../ROADMAP.md), the sibling `../Hex-App/docs/` directory, [`ANIMATIONS_PLAN.md`](../../ANIMATIONS_PLAN.md), and [`TEAMS_ARCHITECTURE.md`](../../TEAMS_ARCHITECTURE.md).
 
@@ -14,9 +14,10 @@ This document replaces the former staged parity plan. Historical mockup artifact
 | **DX4 — Feed fidelity** | Live thought/reasoning updates, bounded tool diffs, approval cards, attachments, and canonical recovery. |
 | **Project navigation** | `project/list`, `project/add`, `project/switch`, and `project/remove` across ACP, `hex-protocol`, CLI, and desktop. |
 | **Teams** | Runtime lifecycle, roster, peer activity, scopes, blackboard, contracts, peer queries, shared task queue, approvals, handoff, conflict reporting, and provider-key vault controls. |
+| **Extensions** | Secure local bundle lifecycle, typed ACP/Rust contract, native search/categories/detail views, skills/connectors/health, explicit approval, lifecycle actions, and write-only keychain credentials. |
 | **AN1–AN4 motion** | Spring foundation, modal transitions, feed/interaction choreography, layout transitions, ambient motion, and reduced-motion policy. |
 
-Files, Terminal, Browser, Notebook, Automations, and Extensions destinations were removed rather than shipped as nonfunctional panes. Their absence is intentional. Bundled icons may remain unused; asset presence does not imply a working surface.
+Files, Terminal, Browser, Notebook, and Automations destinations remain absent rather than being shipped as nonfunctional panes. Extensions is a working manager, not a placeholder destination. Bundled icons may remain unused; asset presence does not imply a working surface. See [Extensions](../guides/EXTENSIONS.md) for the cross-repository contract.
 
 ## Current Desktop Architecture
 
@@ -26,7 +27,7 @@ The live application is the source-built GPUI client in `../Hex-App`:
 - `src/acp_bridge.rs` owns supervised stdio transport and typed JSON-RPC calls to the Python runtime.
 - `src/ui/shell.rs`, `sidebar.rs`, and `session_list.rs` implement the responsive shell, registered-project navigator, and session list.
 - `src/ui/feed.rs`, `message.rs`, `composer.rs`, `tool_card.rs`, `reasoning.rs`, and `diff_view.rs` implement the conversation workbench.
-- `src/ui/modals/` implements approvals, settings, account/device management, model selection, the command palette, and session actions.
+- `src/ui/modals/` implements approvals, settings, account/device management, model selection, the command palette, session actions, and the native Extensions manager.
 - `src/ui/teams.rs` implements the live Teams workspace and dispatch surface.
 - `src/ui/motion/` implements the spring registry, per-window frame driver, reveal/control helpers, interpolation, ambient loops, and reduced-motion policy.
 

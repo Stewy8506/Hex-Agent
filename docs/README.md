@@ -19,7 +19,8 @@
 | Path | Contents |
 | :--- | :--- |
 | [architecture/ARCHITECTURE.md](architecture/ARCHITECTURE.md) | Presentation, orchestration, cognition, model/provider, cloud/Teams, and storage/isolation planes |
-| [guides/RUNBOOK.md](guides/RUNBOOK.md) | CLI and cockpit operations, projects, sync/Teams, retention, recovery, skills, and service deployment |
+| [guides/RUNBOOK.md](guides/RUNBOOK.md) | CLI and cockpit operations, projects, sync/Teams, retention, recovery, skills, extensions, and service deployment |
+| [guides/EXTENSIONS.md](guides/EXTENSIONS.md) | Extension bundle format, trust lifecycle, keychain secrets, MCP integration, CLI/ACP operations, and desktop manager |
 | [guides/SUBAGENTS.md](guides/SUBAGENTS.md) | Hierarchical delegation, R0–R4 role restrictions, CoW scratchpads, and recursion limits |
 | [guides/BROWSER_AND_VISION.md](guides/BROWSER_AND_VISION.md) | Accessibility snapshots and multimodal image inspection |
 | [reference/ACP_INTEGRATION.md](reference/ACP_INTEGRATION.md) | Stdio JSON-RPC integration, session/update contract, and editor/desktop configuration |
