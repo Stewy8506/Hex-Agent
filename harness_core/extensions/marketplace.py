@@ -95,7 +95,9 @@ def _public_addresses(hostname: str, port: int) -> list[str]:
     return list(dict.fromkeys(resolved))
 
 
-def validate_public_https_url(value: str, *, resolve: bool = True) -> str:
+def validate_public_https_url(
+    value: str, *, resolve: bool = True, allow_query: bool = True
+) -> str:
     if not isinstance(value, str) or len(value) > 4096 or any(ord(c) < 32 for c in value):
         raise MarketplaceError("URL must be a valid HTTPS URL.")
     try:
@@ -111,6 +113,8 @@ def validate_public_https_url(value: str, *, resolve: bool = True) -> str:
         or parsed.fragment
     ):
         raise MarketplaceError("Only credential-free HTTPS URLs without fragments are allowed.")
+    if parsed.query and not allow_query:
+        raise MarketplaceError("Marketplace source URLs cannot contain query parameters.")
     if resolve:
         _public_addresses(parsed.hostname, port or 443)
     return value
@@ -327,7 +331,9 @@ class RegistryClient:
         base_url: str = OFFICIAL_REGISTRY_URL,
         transport: JsonTransport | None = None,
     ) -> None:
-        self.base_url = validate_public_https_url(base_url.rstrip("/")).rstrip("/")
+        self.base_url = validate_public_https_url(
+            base_url.rstrip("/"), allow_query=False
+        ).rstrip("/")
         self.transport = transport or _get_json
 
     def search(self, query: str = "", *, cursor: str | None = None, limit: int = 30) -> dict[str, Any]:
@@ -422,7 +428,9 @@ def validate_source_descriptor(source: Any, *, allow_local: bool = False) -> dic
         raise MarketplaceError("Extension source contains missing or unsupported fields.")
     normalized = dict(source)
     if kind == "git":
-        normalized["url"] = validate_public_https_url(source["url"], resolve=False)
+        normalized["url"] = validate_public_https_url(
+            source["url"], resolve=False, allow_query=False
+        )
         normalized["ref"] = validate_git_ref(source.get("ref"))
         relative = source.get("path", ".")
         if not isinstance(relative, str) or not relative or len(relative) > 1000 or "\x00" in relative:
@@ -433,7 +441,9 @@ def validate_source_descriptor(source: Any, *, allow_local: bool = False) -> dic
         normalized["path"] = relative
     elif kind == "mcp-registry":
         normalized["registryUrl"] = validate_public_https_url(
-            str(source.get("registryUrl", OFFICIAL_REGISTRY_URL)), resolve=False
+            str(source.get("registryUrl", OFFICIAL_REGISTRY_URL)),
+            resolve=False,
+            allow_query=False,
         )
         if not isinstance(source.get("serverName"), str) or not _NAME_RE.fullmatch(source["serverName"]):
             raise MarketplaceError("Registry server name is invalid.")
@@ -580,7 +590,9 @@ class SourceCatalog:
             seen.add(source_id)
             sources.append(MarketplaceSource(
                 source_id, _clean_text(item.get("name"), 120, required=True), "git",
-                validate_public_https_url(str(item.get("url", "")), resolve=False), validate_git_ref(item.get("ref")),
+                validate_public_https_url(
+                    str(item.get("url", "")), resolve=False, allow_query=False
+                ), validate_git_ref(item.get("ref")),
             ))
         return sources
 
@@ -590,7 +602,7 @@ class SourceCatalog:
         if any(item.id == source_id for item in self.list()):
             raise MarketplaceError("Marketplace source already exists.")
         current = self.list()
-        current.append(MarketplaceSource(source_id, _clean_text(name, 120, required=True), "git", validate_public_https_url(url), validate_git_ref(ref)))
+        current.append(MarketplaceSource(source_id, _clean_text(name, 120, required=True), "git", validate_public_https_url(url, allow_query=False), validate_git_ref(ref)))
         self._write(current[1:])
         return current
 

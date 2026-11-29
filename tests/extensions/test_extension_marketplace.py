@@ -19,6 +19,7 @@ from harness_core.extensions.marketplace import (
     materialize_git,
     registry_entry_to_manifest,
     validate_public_https_url,
+    validate_source_descriptor,
 )
 class FakeTransport:
     def send_request(self, method, params=None, timeout=30.0):
@@ -156,6 +157,34 @@ class TestMarketplace(unittest.TestCase):
         ]):
             with self.assertRaises(MarketplaceError):
                 validate_public_https_url("https://localhost.example.com")
+
+    def test_persisted_source_urls_reject_query_parameters(self):
+        source_url = "https://example.com/repository.git?access_token=redacted"
+        registry_url = "https://registry.example.com?access_token=redacted"
+        with self.assertRaisesRegex(MarketplaceError, "query parameters"):
+            validate_public_https_url(source_url, resolve=False, allow_query=False)
+        self.assertEqual(
+            validate_public_https_url(
+                "https://example.com/v0.1/servers?search=docs", resolve=False
+            ),
+            "https://example.com/v0.1/servers?search=docs",
+        )
+        with self.assertRaises(MarketplaceError):
+            validate_source_descriptor({"kind": "git", "url": source_url})
+        with self.assertRaises(MarketplaceError):
+            validate_source_descriptor({
+                "kind": "mcp-registry",
+                "registryUrl": registry_url,
+                "serverName": "io.example/weather",
+                "version": "latest",
+            })
+        with self.assertRaises(MarketplaceError):
+            RegistryClient(registry_url, transport=lambda *args: {})
+        with tempfile.TemporaryDirectory() as temporary:
+            catalog = SourceCatalog(Path(temporary) / "sources.json")
+            with self.assertRaises(MarketplaceError):
+                catalog.add("skills", "Agent Skills", source_url)
+            self.assertFalse(catalog.path.exists())
 
     def test_source_catalog_is_atomic_and_secret_free(self):
         with tempfile.TemporaryDirectory() as temporary:
