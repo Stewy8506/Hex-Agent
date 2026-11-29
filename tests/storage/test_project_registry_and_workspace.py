@@ -132,7 +132,8 @@ class TestProjectDetectionAndIsolation(unittest.TestCase):
     def test_detect_enclosing_project_non_repo_returns_none(self) -> None:
         plain_folder = self.tmp_dir / "plain_dir"
         plain_folder.mkdir()
-        detected = self.registry.detect_enclosing_project(plain_folder)
+        with patch.object(Path, "home", return_value=self.tmp_dir.parent):
+            detected = self.registry.detect_enclosing_project(plain_folder)
         self.assertIsNone(detected)
 
     def test_folder_scoped_context_isolation(self) -> None:
@@ -271,7 +272,8 @@ class TestDailyProjectSwitcher(unittest.TestCase):
         os.environ["HEX_FORCE_INTERACTIVE"] = "1"
         try:
             os.chdir(outside_dir)
-            code = main(["chat", "--skin", "mono"])
+            with patch.object(Path, "home", return_value=self.tmp_dir.parent):
+                code = main(["chat", "--skin", "mono"])
             self.assertEqual(code, 0)
             # select_option must be called with "What project do you want to work on today?"
             self.assertTrue(mock_select.called)

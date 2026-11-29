@@ -91,6 +91,7 @@ class TestACPServer(unittest.TestCase):
                 "extensions.list",
                 "extensions.read",
                 "extensions.write",
+                "extensions.discovery",
                 "extensions.credentials.write",
                 "extensions.health",
             ],

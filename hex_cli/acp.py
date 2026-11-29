@@ -48,7 +48,7 @@ from harness_core.config_loader import (
     write_config_yaml_atomic,
 )
 from harness_core.core.reasoning_effort import EFFORT_LADDER
-from harness_core.extensions.lifecycle import ExtensionRevisionConflict
+from harness_core.extensions.errors import ExtensionRevisionConflict
 from harness_core.tool_policy import (
     ToolPolicy,
     normalize_tool_policy_mode,

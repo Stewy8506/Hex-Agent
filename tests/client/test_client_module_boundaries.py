@@ -180,6 +180,7 @@ class TestAcpCliBoundaries(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp).resolve()
             with patch.object(Path, "cwd", return_value=workspace), \
+                 patch.object(Path, "home", return_value=workspace.parent), \
                  patch("harness_core.config_loader.load_hex_environment") as load_env, \
                  redirect_stdout(io.StringIO()):
                 self.assertEqual(cli.main(["acp", "--check"]), 0)

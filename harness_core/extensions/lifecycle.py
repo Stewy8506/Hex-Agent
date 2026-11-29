@@ -13,6 +13,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 from harness_core.core.models import utcnow_iso
+from harness_core.extensions.errors import (
+    ExtensionActivationError,
+    ExtensionConflictError,
+    ExtensionError,
+    ExtensionRevisionConflict,
+)
 from harness_core.extensions.manifest import (
     ExtensionManifestError,
     discover_skill_files,
@@ -37,22 +43,6 @@ from harness_core.extensions.secrets import (
 from harness_core.extensions.store import ExtensionStore
 
 logger = logging.getLogger(__name__)
-
-
-class ExtensionError(RuntimeError):
-    """An extension lifecycle operation failed."""
-
-
-class ExtensionConflictError(ExtensionError):
-    """An extension is already installed."""
-
-
-class ExtensionRevisionConflict(ExtensionConflictError):
-    """The caller's extension revision is stale."""
-
-
-class ExtensionActivationError(ExtensionError):
-    """An extension cannot safely become active."""
 
 
 class ExtensionManager:

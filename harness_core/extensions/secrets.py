@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from storage.vault_keychain import delete_secret, get_secret, store_secret
+from harness_core.storage.vault_keychain import delete_secret, get_secret, store_secret
 
 SERVICE = "HEX Extensions"
 _SECRET_RE = re.compile(r"^\$\{secret:([a-z][a-z0-9_]{0,63})\}$")
