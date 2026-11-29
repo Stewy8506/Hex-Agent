@@ -423,7 +423,7 @@ def test_giant_prompt_response_wire_and_durable_original(tmp_path, streaming, op
         def flush(self):
             pass
 
-    def execute(task_id, stream_callback=None, tool_callback=None):
+    def execute(task_id, stream_callback=None, tool_callback=None, title_callback=None):
         orch.executed.append(task_id)
         stream_callback(source if streaming else "")
         return {"status": "SUCCEEDED", "deliverable": source}
@@ -478,7 +478,7 @@ def test_short_paged_prompt_preserves_legacy_wire(tmp_path, streaming, length):
         frames = []
         server._emit = frames.append
 
-        def execute(task_id, stream_callback=None, tool_callback=None):
+        def execute(task_id, stream_callback=None, tool_callback=None, title_callback=None):
             for chunk in ("", source[:7], "", source[7:]) if streaming else ("",):
                 stream_callback(chunk)
             return {"status": "SUCCEEDED", "result": source}
@@ -551,7 +551,7 @@ def test_paged_stream_callback_does_not_allocate_a_whole_slice_list(tmp_path):
 
     server._emit = consume
 
-    def execute(task_id, stream_callback=None, tool_callback=None):
+    def execute(task_id, stream_callback=None, tool_callback=None, title_callback=None):
         nonlocal peak
         tracemalloc.start()
         try:
@@ -590,7 +590,7 @@ def test_paged_stream_cancellation_stops_between_slices_and_session_recovers(tmp
 
     server._emit = consume
 
-    def execute(task_id, stream_callback=None, tool_callback=None):
+    def execute(task_id, stream_callback=None, tool_callback=None, title_callback=None):
         if cancel_before:
             cancel()
         stream_callback(source)
