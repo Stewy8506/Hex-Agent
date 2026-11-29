@@ -98,6 +98,9 @@ class TestLiveToolDefinitions(unittest.TestCase):
 
         live = self.gateway.live_tool_definitions()
         ids = [d["id"] for d in live]
+        static_ids = [d["id"] for d in TOOL_DEFINITIONS]
+        self.assertEqual(ids[:len(static_ids)], static_ids)
+        self.assertEqual(ids[len(static_ids):], ["fake_docs__lookup_docs", "lookup_docs"])
         self.assertIn("fake_docs__lookup_docs", ids)
         self.assertIn("lookup_docs", ids)  # bare alias also advertised
         self.assertIn("read_file", ids)    # built-ins preserved

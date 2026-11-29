@@ -870,8 +870,11 @@ class ToolGateway(FileToolsMixin):
         advertised, so discovery cannot promise a tool that invocation would reject.
         """
         static_by_id = {d["id"]: d for d in TOOL_DEFINITIONS}
+        tool_ids = [d["id"] for d in TOOL_DEFINITIONS if d["id"] in self.tools]
+        tool_ids.extend(tool_id for tool_id in self.tools if tool_id not in static_by_id)
         definitions: list[dict[str, Any]] = []
-        for tool_id, spec in self.tools.items():
+        for tool_id in tool_ids:
+            spec = self.tools[tool_id]
             risk = spec.risk_class.value if isinstance(spec.risk_class, RiskClass) else str(spec.risk_class)
             base = static_by_id.get(tool_id)
             if base is not None:

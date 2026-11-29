@@ -1,4 +1,4 @@
-"""Unit tests for the 21 ToolGateway tools (including patch, search_files, web_extract, terminal, todo, clarify, memory, process, session_search)."""
+"""Unit tests for ToolGateway built-ins and dynamic tool behavior."""
 
 from __future__ import annotations
 
@@ -27,14 +27,16 @@ class TestGatewayTools(unittest.TestCase):
         self.ledger.close()
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-    def test_total_tool_count_is_31(self) -> None:
-        """Verify exactly 31 tools are registered in the gateway."""
-        self.assertEqual(len(self.gateway.tools), 31)
+    def test_total_tool_count_is_33(self) -> None:
+        """Verify the complete built-in tool registry."""
+        self.assertEqual(len(self.gateway.tools), 33)
         expected_tools = {
             "read_file",
+            "ask_peer",
             "list_files",
             "search_files",
             "todo",
+            "write_plan",
             "clarify",
             "session_search",
             "query_graphify",
