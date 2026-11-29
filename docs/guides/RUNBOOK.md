@@ -315,7 +315,9 @@ hex extensions uninstall <extension-id>
 
 Installation is disabled and `candidate` by default. Enable checks manifest integrity, SkillSpector state, required keychain secrets, and MCP registration; failed activation rolls back runtime registrations. Extension secrets are write-only through desktop/ACP and live under the `HEX Extensions` keychain service. Never place their values in manifests, logs, support bundles, or configuration files.
 
-The desktop manager is available from **Settings → Tools → Manage extensions** and the command palette. It supports search/categories, details, skills/connectors, health, local folder install, explicit approval, lifecycle actions, and credential metadata. See [Extensions](EXTENSIONS.md) for the full bundle and security contract.
+Discover remote HTTPS MCP entries with `hex extensions search`; install an exact registry version with `hex extensions install-registry`, or a Git bundle with `hex extensions install-git`. Configure Git marketplaces under `.hex/extensions/sources.json`. Use `hex extensions check-updates` and `hex extensions update <id>`; updates always require reapproval. `hex extensions lock` pins exact versions/commits and manifest digests in `.hex/extensions.lock.json`; `hex extensions sync` restores locked entries disabled for review.
+
+The desktop manager is available from **Settings → Tools → Manage extensions** and the command palette. Its Discover view supports marketplace search/pagination, remote install, update checks/update, and project locking alongside details, skills/connectors, health, local folder install, explicit approval, lifecycle actions, and credential metadata. See [Extensions](EXTENSIONS.md) for the full bundle and security contract.
 
 ### 2.13 Daemon and Service Management
 

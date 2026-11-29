@@ -21,8 +21,11 @@ use crate::models::{
     CloudDevicesList, CloudFlags, CloudRevokeResult, CloudUpdatePlan, ConfigGetResponse,
     ConfigSetResponse, ExtensionCredentialDeleteParams, ExtensionCredentialDeleteResponse,
     ExtensionCredentialSetParams, ExtensionCredentialSetResponse, ExtensionDetailResponse,
-    ExtensionHealthResponse, ExtensionIdParams, ExtensionInstallParams, ExtensionMutationResponse,
-    ExtensionSetEnabledParams, ExtensionUninstallResponse, ExtensionsListResponse,
+    ExtensionHealthResponse, ExtensionIdParams, ExtensionInstallParams, ExtensionLockDocument,
+    ExtensionLockSyncResult, ExtensionLockWriteResult, ExtensionMutationResponse, ExtensionSearchParams,
+    ExtensionSearchResponse, ExtensionSetEnabledParams, ExtensionSourceAddParams, ExtensionSourceIdParams,
+    ExtensionSourcesResponse,
+    ExtensionUninstallResponse, ExtensionUpdatesResponse, ExtensionsListResponse,
     GcPreviewResponse, InitializeParams, InitializeResponse, JsonRpcNotification, JsonRpcRequest,
     ModelCatalog, ProjectListResponse, ProjectMutationResponse, ProjectRemoveResponse,
     ProviderCredentialMutationResponse, ProviderEndpointMutationResponse, ProvidersListResponse,
@@ -983,12 +986,95 @@ impl AcpClient {
         self.send_request("extensions/setEnabled", params).await
     }
 
-    /// Install a local extension directory, disabled unless explicitly requested.
+    /// Install a local or marketplace extension, disabled until separately approved.
     pub async fn extensions_install(
         &self,
         params: ExtensionInstallParams,
     ) -> Result<ExtensionMutationResponse, AcpError> {
         self.send_request("extensions/install", params).await
+    }
+
+    /// Search the Official MCP Registry and configured Git marketplaces.
+    pub async fn extensions_search(
+        &self,
+        params: ExtensionSearchParams,
+    ) -> Result<ExtensionSearchResponse, AcpError> {
+        self.send_request("extensions/search", params).await
+    }
+
+    /// Update one remote extension; the new revision requires explicit approval.
+    pub async fn extensions_update(
+        &self,
+        extension_id: &str,
+        expected_revision: Option<&str>,
+    ) -> Result<ExtensionMutationResponse, AcpError> {
+        self.send_request(
+            "extensions/update",
+            ExtensionIdParams {
+                extension_id: extension_id.to_string(),
+                expected_revision: expected_revision.map(str::to_string),
+            },
+        )
+        .await
+    }
+
+    pub async fn extensions_updates_check(&self) -> Result<ExtensionUpdatesResponse, AcpError> {
+        self.send_request("extensions/updates/check", serde_json::json!({}))
+            .await
+    }
+
+    pub async fn extensions_sources_list(
+        &self,
+    ) -> Result<ExtensionSourcesResponse, AcpError> {
+        self.send_request("extensions/sources/list", serde_json::json!({}))
+            .await
+    }
+
+    pub async fn extensions_sources_add(
+        &self,
+        params: ExtensionSourceAddParams,
+    ) -> Result<ExtensionSourcesResponse, AcpError> {
+        self.send_request("extensions/sources/add", params).await
+    }
+
+    pub async fn extensions_sources_remove(
+        &self,
+        source_id: &str,
+    ) -> Result<ExtensionSourcesResponse, AcpError> {
+        self.send_request(
+            "extensions/sources/remove",
+            ExtensionSourceIdParams { id: source_id.to_string() },
+        )
+        .await
+    }
+
+    pub async fn extensions_lock_write(
+        &self,
+        expected_revision: Option<&str>,
+    ) -> Result<ExtensionLockWriteResult, AcpError> {
+        self.send_request(
+            "extensions/lock",
+            serde_json::json!({ "expectedRevision": expected_revision }),
+        )
+        .await
+    }
+
+    pub async fn extensions_lock_read(
+        &self,
+    ) -> Result<ExtensionLockDocument, AcpError> {
+        self.send_request("extensions/lock/read", serde_json::json!({}))
+            .await
+    }
+
+    pub async fn extensions_lock_sync(
+        &self,
+        expected_revision: Option<&str>,
+    ) -> Result<ExtensionLockSyncResult, AcpError> {
+        self.send_request(
+            "extensions/lock/sync",
+            serde_json::json!({ "expectedRevision": expected_revision }),
+        )
+        .await
     }
 
     /// Remove an installed extension and its keychain credentials.

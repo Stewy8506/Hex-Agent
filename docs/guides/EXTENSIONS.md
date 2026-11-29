@@ -11,7 +11,9 @@ HEX extensions package skills, MCP servers, secret declarations, and declarative
 - Revision-checked mutations and secret-free `extensions/changed` notifications.
 - Search, category filters, and Extensions/Skills/Connectors views in the native desktop manager.
 
-Remote marketplace discovery, registry install/update, and project lockfiles are not part of this delivery. Declarative theme and structured-card permissions are validated by the manifest but their runtime surfaces are not active yet.
+Marketplace discovery covers the Official MCP Registry and configured Git sources. Fully configured remote HTTPS MCP entries can be installed; package-only npm, PyPI, Cargo, OCI, NuGet, and MCPB entries remain visible but are not executable. Remote installs and updates always produce disabled candidates requiring separate approval. Project lockfiles pin exact registry versions or Git commits.
+
+Declarative theme and structured-card permissions are validated by the manifest; their runtime surfaces are not active yet.
 
 ## Bundle Format
 
@@ -102,6 +104,17 @@ hex extensions enable <extension-id>
 hex extensions disable <extension-id>
 hex extensions uninstall <extension-id>
 hex extensions doctor
+hex extensions search [query]
+hex extensions install-registry <namespace/server> --version <exact-version>
+hex extensions install-git <https-url> [--ref REF] [--path PATH]
+hex extensions check-updates
+hex extensions update <extension-id>
+hex extensions sources list
+hex extensions sources add <id> <name> <https-url> [--ref REF]
+hex extensions sources remove <id>
+hex extensions lock
+hex extensions lock-read
+hex extensions sync
 ```
 
 `enable` performs the explicit candidate approval. Installation does not enable the bundle. `doctor` reports lifecycle health for each installed extension. Commands open and close the ledger and gateway deterministically and return a nonzero exit code on lifecycle or manifest errors.
@@ -113,7 +126,8 @@ Open **Settings → Tools → Manage extensions**, or choose **Open Extensions**
 The manager provides:
 
 - installed count, search, category filters, and responsive cards;
-- Extensions, Skills, and Connectors views;
+- Extensions, Skills, Connectors, and Discover views;
+- marketplace search/pagination, source/version/permission badges, remote install, update checks, update-with-reapproval, and project locking;
 - detail panels for permissions, health, skills, MCP servers, and credential metadata;
 - approve/enable, disable, refresh, and confirmed uninstall actions;
 - local folder selection for review-first installation;
@@ -121,13 +135,30 @@ The manager provides:
 
 The manager queues behind unresolved tool approvals. Closing it invalidates outstanding list/detail/mutation requests. Catalog and request generations prevent stale responses or folder-picker results from updating a newer manager instance. Mutations carry the current catalog revision; conflicts require refresh and retry.
 
+## Marketplaces and Project Locks
+
+Discovery uses unauthenticated, bounded HTTPS GET requests against the Official MCP Registry `/v0.1` API. Responses are JSON-only, limited to 2 MiB, time out after 12 seconds, reject redirects, and pin the connection to a validated public unicast IP while preserving TLS hostname verification. Registry metadata is provenance, not a security scan or namespace ownership proof.
+
+Configure additional Git marketplaces in `.hex/extensions/sources.json`. Git operations use argv without a shell, disable interactive credentials and hooks, forbid file-protocol submodules, and time out after 90 seconds. Repositories can contain multiple `hex-extension.json` bundles or one `SKILL.md` pack. Secret header inputs become keychain declarations; secrets in URLs are rejected.
+
+`hex extensions lock` writes `.hex/extensions.lock.json` atomically with mode `0600`. It records exact versions/commits, manifest digests, source descriptors, and enabled state, never credential values. `hex extensions sync` installs missing or mismatched locked entries disabled for review; it never automatically enables them. Lockfile fields are strictly allowlisted and symlink targets are rejected.
+
 ## ACP Surface
 
 | Method | Purpose |
 | :--- | :--- |
 | `extensions/list` | Public installed summaries and catalog revision |
 | `extensions/get` | Public detail, health, skills, connectors, and secret metadata |
-| `extensions/install` | Install a local path, disabled by default |
+| `extensions/install` | Install a local path or remote source; remote installs cannot enable |
+| `extensions/search` | Search registry/Git marketplaces with bounded pagination |
+| `extensions/update` | Replace a remote extension with a disabled candidate |
+| `extensions/updates/check` | List available remote updates |
+| `extensions/sources/list` | List marketplace sources |
+| `extensions/sources/add` | Add a public HTTPS Git source |
+| `extensions/sources/remove` | Remove a configured Git source |
+| `extensions/lock` | Write the project extension lockfile |
+| `extensions/lock/read` | Read and validate the project lockfile |
+| `extensions/lock/sync` | Reconcile installed extensions to the lockfile, disabled |
 | `extensions/setEnabled` | Enable, approve, or disable with an expected revision |
 | `extensions/uninstall` | Remove an extension with an expected revision |
 | `extensions/health` | Inspect extension lifecycle health |

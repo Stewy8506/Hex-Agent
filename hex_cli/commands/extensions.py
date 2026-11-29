@@ -11,6 +11,7 @@ from typing import Any
 from harness_core.cognition.skillspector import SkillSpectorScanner
 from harness_core.extensions.lifecycle import ExtensionError, ExtensionManager
 from harness_core.extensions.manifest import ExtensionManifestError
+from harness_core.extensions.marketplace import OFFICIAL_REGISTRY_URL, MarketplaceError
 from harness_core.extensions.secrets import ExtensionSecretError
 from harness_core.gateway import ToolGateway
 from storage.db import LedgerStore
@@ -32,8 +33,9 @@ def _print(value: Any, as_json: bool) -> None:
 def run_extensions_command(args: argparse.Namespace) -> int:
     ledger = LedgerStore(Path(args.data_dir) / "ledger.db")
     gateway = ToolGateway(ledger)
-    manager = ExtensionManager(ledger, gateway, SkillSpectorScanner(ledger))
+    manager = ExtensionManager(ledger, gateway, SkillSpectorScanner(ledger), workspace_root=Path.cwd())
     command = getattr(args, "extensions_cmd", None) or "list"
+    sources_command = getattr(args, "extensions_sources_cmd", None)
     try:
         if command == "list":
             result: Any = manager.list()
@@ -41,6 +43,34 @@ def run_extensions_command(args: argparse.Namespace) -> int:
             result = manager.get(args.extension_id)
         elif command == "install":
             result = manager.install_local(args.path, enable=args.enable)
+        elif command == "install-git":
+            result = manager.install_source({
+                "kind": "git", "url": args.url, "ref": args.ref, "path": args.path,
+            })
+        elif command == "install-registry":
+            result = manager.install_source({
+                "kind": "mcp-registry", "registryUrl": OFFICIAL_REGISTRY_URL,
+                "serverName": args.server_name, "version": args.version,
+            })
+        elif command == "search":
+            result = manager.search(args.query, cursor=args.cursor, limit=args.limit)
+        elif command == "update":
+            result = manager.update(args.extension_id)
+        elif command == "check-updates":
+            result = manager.check_updates()
+        elif command == "sources":
+            if sources_command == "list":
+                result = manager.source_list()
+            elif sources_command == "add":
+                result = manager.source_add(args.id, args.name, args.url, args.ref)
+            else:
+                result = manager.source_remove(args.id)
+        elif command == "lock":
+            result = manager.write_lock()
+        elif command == "lock-read":
+            result = manager.read_lock()
+        elif command == "sync":
+            result = manager.sync_lock()
         elif command == "enable":
             result = manager.set_enabled(args.extension_id, True, approve=True)
         elif command == "disable":
@@ -56,7 +86,7 @@ def run_extensions_command(args: argparse.Namespace) -> int:
             raise ValueError("Unknown extensions command.")
         _print(result, bool(getattr(args, "json", False)))
         return 0
-    except (ExtensionError, ExtensionManifestError, ExtensionSecretError, ValueError, OSError) as exc:
+    except (ExtensionError, ExtensionManifestError, ExtensionSecretError, MarketplaceError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     finally:

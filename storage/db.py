@@ -1781,6 +1781,22 @@ class LedgerStore(LedgerSyncMixin):
                 results.append(d)
             return results
 
+    def delete_skill_revision(self, revision_id: str) -> bool:
+        if self.backend_type == "postgres":
+            return self._run_sync(self.delete_skill_revision_async, revision_id)
+        with self._lock:
+            cursor = self.conn.execute("DELETE FROM skills WHERE revision_id = ?", (revision_id,))
+            self.conn.commit()
+            return cursor.rowcount > 0
+
+    async def delete_skill_revision_async(self, revision_id: str) -> bool:
+        if self.backend_type == "sqlite":
+            return await asyncio.to_thread(self.delete_skill_revision, revision_id)
+        pool = await self.get_pool()
+        async with pool.acquire() as conn:
+            result = await conn.execute("DELETE FROM skills WHERE revision_id = $1", (revision_id,))
+            return bool(result and not result.startswith("DELETE 0"))
+
     def set_skill_status(self, skill_id: str, status: str) -> int:
         """Set the lifecycle status of every revision of a skill; returns rows updated."""
         if self.backend_type == "postgres":

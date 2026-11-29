@@ -418,6 +418,7 @@ pub const HEX_FEATURE_EXTENSIONS_READ: &str = "extensions.read";
 pub const HEX_FEATURE_EXTENSIONS_WRITE: &str = "extensions.write";
 pub const HEX_FEATURE_EXTENSIONS_CREDENTIALS_WRITE: &str = "extensions.credentials.write";
 pub const HEX_FEATURE_EXTENSIONS_HEALTH: &str = "extensions.health";
+pub const HEX_FEATURE_EXTENSIONS_DISCOVERY: &str = "extensions.discovery";
 
 /// Client info sent in `initialize`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -530,6 +531,10 @@ impl InitializeResponse {
 
     pub fn supports_extensions_health(&self) -> bool {
         self.supports_feature(HEX_FEATURE_EXTENSIONS_HEALTH)
+    }
+
+    pub fn supports_extensions_discovery(&self) -> bool {
+        self.supports_feature(HEX_FEATURE_EXTENSIONS_DISCOVERY)
     }
 
     pub fn supports_feature(&self, feature: &str) -> bool {
@@ -1857,14 +1862,164 @@ pub struct ExtensionSetEnabledParams {
     pub expected_revision: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionInstallParams {
-    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ExtensionSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enable: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_revision: Option<String>,
+}
+
+/// Public, secret-free source selector accepted by the runtime.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionSource {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "ref")]
+    pub git_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketplaceEntry {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub version: String,
+    pub author: String,
+    pub homepage: String,
+    pub category: String,
+    pub permissions: Vec<String>,
+    pub source: ExtensionSource,
+    pub installable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketplaceSource {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionSearchParams {
+    #[serde(default)]
+    pub query: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    #[serde(default = "default_extension_search_limit")]
+    pub limit: u32,
+}
+
+fn default_extension_search_limit() -> u32 {
+    30
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionSearchResponse {
+    pub entries: Vec<MarketplaceEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub sources: Vec<MarketplaceSource>,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionSourcesResponse {
+    pub sources: Vec<MarketplaceSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionSourceAddParams {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "ref")]
+    pub git_ref: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionSourceIdParams {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionUpdateItem {
+    pub id: String,
+    pub current_version: String,
+    pub latest_version: String,
+    pub current_sha256: String,
+    pub latest_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionUpdatesResponse {
+    pub updates: Vec<ExtensionUpdateItem>,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionLockEntry {
+    pub version: String,
+    pub source_kind: String,
+    pub source_ref: String,
+    pub manifest_sha256: String,
+    pub enabled: bool,
+    pub source: ExtensionSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionLockDocument {
+    pub version: u32,
+    pub revision: String,
+    pub extensions: std::collections::BTreeMap<String, ExtensionLockEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionLockWriteResult {
+    pub path: String,
+    pub revision: String,
+    pub extension_count: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionLockSyncResult {
+    pub installed: Vec<String>,
+    pub skipped: Vec<String>,
+    pub revision: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2972,6 +3127,69 @@ mod tests {
     }
 
     #[test]
+    fn extension_marketplace_contract_uses_camel_case_and_ref() {
+        let local = ExtensionInstallParams {
+            path: Some("/tmp/demo".into()),
+            ..Default::default()
+        };
+        let local_json = serde_json::to_value(&local).unwrap();
+        assert_eq!(local_json["path"], "/tmp/demo");
+        assert!(local_json.get("source").is_none());
+
+        let remote = ExtensionInstallParams {
+            source: Some(ExtensionSource {
+                kind: "git".into(),
+                url: Some("https://github.com/example/demo.git".into()),
+                git_ref: Some("a".repeat(40)),
+                path: Some(".".into()),
+                ..Default::default()
+            }),
+            enable: Some(false),
+            expected_revision: Some("sha256:abc".into()),
+            ..Default::default()
+        };
+        let remote_json = serde_json::to_value(&remote).unwrap();
+        assert_eq!(remote_json["source"]["ref"], "a".repeat(40));
+        assert!(remote_json["source"].get("registryUrl").is_none());
+        assert!(remote_json["source"].get("gitRef").is_none());
+        assert!(remote_json.get("path").is_none());
+        let decoded: ExtensionInstallParams = serde_json::from_value(remote_json).unwrap();
+        assert_eq!(decoded, remote);
+
+        let search: ExtensionSearchResponse = serde_json::from_value(serde_json::json!({
+            "entries": [{
+                "id": "io.github.example.weather", "name": "Weather",
+                "description": "Public forecasts", "version": "1.2.3",
+                "author": "io.github.example", "homepage": "", "category": "Connectors",
+                "permissions": ["mcp:http", "secrets"],
+                "source": {"kind": "mcp-registry", "serverName": "io.github.example/weather", "version": "1.2.3"},
+                "installable": true, "unavailableReason": "", "updatedAt": "2026-11-29T00:00:00Z"
+            }],
+            "nextCursor": "opaque", "sources": [{"id": "official", "name": "Official MCP Registry", "kind": "mcp-registry"}],
+            "revision": "sha256:abc"
+        })).unwrap();
+        assert_eq!(search.next_cursor.as_deref(), Some("opaque"));
+        assert_eq!(search.entries[0].source.server_name.as_deref(), Some("io.github.example/weather"));
+        let serialized = serde_json::to_value(&search).unwrap();
+        assert_eq!(serialized["nextCursor"], "opaque");
+        assert!(serialized.get("next_cursor").is_none());
+
+        let lock: ExtensionLockDocument = serde_json::from_value(serde_json::json!({
+            "version": 1, "revision": "sha256:abc", "extensions": {
+                "io.github.example.weather": {
+                    "version": "1.2.3", "sourceKind": "registry", "sourceRef": "https://registry.example.com#io.github.example/weather@1.2.3",
+                    "manifestSha256": "b".repeat(64), "enabled": false,
+                    "source": {"kind": "mcp-registry", "registryUrl": "https://registry.example.com", "serverName": "io.github.example/weather", "version": "1.2.3"}
+                }
+            }
+        })).unwrap();
+        assert_eq!(lock.extensions.len(), 1);
+        let serialized = serde_json::to_value(&lock).unwrap();
+        assert_eq!(serialized["extensions"]["io.github.example.weather"]["manifestSha256"], "b".repeat(64));
+        assert!(serialized.get("manifest_sha256").is_none());
+    }
+
+    #[test]
     fn initialize_advertises_extension_features() {
         let response = InitializeResponse {
             protocol_version: "2024-11-05".into(),
@@ -2993,6 +3211,7 @@ mod tests {
                     HEX_FEATURE_EXTENSIONS_WRITE.into(),
                     HEX_FEATURE_EXTENSIONS_CREDENTIALS_WRITE.into(),
                     HEX_FEATURE_EXTENSIONS_HEALTH.into(),
+                    HEX_FEATURE_EXTENSIONS_DISCOVERY.into(),
                 ],
             },
             server_info: ServerInfo {
@@ -3005,6 +3224,7 @@ mod tests {
         assert!(response.supports_extensions_write());
         assert!(response.supports_extensions_credentials_write());
         assert!(response.supports_extensions_health());
+        assert!(response.supports_extensions_discovery());
         assert_eq!(JSONRPC_EXTENSION_REVISION_CONFLICT, -32002);
     }
 }

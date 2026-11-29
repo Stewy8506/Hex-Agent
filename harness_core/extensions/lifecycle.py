@@ -5,6 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import re
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
@@ -14,6 +18,15 @@ from harness_core.extensions.manifest import (
     discover_skill_files,
     load_manifest,
     manifest_sha256,
+)
+from harness_core.extensions.marketplace import (
+    MarketplaceError,
+    RegistryClient,
+    SourceCatalog,
+    atomic_write_json,
+    materialize_source,
+    search_sources,
+    validate_source_descriptor,
 )
 from harness_core.extensions.secrets import (
     delete_all_secrets,
@@ -50,12 +63,15 @@ class ExtensionManager:
         scanner: Any | None = None,
         store: ExtensionStore | None = None,
         transport_factory: Callable[[dict[str, Any]], Any] | None = None,
+        workspace_root: Path | str | None = None,
     ) -> None:
         self.ledger = ledger
         self.gateway = gateway
         self.scanner = scanner
         self.store = store or ExtensionStore()
         self._transport_factory = transport_factory
+        self.workspace_root = Path(workspace_root).resolve() if workspace_root else Path.cwd().resolve()
+        self.sources = SourceCatalog(self.workspace_root / ".hex" / "extensions" / "sources.json")
 
     def _get_scanner(self) -> Any:
         if self.scanner is None:
@@ -170,10 +186,76 @@ class ExtensionManager:
         self._check_revision(expected_revision)
         source = Path(source).expanduser().resolve()
         staging, manifest = self.store.stage(source)
+        return self._install_staged(
+            source, staging, manifest, enable=enable,
+            source_kind="local", source_ref=str(source),
+        )
+
+    def install_source(
+        self,
+        source: dict[str, Any],
+        *,
+        enable: bool = False,
+        expected_revision: str | None = None,
+    ) -> dict[str, Any]:
+        self._check_revision(expected_revision)
+        source = validate_source_descriptor(source)
+        with tempfile.TemporaryDirectory(prefix="hex-extension-source-") as temporary:
+            root, manifest, metadata = materialize_source(source, Path(temporary) / "bundle")
+            if metadata["source_kind"] == "git":
+                manifest["hexSource"] = {
+                    "kind": "git", "url": source["url"], "path": str(source.get("path", ".")),
+                }
+                (root / "hex-extension.json").write_text(
+                    json.dumps(manifest, sort_keys=True), encoding="utf-8"
+                )
+                manifest = load_manifest(root)
+            staging, manifest = self.store.stage(root)
+            return self._install_staged(
+                root, staging, manifest, enable=enable,
+                source_kind=metadata["source_kind"], source_ref=metadata["source_ref"],
+            )
+
+    def set_workspace_root(self, root: Path | str) -> None:
+        self.workspace_root = Path(root).resolve()
+        self.sources = SourceCatalog(self.workspace_root / ".hex" / "extensions" / "sources.json")
+
+    def search(self, query: str = "", *, cursor: str | None = None, limit: int = 30) -> dict[str, Any]:
+        return search_sources(self.sources, query, cursor, limit)
+
+    def source_list(self) -> list[dict[str, str]]:
+        return [
+            {"id": source.id, "name": source.name, "kind": source.kind}
+            for source in self.sources.list()
+        ]
+
+    def source_add(self, source_id: str, name: str, url: str, ref: str | None = None) -> list[dict[str, str]]:
+        return [
+            {"id": source.id, "name": source.name, "kind": source.kind}
+            for source in self.sources.add(source_id, name, url, ref)
+        ]
+
+    def source_remove(self, source_id: str) -> list[dict[str, str]]:
+        return [
+            {"id": source.id, "name": source.name, "kind": source.kind}
+            for source in self.sources.remove(source_id)
+        ]
+
+    def _install_staged(
+        self,
+        source: Path,
+        staging: Path,
+        manifest: dict[str, Any],
+        *,
+        enable: bool,
+        source_kind: str,
+        source_ref: str,
+    ) -> dict[str, Any]:
         extension_id = manifest["id"]
         if self.ledger.get_extension(extension_id) is not None or self.store.exists(extension_id):
             raise ExtensionConflictError(f"Extension '{extension_id}' is already installed.")
         reports: list[tuple[Path, Any]] = []
+        swapped = False
         try:
             scanner = self._get_scanner()
             for skill_file in discover_skill_files(staging, manifest):
@@ -185,6 +267,7 @@ class ExtensionManager:
                     )
                 reports.append((skill_root, report))
             root = self.store.atomic_swap(extension_id, staging)
+            swapped = True
             for staged_root, report in reports:
                 final_root = root / staged_root.relative_to(staging)
                 result = scanner.register_scan_report(final_root, report)
@@ -199,8 +282,8 @@ class ExtensionManager:
                     "description": manifest.get("description", ""),
                     "enabled": False,
                     "status": "candidate",
-                    "source_kind": "local",
-                    "source_ref": str(source),
+                    "source_kind": source_kind,
+                    "source_ref": source_ref,
                     "manifest_sha256": manifest_sha256(manifest),
                     "manifest": manifest,
                     "installed_at": now,
@@ -211,12 +294,16 @@ class ExtensionManager:
                 return self.set_enabled(extension_id, True, approve=True)
             return next(item for item in self.list() if item["id"] == extension_id)
         except Exception:
-            if self.store.exists(extension_id):
+            if swapped and self.store.exists(extension_id):
                 for skill_id in self.ledger.skill_ids_under_path(
                     self.store.extension_path(extension_id)
                 ):
                     self.ledger.set_skill_status(skill_id, "disabled")
+                self.store.remove(extension_id)
             raise
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
 
     def set_enabled(
         self,
@@ -312,6 +399,265 @@ class ExtensionManager:
         self.ledger.upsert_extension(updated)
         return next(item for item in self.list() if item["id"] == extension_id)
 
+    @staticmethod
+    def _installed_source(
+        manifest: dict[str, Any], *, latest: bool = True, version: str = "latest"
+    ) -> dict[str, Any] | None:
+        registry = manifest.get("registry")
+        if isinstance(registry, dict):
+            return {
+                "kind": "mcp-registry", "registryUrl": registry.get("url"),
+                "serverName": registry.get("serverName"), "version": "latest" if latest else version,
+            }
+        source = manifest.get("hexSource")
+        if isinstance(source, dict) and source.get("kind") == "git":
+            return {"kind": "git", "url": source.get("url"), "path": source.get("path", ".")}
+        return None
+
+    def check_updates(self) -> dict[str, Any]:
+        updates: list[dict[str, Any]] = []
+        for record in self.ledger.list_extensions():
+            source = self._installed_source(record.get("manifest", {}))
+            if source is None:
+                continue
+            if source["kind"] == "mcp-registry":
+                latest = RegistryClient(str(source["registryUrl"])).detail(
+                    str(source["serverName"]), "latest"
+                )
+                latest_hash = manifest_sha256(latest)
+                latest_version = latest["version"]
+            else:
+                with tempfile.TemporaryDirectory(prefix="hex-extension-update-") as temporary:
+                    _, latest, metadata = materialize_source(source, Path(temporary) / "bundle")
+                    latest["hexSource"] = {"kind": "git", "url": source["url"], "path": str(source.get("path", "."))}
+                    latest_hash = manifest_sha256(latest)
+                    latest_version = latest["version"]
+                    if metadata["source_ref"] == record["source_ref"] and latest_hash == record["manifest_sha256"]:
+                        continue
+            if latest_hash != record["manifest_sha256"]:
+                updates.append({
+                    "id": record["extension_id"], "currentVersion": record["version"],
+                    "latestVersion": latest_version, "currentSha256": record["manifest_sha256"],
+                    "latestSha256": latest_hash,
+                })
+        return {"updates": updates, "revision": self.revision}
+
+    def update(
+        self,
+        extension_id: str,
+        *,
+        expected_revision: str | None = None,
+    ) -> dict[str, Any]:
+        self._check_revision(expected_revision)
+        record, manifest, _ = self._read_checked(extension_id)
+        source = self._installed_source(manifest)
+        if source is None:
+            raise ExtensionError(f"Extension '{extension_id}' has no updateable remote source.")
+        return self._replace_from_source(extension_id, record, source)
+
+    def _replace_from_source(
+        self,
+        extension_id: str,
+        record: dict[str, Any],
+        source: dict[str, Any],
+        *,
+        expected_sha256: str | None = None,
+    ) -> dict[str, Any]:
+        if record["enabled"]:
+            self._disable(extension_id, record, record["manifest"], self.store.extension_path(extension_id))
+        for skill_id in self.ledger.skill_ids_under_path(self.store.extension_path(extension_id)):
+            self.ledger.set_skill_status(skill_id, "disabled")
+        target = self.store.extension_path(extension_id)
+        previous_skills = [
+            skill
+            for skill in self.ledger.list_skills()
+            if Path(skill["disk_path"]).resolve().is_relative_to(target)
+        ]
+        previous_revisions = {skill["revision_id"] for skill in previous_skills}
+        backup = Path(tempfile.mkdtemp(prefix=".rollback-", dir=self.store.root)) / "extension"
+        shutil.copytree(target, backup, symlinks=True)
+        swapped = False
+        staging: Path | None = None
+        source_temporary = tempfile.TemporaryDirectory(prefix="hex-extension-source-")
+        try:
+            if source.get("kind") == "local":
+                root = Path(str(source.get("path", ""))).expanduser().resolve()
+                manifest = load_manifest(root)
+                metadata = {"source_kind": "local", "source_ref": str(root)}
+            else:
+                root, manifest, metadata = materialize_source(
+                    source, Path(source_temporary.name) / "bundle"
+                )
+                if metadata["source_kind"] == "git":
+                    manifest["hexSource"] = {
+                        "kind": "git", "url": source["url"], "path": str(source.get("path", ".")),
+                    }
+                    (root / "hex-extension.json").write_text(
+                        json.dumps(manifest, sort_keys=True), encoding="utf-8"
+                    )
+                    manifest = load_manifest(root)
+            digest = manifest_sha256(manifest)
+            if expected_sha256 is not None and digest != expected_sha256:
+                raise ExtensionActivationError("Remote extension does not match the lockfile digest.")
+            if manifest["id"] != extension_id:
+                raise ExtensionActivationError("Remote update changed the extension id.")
+            staging, manifest = self.store.stage(root)
+            scanner = self._get_scanner()
+            reports: list[tuple[Path, Any]] = []
+            for skill_file in discover_skill_files(staging, manifest):
+                report = scanner.scan_bundle(skill_file.parent)
+                if report.gate_decision == "QUARANTINE":
+                    raise ExtensionActivationError("Remote update was quarantined by SkillSpector.")
+                reports.append((skill_file.parent, report))
+            self.store.atomic_swap(extension_id, staging)
+            swapped = True
+            current_revisions: set[str] = set()
+            for staged_root, report in reports:
+                final_root = target / staged_root.relative_to(staging)
+                result = scanner.register_scan_report(final_root, report)
+                current_revisions.add(result["revision_id"])
+                self.ledger.set_skill_status(result["skill_id"], "disabled")
+            for revision_id in previous_revisions - current_revisions:
+                self.ledger.delete_skill_revision(revision_id)
+            updated = dict(record)
+            updated.update(
+                version=manifest["version"], name=manifest["name"],
+                description=manifest.get("description", ""), enabled=False, status="candidate",
+                source_kind=metadata["source_kind"], source_ref=metadata["source_ref"],
+                manifest_sha256=digest, manifest=manifest, updated_at=utcnow_iso(),
+            )
+            self.ledger.upsert_extension(updated)
+            result = next(item for item in self.list() if item["id"] == extension_id)
+            shutil.rmtree(backup.parent, ignore_errors=True)
+            return result
+        except Exception:
+            if swapped:
+                self.store.remove(extension_id)
+                os.replace(backup, target)
+            for skill in self.ledger.list_skills():
+                if Path(skill["disk_path"]).resolve().is_relative_to(target):
+                    self.ledger.delete_skill_revision(skill["revision_id"])
+            scanner = self._get_scanner()
+            for skill in previous_skills:
+                relative = Path(skill["disk_path"]).resolve().relative_to(target)
+                restored_root = target / relative
+                report = scanner.scan_bundle(restored_root)
+                restored = scanner.register_scan_report(restored_root, report)
+                self.ledger.set_skill_status(restored["skill_id"], skill["status"])
+            if swapped:
+                self.ledger.upsert_extension({
+                    **record, "enabled": False, "status": "disabled",
+                })
+            shutil.rmtree(backup.parent, ignore_errors=True)
+            raise
+        finally:
+            if staging is not None and staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+            source_temporary.cleanup()
+
+    @property
+    def lockfile_path(self) -> Path:
+        return self.workspace_root / ".hex" / "extensions.lock.json"
+
+    def write_lock(self, *, expected_revision: str | None = None) -> dict[str, Any]:
+        self._check_revision(expected_revision)
+        extensions: dict[str, Any] = {}
+        for record in self.ledger.list_extensions():
+            source = self._installed_source(
+                record.get("manifest", {}), latest=False, version=record["version"]
+            )
+            if source is None:
+                source = {"kind": "local", "path": record["source_ref"]}
+            elif source["kind"] == "git" and "#" in record["source_ref"]:
+                source["ref"] = record["source_ref"].rsplit("#", 1)[1]
+            extensions[record["extension_id"]] = {
+                "version": record["version"], "sourceKind": record["source_kind"],
+                "sourceRef": record["source_ref"], "manifestSha256": record["manifest_sha256"],
+                "enabled": record["enabled"], "source": source,
+            }
+        payload = {"version": 1, "revision": self.revision, "extensions": extensions}
+        atomic_write_json(self.lockfile_path, payload)
+        return {"path": str(self.lockfile_path), "revision": self.revision,
+                "extensionCount": len(extensions)}
+
+    def read_lock(self) -> dict[str, Any]:
+        if not self.lockfile_path.exists():
+            return {"version": 1, "revision": "", "extensions": {}}
+        if self.lockfile_path.is_symlink() or self.lockfile_path.stat().st_size > 1024 * 1024:
+            raise ExtensionError("Extension lockfile is unsafe or too large.")
+        try:
+            payload = json.loads(self.lockfile_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ExtensionError("Extension lockfile is invalid.") from exc
+        if not isinstance(payload, dict) or set(payload) != {"version", "revision", "extensions"}:
+            raise ExtensionError("Extension lockfile has an unsupported format.")
+        if type(payload.get("version")) is not int or payload["version"] != 1:
+            raise ExtensionError("Extension lockfile has an unsupported format.")
+        if not isinstance(payload.get("revision"), str) or len(payload["revision"]) > 128:
+            raise ExtensionError("Extension lockfile has an invalid revision.")
+        if not isinstance(payload.get("extensions"), dict) or len(payload["extensions"]) > 500:
+            raise ExtensionError("Extension lockfile has an unsupported format.")
+        allowed = {"version", "sourceKind", "sourceRef", "manifestSha256", "enabled", "source"}
+        for extension_id, item in payload["extensions"].items():
+            if not isinstance(extension_id, str) or not isinstance(item, dict) or set(item) != allowed:
+                raise ExtensionError("Extension lockfile contains invalid fields.")
+            if not re.fullmatch(r"[a-z0-9][a-z0-9.-]+", extension_id):
+                raise ExtensionError("Extension lockfile contains an invalid id.")
+            digest = item.get("manifestSha256")
+            if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ExtensionError("Extension lockfile contains an invalid digest.")
+            if not isinstance(item.get("version"), str) or not re.fullmatch(
+                r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", item["version"]
+            ):
+                raise ExtensionError("Extension lockfile contains an invalid version.")
+            if type(item.get("enabled")) is not bool or not isinstance(item.get("sourceRef"), str):
+                raise ExtensionError("Extension lockfile entry is invalid.")
+            source_kind = item.get("sourceKind")
+            if source_kind not in {"local", "git", "registry"}:
+                raise ExtensionError("Extension lockfile contains an invalid source kind.")
+            try:
+                source = validate_source_descriptor(item.get("source"), allow_local=True)
+            except MarketplaceError as exc:
+                raise ExtensionError("Extension lockfile contains an invalid source.") from exc
+            if source["kind"] != {"registry": "mcp-registry"}.get(source_kind, source_kind):
+                raise ExtensionError("Extension lockfile source kind does not match its entry.")
+            if source_kind == "git":
+                if not re.fullmatch(r"[0-9a-f]{40,64}", str(source.get("ref", ""))):
+                    raise ExtensionError("Git lockfile sources must pin an exact commit.")
+                expected_ref = f"{source['url']}#{source['ref']}"
+            elif source_kind == "registry":
+                if source["version"] == "latest":
+                    raise ExtensionError("Registry lockfile sources must pin an exact version.")
+                expected_ref = f"{source['registryUrl']}#{source['serverName']}@{source['version']}"
+            else:
+                if not Path(source["path"]).is_absolute():
+                    raise ExtensionError("Local lockfile sources must use absolute paths.")
+                expected_ref = source["path"]
+            if item["sourceRef"] != expected_ref or len(item["sourceRef"]) > 8192:
+                raise ExtensionError("Extension lockfile source reference is inconsistent.")
+        return payload
+
+    def sync_lock(self, *, expected_revision: str | None = None) -> dict[str, Any]:
+        self._check_revision(expected_revision)
+        payload = self.read_lock()
+        installed: list[str] = []
+        skipped: list[str] = []
+        for extension_id, item in sorted(payload["extensions"].items()):
+            record = self.ledger.get_extension(extension_id)
+            if record is not None and record["manifest_sha256"] == item["manifestSha256"]:
+                skipped.append(extension_id)
+                continue
+            source = item["source"]
+            if record is None:
+                if source.get("kind") == "local":
+                    self.install_local(str(source.get("path", "")), enable=False)
+                else:
+                    self.install_source(source, enable=False)
+            else:
+                self._replace_from_source(extension_id, record, source, expected_sha256=item["manifestSha256"])
+            installed.append(extension_id)
+        return {"installed": installed, "skipped": skipped, "revision": self.revision}
+
     def uninstall(
         self,
         extension_id: str,
@@ -328,6 +674,9 @@ class ExtensionManager:
                 f"Could not remove extension secrets: {', '.join(failures)}."
             )
         self.store.remove(extension_id)
+        for skill in self.ledger.list_skills():
+            if Path(skill["disk_path"]).resolve().is_relative_to(root):
+                self.ledger.delete_skill_revision(skill["revision_id"])
         self.ledger.delete_extension(extension_id)
         return {"id": extension_id, "uninstalled": True}
 

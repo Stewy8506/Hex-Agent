@@ -113,6 +113,47 @@ class TestAcpExtensions(unittest.TestCase):
         self.assertTrue(removed["result"]["uninstalled"])
         self.assertEqual(self.request("extensions/list")["result"]["extensions"], [])
 
+    def test_discovery_update_sources_and_lock_are_typed_and_secret_free(self) -> None:
+        invalid = self.request("extensions/search", {"query": "weather", "limit": 0})
+        self.assertEqual(invalid["error"]["code"], -32602)
+        with patch.object(self.manager, "search", return_value={
+            "entries": [{"id": "io.example.weather", "name": "Weather", "installable": True}],
+            "nextCursor": None, "sources": [{"id": "official", "name": "Official MCP Registry", "kind": "mcp-registry"}],
+        }) as search:
+            result = self.request("extensions/search", {"query": "weather", "limit": 10})["result"]
+            self.assertEqual(result["entries"][0]["id"], "io.example.weather")
+            search.assert_called_once_with("weather", cursor=None, limit=10)
+
+        installed = self.request("extensions/install", {"path": str(self.source)})["result"]
+        extension_id = installed["extension"]["id"]
+        with patch.object(self.manager, "check_updates", return_value={"updates": [], "revision": self.manager.revision}):
+            self.assertEqual(self.request("extensions/updates/check")["result"]["updates"], [])
+        with patch.object(self.manager, "update", side_effect=lambda extension_id, **kwargs: self.manager.get(extension_id)):
+            updated = self.request("extensions/update", {"extensionId": extension_id})["result"]
+            self.assertEqual(updated["extension"]["id"], extension_id)
+
+        locked = self.request("extensions/lock")["result"]
+        self.assertEqual(locked["extensionCount"], 1)
+        lock_path = self.root / ".hex" / "extensions.lock.json"
+        self.assertTrue(lock_path.is_file())
+        self.assertNotIn("secret", lock_path.read_text().lower())
+        read = self.request("extensions/lock/read")["result"]
+        self.assertEqual(read["extensions"][extension_id]["version"], "1.0.0")
+
+        added = self.request("extensions/sources/add", {
+            "id": "skills", "name": "Agent Skills", "url": "https://github.com/example/skills.git",
+        })["result"]
+        self.assertEqual(len(added["sources"]), 2)
+        removed = self.request("extensions/sources/remove", {"id": "skills"})["result"]
+        self.assertEqual(len(removed["sources"]), 1)
+
+    def test_remote_install_rejects_implicit_enable_and_unknown_source_fields(self) -> None:
+        base = {"kind": "git", "url": "https://github.com/example/demo.git"}
+        implicit = self.request("extensions/install", {"source": base, "enable": True})
+        self.assertIn("separate approval", implicit["error"]["message"])
+        unknown = self.request("extensions/install", {"source": {**base, "credential": "forbidden"}})
+        self.assertEqual(unknown["error"]["code"], -32602)
+
     def test_credentials_are_write_only_and_never_echoed(self) -> None:
         self.manager.install_local(self.source)
         values: dict[str, str] = {}

@@ -674,6 +674,9 @@ _SUPPORTED_METHODS = (
     "skills/list",
     "extensions/list", "extensions/get", "extensions/setEnabled",
     "extensions/install", "extensions/uninstall", "extensions/health",
+    "extensions/search", "extensions/update", "extensions/updates/check",
+    "extensions/sources/list", "extensions/sources/add", "extensions/sources/remove",
+    "extensions/lock", "extensions/lock/read", "extensions/lock/sync",
     "extensions/credentials/set", "extensions/credentials/delete",
     "config/get", "config/set",
     "providers/list", "providers/credentials/set", "providers/credentials/delete",
@@ -710,6 +713,7 @@ HEX_CONTRACT_FEATURES = (
     "extensions.list",
     "extensions.read",
     "extensions.write",
+    "extensions.discovery",
     "extensions.credentials.write",
     "extensions.health",
 )
@@ -1879,6 +1883,24 @@ class ACPServer:
                 res = self._handle_extensions_set_enabled(params)
             elif method == "extensions/install":
                 res = self._handle_extensions_install(params)
+            elif method == "extensions/search":
+                res = self._handle_extensions_search(params)
+            elif method == "extensions/update":
+                res = self._handle_extensions_update(params)
+            elif method == "extensions/updates/check":
+                res = self._handle_extensions_updates_check(params)
+            elif method == "extensions/sources/list":
+                res = self._handle_extensions_sources_list(params)
+            elif method == "extensions/sources/add":
+                res = self._handle_extensions_sources_add(params)
+            elif method == "extensions/sources/remove":
+                res = self._handle_extensions_sources_remove(params)
+            elif method == "extensions/lock":
+                res = self._handle_extensions_lock(params)
+            elif method == "extensions/lock/read":
+                res = self._handle_extensions_lock_read(params)
+            elif method == "extensions/lock/sync":
+                res = self._handle_extensions_lock_sync(params)
             elif method == "extensions/uninstall":
                 res = self._handle_extensions_uninstall(params)
             elif method == "extensions/health":
@@ -2097,6 +2119,9 @@ class ACPServer:
                         "providers/endpoint/set", "tools/policy/set",
                         "skills/list", "extensions/list", "extensions/get",
                         "extensions/setEnabled", "extensions/install",
+                        "extensions/search", "extensions/update", "extensions/updates/check",
+                        "extensions/sources/list", "extensions/sources/add", "extensions/sources/remove",
+                        "extensions/lock", "extensions/lock/read", "extensions/lock/sync",
                         "extensions/uninstall", "extensions/health",
                         "extensions/credentials/set", "extensions/credentials/delete",
                         "maintenance/gcPreview", "maintenance/gcRun",
@@ -3294,6 +3319,8 @@ class ACPServer:
         runtime = getattr(self.orchestrator, "extensions", None)
         if runtime is None:
             raise ValueError("The active runtime does not expose extension management.")
+        if hasattr(runtime, "set_workspace_root"):
+            runtime.set_workspace_root(self.workspace_root)
         return runtime
 
     @staticmethod
@@ -3447,19 +3474,105 @@ class ACPServer:
     def _handle_extensions_install(self, params: dict[str, Any]) -> dict[str, Any]:
         params = self._extension_params(params, require_id=False)
         source = params.get("path")
+        remote = params.get("source")
         enable = params.get("enable", False)
-        if not isinstance(source, str) or not source.strip() or len(source) > 4096:
-            raise ValueError("path must be a non-empty local directory path")
-        if "\x00" in source or type(enable) is not bool:
-            raise ValueError("path must be valid and enable must be a boolean")
+        if (source is None) == (remote is None):
+            raise ValueError("install requires exactly one of path or source")
+        if type(enable) is not bool:
+            raise ValueError("enable must be a boolean")
         runtime = self._extension_runtime()
-        extension = runtime.install_local(
-            source,
-            enable=enable,
-            expected_revision=params.get("expectedRevision"),
+        if remote is not None:
+            allowed = {"kind", "url", "ref", "path", "registryUrl", "serverName", "version"}
+            if not isinstance(remote, dict) or set(remote) - allowed or len(json.dumps(remote)) > 16384:
+                raise ValueError("source must be a bounded marketplace source object")
+            if enable:
+                raise ValueError("Remote extensions install disabled and require separate approval")
+            extension = runtime.install_source(
+                remote, enable=False, expected_revision=params.get("expectedRevision")
+            )
+        else:
+            if not isinstance(source, str) or not source.strip() or len(source) > 4096:
+                raise ValueError("path must be a non-empty local directory path")
+            if "\x00" in source:
+                raise ValueError("path must be valid")
+            extension = runtime.install_local(
+                source, enable=enable, expected_revision=params.get("expectedRevision")
+            )
+        self._emit_extensions_changed()
+        return {"extension": self._extension_wire(extension), "revision": runtime.revision}
+
+    def _handle_extensions_search(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("extensions/search params must be an object")
+        query = params.get("query", "")
+        cursor = params.get("cursor")
+        limit = params.get("limit", 30)
+        if not isinstance(query, str) or len(query) > 200:
+            raise ValueError("query must be a string of at most 200 characters")
+        if cursor is not None and (not isinstance(cursor, str) or not cursor or len(cursor) > 4096):
+            raise ValueError("cursor must be a non-empty bounded string")
+        if type(limit) is not int or not 1 <= limit <= 50:
+            raise ValueError("limit must be an integer between 1 and 50")
+        runtime = self._extension_runtime()
+        return {**runtime.search(query, cursor=cursor, limit=limit), "revision": runtime.revision}
+
+    def _handle_extensions_update(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = self._extension_params(params)
+        runtime = self._extension_runtime()
+        extension = runtime.update(
+            str(params["extensionId"]), expected_revision=params.get("expectedRevision")
         )
         self._emit_extensions_changed()
         return {"extension": self._extension_wire(extension), "revision": runtime.revision}
+
+    def _handle_extensions_updates_check(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("extensions/updates/check params must be an object")
+        return self._extension_runtime().check_updates()
+
+    def _handle_extensions_sources_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("extensions/sources/list params must be an object")
+        return {"sources": self._extension_runtime().source_list()}
+
+    def _handle_extensions_sources_add(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("extensions/sources/add params must be an object")
+        source_id = params.get("id")
+        name = params.get("name")
+        url = params.get("url")
+        ref = params.get("ref")
+        if not isinstance(source_id, str) or not isinstance(name, str) or not isinstance(url, str):
+            raise ValueError("id, name, and url must be strings")
+        if ref is not None and not isinstance(ref, str):
+            raise ValueError("ref must be a string")
+        return {"sources": self._extension_runtime().source_add(source_id, name, url, ref)}
+
+    def _handle_extensions_sources_remove(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("extensions/sources/remove params must be an object")
+        source_id = params.get("id")
+        if not isinstance(source_id, str) or not source_id:
+            raise ValueError("id must be a non-empty string")
+        return {"sources": self._extension_runtime().source_remove(source_id)}
+
+    def _handle_extensions_lock(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = self._extension_params(params, require_id=False)
+        return self._extension_runtime().write_lock(expected_revision=params.get("expectedRevision"))
+
+    def _handle_extensions_lock_read(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("extensions/lock/read params must be an object")
+        runtime = self._extension_runtime()
+        return {**runtime.read_lock(), "path": str(runtime.lockfile_path)}
+
+    def _handle_extensions_lock_sync(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = self._extension_params(params, require_id=False)
+        runtime = self._extension_runtime()
+        result = runtime.sync_lock(expected_revision=params.get("expectedRevision"))
+        if result["installed"]:
+            self._emit_extensions_changed()
+        return result
 
     def _handle_extensions_uninstall(self, params: dict[str, Any]) -> dict[str, Any]:
         params = self._extension_params(params)
