@@ -13,6 +13,8 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -829,8 +831,7 @@ def _classify_category(ext_id: str, name: str, description: str, raw_category: s
     return "Tools & Automation"
 
 
-def cache_icon(url: str, cache_dir: Path | None = None, timeout: float = 4.0) -> str:
-    """Safely download and cache a remote HTTPS extension icon via pinned IP validation."""
+def _cached_icon_path(url: str, cache_dir: Path | None = None) -> str:
     try:
         validated = validate_public_https_url(url, resolve=False)
     except MarketplaceError:
@@ -841,6 +842,31 @@ def cache_icon(url: str, cache_dir: Path | None = None, timeout: float = 4.0) ->
         existing = target_dir / f"{digest}{ext}"
         if existing.is_file() and existing.stat().st_size > 0:
             return str(existing)
+    return ""
+
+
+def _warm_icons_async(urls: list[str]) -> None:
+    if not urls:
+        return
+
+    def _worker() -> None:
+        for url in urls[:10]:
+            cache_icon(url)
+
+    threading.Thread(target=_worker, name="hex-icon-warm", daemon=True).start()
+
+
+def cache_icon(url: str, cache_dir: Path | None = None, timeout: float = 4.0) -> str:
+    """Safely download and cache a remote HTTPS extension icon via pinned IP validation."""
+    existing = _cached_icon_path(url, cache_dir)
+    if existing:
+        return existing
+    try:
+        validated = validate_public_https_url(url, resolve=False)
+    except MarketplaceError:
+        return ""
+    target_dir = cache_dir or (Path.home() / ".hex" / "cache" / "extension-icons")
+    digest = hashlib.sha256(validated.encode("utf-8")).hexdigest()[:32]
     try:
         parsed = urlsplit(validated)
         port = parsed.port or 443
@@ -1123,6 +1149,52 @@ def _curated_entries(query: str) -> list[dict[str, Any]]:
     return items
 
 
+_REGISTRY_CACHE_PATH = Path.home() / ".hex" / "cache" / "marketplace-registry.json"
+_REGISTRY_STALE_SECONDS = 600.0
+_REGISTRY_MAX_AGE_SECONDS = 86400.0
+
+
+def _read_registry_cache(url: str) -> tuple[dict[str, Any] | None, bool]:
+    if url != OFFICIAL_REGISTRY_URL or not _REGISTRY_CACHE_PATH.is_file():
+        return None, False
+    try:
+        raw = json.loads(_REGISTRY_CACHE_PATH.read_text(encoding="utf-8"))
+        fetched_at = float(raw.get("fetchedAt", 0.0))
+        age = time.time() - fetched_at
+        if age > _REGISTRY_MAX_AGE_SECONDS or not isinstance(raw.get("entries"), list):
+            return None, False
+        return {"entries": raw["entries"], "nextCursor": raw.get("nextCursor")}, age > _REGISTRY_STALE_SECONDS
+    except Exception:
+        return None, False
+
+
+def _write_registry_cache(url: str, result: dict[str, Any]) -> None:
+    if url != OFFICIAL_REGISTRY_URL:
+        return
+    try:
+        atomic_write_json(
+            _REGISTRY_CACHE_PATH,
+            {
+                "fetchedAt": time.time(),
+                "entries": result.get("entries", []),
+                "nextCursor": result.get("nextCursor"),
+            },
+        )
+    except Exception:
+        pass
+
+
+def _refresh_registry_cache_async(url: str, limit: int) -> None:
+    def _worker() -> None:
+        try:
+            result = RegistryClient(url).search("", cursor=None, limit=limit)
+            _write_registry_cache(url, result)
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, name="hex-registry-refresh", daemon=True).start()
+
+
 def search_sources(catalog: SourceCatalog, query: str, cursor: str | None = None, limit: int = 30) -> dict[str, Any]:
     query = _clean_text(query, 200)
     entries: list[dict[str, Any]] = []
@@ -1131,8 +1203,18 @@ def search_sources(catalog: SourceCatalog, query: str, cursor: str | None = None
     next_cursor: str | None = None
     for source in catalog.list():
         if source.kind == "mcp-registry":
+            if not query and cursor is None:
+                cached, stale = _read_registry_cache(source.url)
+                if cached is not None:
+                    entries.extend(cached["entries"])
+                    next_cursor = cached.get("nextCursor")
+                    if stale:
+                        _refresh_registry_cache_async(source.url, limit)
+                    continue
             try:
                 result = RegistryClient(source.url).search(query, cursor=cursor, limit=limit)
+                if not query and cursor is None:
+                    _write_registry_cache(source.url, result)
                 entries.extend(result["entries"])
                 next_cursor = result["nextCursor"]
             except MarketplaceError:
@@ -1179,12 +1261,15 @@ def search_sources(catalog: SourceCatalog, query: str, cursor: str | None = None
         ),
         reverse=True,
     )
-    hydrated = 0
+    uncached_urls: list[str] = []
     for item in deduped:
-        if item.get("iconUrl") and not item.get("iconPath") and hydrated < 10:
-            cached = cache_icon(str(item["iconUrl"]))
+        if item.get("iconUrl") and not item.get("iconPath"):
+            cached = _cached_icon_path(str(item["iconUrl"]))
             if cached:
                 item["iconPath"] = cached
-            hydrated += 1
+            elif len(uncached_urls) < 10:
+                uncached_urls.append(str(item["iconUrl"]))
+    if uncached_urls:
+        _warm_icons_async(uncached_urls)
     return {"entries": deduped[:MAX_SEARCH_RESULTS], "nextCursor": next_cursor,
             "sources": [{"id": s.id, "name": s.name, "kind": s.kind} for s in catalog.list()]}
