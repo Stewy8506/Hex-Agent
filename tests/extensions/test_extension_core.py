@@ -220,6 +220,70 @@ class TestExtensionCore(unittest.TestCase):
         )
         self.assertNotIn("demo-extension", index)
 
+    def test_declarative_themes_and_cards_are_strictly_validated(self):
+        root = make_extension(self.root / "source", with_server=True)
+        path = root / "hex-extension.json"
+        manifest = json.loads(path.read_text())
+        manifest["permissions"] += ["theme", "structured-cards"]
+        manifest["themes"] = [{
+            "id": "demo-dark", "name": "Demo Dark", "description": "Native tokens",
+            "colors": {"accent": "#8FBF93", "background": "#101010"},
+        }]
+        manifest["structuredCards"] = [{
+            "toolName": "ext:com.example.demo:docs__read_docs", "title": "Documentation",
+            "fields": [{"label": "Path", "path": "document.path", "type": "text"}],
+        }]
+        path.write_text(json.dumps(manifest))
+        self.assertEqual(load_manifest(root)["themes"][0]["colors"]["accent"], "#8fbf93")
+
+        invalid = json.loads(json.dumps(manifest))
+        invalid["themes"][0]["colors"]["accent"] = "red"
+        invalid["themes"][0]["css"] = "body { display:none }"
+        path.write_text(json.dumps(invalid))
+        with self.assertRaises(ExtensionManifestError):
+            load_manifest(root)
+
+        for mutate in (
+            lambda value: value["permissions"].remove("theme"),
+            lambda value: value["permissions"].remove("structured-cards"),
+            lambda value: value["structuredCards"][0].update(toolName="ext:other:docs__read_docs"),
+            lambda value: value["structuredCards"][0].update(toolName="read_docs"),
+            lambda value: value["structuredCards"][0]["fields"][0].update(path="../secret"),
+            lambda value: value["structuredCards"][0]["fields"][0].update(type="html"),
+            lambda value: value["structuredCards"][0].update(script="alert(1)"),
+        ):
+            invalid = json.loads(json.dumps(manifest))
+            mutate(invalid)
+            path.write_text(json.dumps(invalid))
+            with self.assertRaises(ExtensionManifestError):
+                load_manifest(root)
+
+    def test_presentation_requires_enabled_integrity_verified_extension(self):
+        source = make_extension(self.root / "source", with_server=True)
+        path = source / "hex-extension.json"
+        manifest = json.loads(path.read_text())
+        manifest["permissions"] += ["theme", "structured-cards"]
+        manifest["themes"] = [{"id": "demo", "name": "Demo", "colors": {"accent": "#8fbf93"}}]
+        manifest["structuredCards"] = [{
+            "toolName": "ext:com.example.demo:docs__read_docs", "title": "Docs",
+            "fields": [{"label": "Path", "path": "path", "type": "text"}],
+        }]
+        path.write_text(json.dumps(manifest))
+        self.manager.install_local(source)
+        self.assertEqual(self.manager.presentation(), {"themes": [], "structuredCards": []})
+        self.manager.set_enabled("com.example.demo", True, approve=True)
+        presentation = self.manager.presentation()
+        self.assertEqual(len(presentation["themes"]), 1)
+        self.assertEqual(presentation["structuredCards"][0]["extensionId"], "com.example.demo")
+        self.manager.set_enabled("com.example.demo", False)
+        self.assertEqual(self.manager.presentation(), {"themes": [], "structuredCards": []})
+        self.manager.set_enabled("com.example.demo", True, approve=True)
+        installed = self.manager.store.root / "com.example.demo" / "hex-extension.json"
+        tampered = json.loads(installed.read_text())
+        tampered["themes"][0]["colors"]["accent"] = "#ffffff"
+        installed.write_text(json.dumps(tampered))
+        self.assertEqual(self.manager.presentation(), {"themes": [], "structuredCards": []})
+
     def test_revision_and_cli_parser(self):
         revision = self.manager.revision
         with self.assertRaises(ExtensionConflictError):

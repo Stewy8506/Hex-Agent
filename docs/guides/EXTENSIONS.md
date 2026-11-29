@@ -13,7 +13,7 @@ HEX extensions package skills, MCP servers, secret declarations, and declarative
 
 Marketplace discovery covers the Official MCP Registry and configured Git sources. Fully configured remote HTTPS MCP entries can be installed; package-only npm, PyPI, Cargo, OCI, NuGet, and MCPB entries remain visible but are not executable. Remote installs and updates always produce disabled candidates requiring separate approval. Project lockfiles pin exact registry versions or Git commits.
 
-Declarative theme and structured-card permissions are validated by the manifest; their runtime surfaces are not active yet.
+Declarative native themes and owner-bound structured tool cards are active. The runtime exposes their metadata only for enabled extensions whose installed manifest still matches its recorded SHA-256; the desktop applies a theme only after an explicit **Apply Theme** action.
 
 ## Bundle Format
 
@@ -29,7 +29,7 @@ An extension is a directory containing `hex-extension.json`:
   "homepage": "https://example.com",
   "license": "Apache-2.0",
   "category": "Developer Tools",
-  "permissions": ["mcp:stdio", "secrets"],
+  "permissions": ["mcp:stdio", "secrets", "theme", "structured-cards"],
   "secrets": [
     {
       "key": "api_key",
@@ -47,7 +47,25 @@ An extension is a directory containing `hex-extension.json`:
         "EXAMPLE_API_KEY": "${secret:api_key}"
       }
     }
-  }
+  },
+  "themes": [
+    {
+      "id": "example-dark",
+      "name": "Example Dark",
+      "description": "Graphite surfaces with a sage accent.",
+      "colors": {"accent": "#8FBF93", "background": "#101010"}
+    }
+  ],
+  "structuredCards": [
+    {
+      "toolName": "ext:example.tools:example__lookup",
+      "title": "Example lookup",
+      "fields": [
+        {"label": "Query", "path": "query", "type": "text"},
+        {"label": "Matches", "path": "result.count", "type": "number"}
+      ]
+    }
+  ]
 }
 ```
 
@@ -60,7 +78,9 @@ Validation enforces:
 - extension-relative MCP working directories;
 - declared, whole-value `${secret:key}` references in `env` and `headers`;
 - explicit permissions for stdio, HTTP, secrets, themes, and structured cards;
-- at least one skill, MCP server, or theme.
+- at most eight themes with unique IDs and opaque `#RRGGBB` values for the allowlisted `accent`, `background`, `surface`, `border`, `text`, and `textMuted` tokens;
+- at most 32 structured cards, each bound to an exact `ext:<owning-extension-id>:<declared-server>__<tool>` ID, with a bounded title and 1–8 unique dotted object paths typed as `text`, `number`, or `boolean`;
+- at least one skill, MCP server, theme, or structured card.
 
 Supported permissions are `mcp:stdio`, `mcp:http`, `secrets`, `theme`, and `structured-cards`.
 
@@ -131,7 +151,11 @@ The manager provides:
 - detail panels for permissions, health, skills, MCP servers, and credential metadata;
 - approve/enable, disable, refresh, and confirmed uninstall actions;
 - local folder selection for review-first installation;
-- masked credential entry and deletion with no read-back value.
+- masked credential entry and deletion with no read-back value;
+- explicit native theme application/reset from an enabled extension's details; selection applies for the current app session and is not persisted;
+- bounded structured fields on matching extension tool cards, alongside the unchanged raw parameters/output and diff views.
+
+Declarative UI never executes HTML, CSS, JavaScript, remote content, or arbitrary native code. Structured field paths whose names indicate tokens, secrets, passwords, credentials, or authorization are not rendered. Disable, update, uninstall, integrity failure, and catalog refresh remove stale presentation metadata; disabling an extension also unregisters its MCP tools.
 
 The manager queues behind unresolved tool approvals. Closing it invalidates outstanding list/detail/mutation requests. Catalog and request generations prevent stale responses or folder-picker results from updating a newer manager instance. Mutations carry the current catalog revision; conflicts require refresh and retry.
 
@@ -147,7 +171,7 @@ Configure additional Git marketplaces in `.hex/extensions/sources.json`. Git ope
 
 | Method | Purpose |
 | :--- | :--- |
-| `extensions/list` | Public installed summaries and catalog revision |
+| `extensions/list` | Public installed summaries, verified enabled-only presentation metadata, and catalog revision |
 | `extensions/get` | Public detail, health, skills, connectors, and secret metadata |
 | `extensions/install` | Install a local path or remote source; remote installs cannot enable |
 | `extensions/search` | Search registry/Git marketplaces with bounded pagination |
@@ -171,6 +195,6 @@ Stale configuration revisions use ACP error `-32001`; stale extension revisions 
 
 ## Verification
 
-Automated coverage includes manifest and path validation, staging rejection, keychain isolation, lifecycle rollback, revision conflicts, secret-free ACP responses, notification privacy, typed Rust payloads, modal filtering/navigation, approval queueing, request-generation guards, and credential clipboard/undo/IME isolation.
+Automated coverage includes manifest and path validation, staging rejection, keychain isolation, lifecycle rollback, revision conflicts, secret-free ACP responses, notification privacy, typed Rust payloads, strict theme/card schemas, tool ownership, enabled-only integrity checks, stale presentation removal, bounded/secret-free structured fields, native token application, modal filtering/navigation, approval queueing, request-generation guards, and credential clipboard/undo/IME isolation.
 
 Native Metal layout, font rasterization, animation smoothness, folder-picker behavior, and real keychain prompts still require manual QA in the running app.

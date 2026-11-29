@@ -93,7 +93,7 @@ Implements a Dark Zinc visual hierarchy:
 - **`ToolApprovalModal`**: Allow once, allow for the session, or deny. Optional exact-match scoped leases are transmitted as `leaseTtlSeconds` and validated by the runtime; remote Team approvals use a separate signed RBAC protocol.
 - **`CommandPaletteModal`**: Fuzzy searchable command overlay (`⌘K`) for switching sessions and running implemented desktop actions; unavailable custom actions report that plainly.
 - **`ModelPickerModal`**: Live multi-provider model browser with context capacities; the chosen model applies to sessions started afterwards.
-- **`ExtensionsModal`**: Native installed-extension and Discover manager with marketplace search/pagination, source/version/permission badges, details, skills/connectors, health, remote install/update with reapproval, project locking, lifecycle actions, and write-only keychain credential entry. See [Extensions](../guides/EXTENSIONS.md).
+- **`ExtensionsModal`**: Native installed-extension and Discover manager with marketplace search/pagination, source/version/permission badges, details, skills/connectors, health, remote install/update with reapproval, project locking, lifecycle actions, and write-only keychain credential entry. Verified enabled extensions may apply explicitly selected native theme tokens or supply owner-bound, typed structured tool fields; disabled or tampered extensions cannot retain presentation metadata. See [Extensions](../guides/EXTENSIONS.md).
 - **`AcpBridge`**: Handles JSON-RPC 2.0 over a spawned stdio subprocess. Socket transport is explicit-only and is never auto-adopted from an ambient path (see [ACP Integration](../reference/ACP_INTEGRATION.md)).
 
 ---

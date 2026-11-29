@@ -3442,6 +3442,7 @@ class ACPServer:
         runtime = self._extension_runtime()
         return {
             "extensions": [self._extension_wire(item) for item in runtime.list()],
+            "presentation": runtime.presentation(),
             "revision": runtime.revision,
         }
 

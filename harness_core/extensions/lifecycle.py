@@ -97,6 +97,21 @@ class ExtensionManager:
             )
         return record, manifest, root
 
+    def presentation(self) -> dict[str, list[dict[str, Any]]]:
+        themes: list[dict[str, Any]] = []
+        cards: list[dict[str, Any]] = []
+        for record in self.ledger.list_extensions():
+            if not record["enabled"] or record["status"] != "active":
+                continue
+            extension_id = record["extension_id"]
+            try:
+                _, manifest, _ = self._read_checked(extension_id)
+            except (ExtensionError, ExtensionManifestError, OSError):
+                continue
+            themes.extend({"extensionId": extension_id, **theme} for theme in manifest["themes"])
+            cards.extend({"extensionId": extension_id, **card} for card in manifest["structuredCards"])
+        return {"themes": themes, "structuredCards": cards}
+
     def list(self) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         for record in self.ledger.list_extensions():

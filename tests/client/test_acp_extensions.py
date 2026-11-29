@@ -106,6 +106,8 @@ class TestAcpExtensions(unittest.TestCase):
         listed = self.request("extensions/list")["result"]
         self.assertEqual(listed["extensions"][0]["secretCount"], 1)
         self.assertEqual(listed["extensions"][0]["skillCount"], 1)
+        self.assertEqual(listed["presentation"], {"themes": [], "structuredCards": []})
+        self.assertNotIn("super-secret-value", json.dumps(listed))
         self.assertTrue(all(note["method"] == "extensions/changed" for note in self.notifications))
         self.assertTrue(all(set(note["params"]) == {"revision"} for note in self.notifications))
 

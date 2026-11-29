@@ -20,6 +20,11 @@ _ALLOWED_PERMISSIONS = {
     "structured-cards",
 }
 _SENSITIVE_ENV_RE = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)", re.IGNORECASE)
+_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_THEME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,63}$")
+_FIELD_PATH_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,63}(?:\.[A-Za-z_][A-Za-z0-9_-]{0,63}){0,4}$")
+_THEME_COLORS = {"accent", "background", "surface", "border", "text", "textMuted"}
+_CARD_TYPES = {"text", "number", "boolean"}
 
 
 class ExtensionManifestError(ValueError):
@@ -53,6 +58,87 @@ def _validate_secret_placeholders(value: str, declared: set[str], location: str)
         raise ExtensionManifestError(
             f"{location} must use a whole-value reference like ${{secret:api_key}}."
         )
+
+
+def _exact_fields(item: dict[str, Any], allowed: set[str], location: str) -> None:
+    if set(item) - allowed:
+        raise ExtensionManifestError(f"{location} contains unsupported fields.")
+
+
+def _validate_themes(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or len(value) > 8:
+        raise ExtensionManifestError("Extension themes must be a list of at most 8 objects.")
+    themes: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, dict):
+            raise ExtensionManifestError("Each extension theme must be an object.")
+        _exact_fields(item, {"id", "name", "description", "colors"}, "Theme")
+        theme_id = item.get("id")
+        if not isinstance(theme_id, str) or not _THEME_ID_RE.fullmatch(theme_id) or theme_id in seen:
+            raise ExtensionManifestError("Theme ids must be unique lowercase identifiers.")
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > 120:
+            raise ExtensionManifestError("Theme names must contain 1-120 characters.")
+        description = item.get("description", "")
+        colors = item.get("colors")
+        if not isinstance(description, str) or len(description) > 300:
+            raise ExtensionManifestError("Theme descriptions must contain at most 300 characters.")
+        if not isinstance(colors, dict) or not colors or set(colors) - _THEME_COLORS:
+            raise ExtensionManifestError("Theme colors must use supported non-empty color tokens.")
+        normalized_colors: dict[str, str] = {}
+        for token, color in colors.items():
+            if not isinstance(color, str) or not _COLOR_RE.fullmatch(color):
+                raise ExtensionManifestError("Theme colors must be opaque #RRGGBB values.")
+            normalized_colors[token] = color.lower()
+        seen.add(theme_id)
+        themes.append({"id": theme_id, "name": name.strip(), "description": description.strip(), "colors": normalized_colors})
+    return themes
+
+
+def _validate_structured_cards(value: Any, extension_id: str, servers: set[str]) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or len(value) > 32:
+        raise ExtensionManifestError("structuredCards must be a list of at most 32 objects.")
+    cards: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, dict):
+            raise ExtensionManifestError("Each structured card must be an object.")
+        _exact_fields(item, {"toolName", "title", "fields"}, "Structured card")
+        tool_name = item.get("toolName")
+        if not isinstance(tool_name, str) or len(tool_name) > 240 or tool_name in seen:
+            raise ExtensionManifestError("Structured card tool names must be unique and bounded.")
+        prefix = f"ext:{extension_id}:"
+        if not tool_name.startswith(prefix):
+            raise ExtensionManifestError("Structured cards can only bind their owning extension's tools.")
+        owner_tool = tool_name[len(prefix):]
+        server_name, separator, tool = owner_tool.partition("__")
+        if not separator or server_name not in servers or not tool:
+            raise ExtensionManifestError("Structured card tool must belong to a declared MCP server.")
+        title = item.get("title")
+        if not isinstance(title, str) or not title.strip() or len(title) > 120:
+            raise ExtensionManifestError("Structured card titles must contain 1-120 characters.")
+        fields = item.get("fields")
+        if not isinstance(fields, list) or not 1 <= len(fields) <= 8:
+            raise ExtensionManifestError("Structured cards must declare 1-8 fields.")
+        normalized_fields: list[dict[str, str]] = []
+        paths: set[str] = set()
+        for field in fields:
+            if not isinstance(field, dict):
+                raise ExtensionManifestError("Structured card fields must be objects.")
+            _exact_fields(field, {"label", "path", "type"}, "Structured card field")
+            label, path, field_type = field.get("label"), field.get("path"), field.get("type")
+            if not isinstance(label, str) or not label.strip() or len(label) > 80:
+                raise ExtensionManifestError("Structured field labels must contain 1-80 characters.")
+            if not isinstance(path, str) or not _FIELD_PATH_RE.fullmatch(path) or path in paths:
+                raise ExtensionManifestError("Structured field paths must be unique dotted object paths.")
+            if field_type not in _CARD_TYPES:
+                raise ExtensionManifestError("Structured field types must be text, number, or boolean.")
+            paths.add(path)
+            normalized_fields.append({"label": label.strip(), "path": path, "type": field_type})
+        seen.add(tool_name)
+        cards.append({"toolName": tool_name, "title": title.strip(), "fields": normalized_fields})
+    return cards
 
 
 def load_manifest(root: Path | str) -> dict[str, Any]:
@@ -170,14 +256,16 @@ def load_manifest(root: Path | str) -> dict[str, Any]:
                 if _SENSITIVE_ENV_RE.search(key) and not _SECRET_RE.fullmatch(value):
                     raise ExtensionManifestError(f"{location} must reference a declared secret.")
         normalized_servers[server_name] = normalized
-    themes = manifest.get("themes", [])
-    if not isinstance(themes, list) or any(not isinstance(item, dict) for item in themes):
-        raise ExtensionManifestError("Extension themes must be a list of objects.")
+    themes = _validate_themes(manifest.get("themes", []))
     if themes and "theme" not in manifest["permissions"]:
         raise ExtensionManifestError("Extensions declaring themes must request the 'theme' permission.")
     manifest["themes"] = themes
-    if not normalized_servers and not themes and not discover_skill_files(root, manifest):
-        raise ExtensionManifestError("Extension must contain a skill, theme, or MCP server.")
+    cards = _validate_structured_cards(manifest.get("structuredCards", []), extension_id, set(normalized_servers))
+    if cards and "structured-cards" not in manifest["permissions"]:
+        raise ExtensionManifestError("Extensions declaring structured cards must request the 'structured-cards' permission.")
+    manifest["structuredCards"] = cards
+    if not normalized_servers and not themes and not cards and not discover_skill_files(root, manifest):
+        raise ExtensionManifestError("Extension must contain a skill, theme, structured card, or MCP server.")
     return manifest
 
 

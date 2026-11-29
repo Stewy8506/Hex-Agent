@@ -70,7 +70,7 @@ The source-built GPUI app now provides live ACP chat, lossless coalesced streami
 - **DX4 — Feed fidelity:** live thought/reasoning updates, bounded diffs, approval cards, and attachments.
 - **Project navigation:** `project/list`, `project/add`, `project/switch`, and `project/remove` are implemented across ACP, `hex-protocol`, and desktop.
 - **Teams:** runtime lifecycle, roster, scopes, blackboard, contracts, peer queries, task queue, approvals, handoff, conflict reporting, and provider-key vault controls.
-- **Extensions:** secure local/Git/registry lifecycle, SkillSpector gating, keychain-only secrets, MCP registration/teardown, typed ACP/Rust models, marketplace discovery/update, exact project lockfiles, and a native manager with Discover search, details, approval, credentials, and health.
+- **Extensions:** secure local/Git/registry lifecycle, SkillSpector gating, keychain-only secrets, MCP registration/teardown, typed ACP/Rust models, marketplace discovery/update, exact project lockfiles, validated declarative native themes and owner-bound structured tool cards, and a native manager with Discover search, details, approval, credentials, and health.
 - **Motion AN1–AN4:** spring core, animated modals, feed/composer interactions, and shell/layout motion, with reduced-motion handling and deterministic tests.
 
 Files, Terminal, Browser, Notebook, and Automations destinations remain absent rather than being presented as working panes. Manual visual QA remains user-run; automated tests do not establish native rendering quality. See [Extensions](docs/guides/EXTENSIONS.md) for the delivered bundle, trust, credential, CLI, ACP, and desktop contracts.

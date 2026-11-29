@@ -1822,10 +1822,68 @@ pub struct ExtensionHealth {
     pub missing_secrets: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionTheme {
+    pub extension_id: String,
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub colors: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExtensionCardFieldType {
+    Text,
+    Number,
+    Boolean,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionCardField {
+    pub label: String,
+    pub path: String,
+    #[serde(rename = "type")]
+    pub field_type: ExtensionCardFieldType,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionStructuredCard {
+    pub extension_id: String,
+    pub tool_name: String,
+    pub title: String,
+    pub fields: Vec<ExtensionCardField>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionPresentation {
+    #[serde(default)]
+    pub themes: Vec<ExtensionTheme>,
+    #[serde(default)]
+    pub structured_cards: Vec<ExtensionStructuredCard>,
+}
+
+impl ExtensionPresentation {
+    pub fn card_for_tool(&self, tool_name: &str) -> Option<&ExtensionStructuredCard> {
+        self.structured_cards.iter().find(|card| {
+            card.tool_name == tool_name
+                && card
+                    .tool_name
+                    .starts_with(&format!("ext:{}:", card.extension_id))
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionsListResponse {
     pub extensions: Vec<ExtensionSummary>,
+    #[serde(default)]
+    pub presentation: ExtensionPresentation,
     pub revision: String,
 }
 
@@ -3187,6 +3245,36 @@ mod tests {
         let serialized = serde_json::to_value(&lock).unwrap();
         assert_eq!(serialized["extensions"]["io.github.example.weather"]["manifestSha256"], "b".repeat(64));
         assert!(serialized.get("manifest_sha256").is_none());
+    }
+
+    #[test]
+    fn extension_presentation_contract_is_typed_camel_case_and_owner_bound() {
+        let presentation: ExtensionPresentation = serde_json::from_value(serde_json::json!({
+            "themes": [{
+                "extensionId": "com.example.demo", "id": "demo-dark", "name": "Demo Dark",
+                "description": "Native tokens", "colors": {"accent": "#8fbf93", "textMuted": "#cccccc"}
+            }],
+            "structuredCards": [{
+                "extensionId": "com.example.demo", "toolName": "ext:com.example.demo:docs__read",
+                "title": "Docs", "fields": [{"label": "Path", "path": "document.path", "type": "text"}]
+            }]
+        }))
+        .unwrap();
+        let serialized = serde_json::to_value(&presentation).unwrap();
+        assert_eq!(serialized["themes"][0]["extensionId"], "com.example.demo");
+        assert_eq!(serialized["themes"][0]["colors"]["textMuted"], "#cccccc");
+        assert_eq!(serialized["structuredCards"][0]["toolName"], "ext:com.example.demo:docs__read");
+        assert_eq!(serialized["structuredCards"][0]["fields"][0]["type"], "text");
+        assert!(serialized.get("structured_cards").is_none());
+        assert!(presentation.card_for_tool("ext:com.example.demo:docs__read").is_some());
+        assert!(presentation.card_for_tool("ext:other:docs__read").is_none());
+        assert!(presentation.card_for_tool("read_file").is_none());
+
+        let legacy: ExtensionsListResponse = serde_json::from_value(serde_json::json!({
+            "extensions": [], "revision": "sha256:abc"
+        }))
+        .unwrap();
+        assert_eq!(legacy.presentation, ExtensionPresentation::default());
     }
 
     #[test]
