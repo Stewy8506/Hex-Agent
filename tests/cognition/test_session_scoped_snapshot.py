@@ -72,14 +72,22 @@ class TestSessionScopedFrozenSnapshot(unittest.TestCase):
 
         result1 = self._run_react(orch, "first prompt")
         self.assertTrue(result1.get("success"))
-        prompt1 = orch.router.execute_routed_request.call_args.kwargs["system_prompt"]
+        prompt1 = [
+            call.kwargs["system_prompt"]
+            for call in orch.router.execute_routed_request.call_args_list
+            if call.kwargs.get("task_class") == "agent_loop"
+        ][-1]
         self.assertIn("B68_EARLY_NOTE", prompt1)
 
         # Memory mutates on disk between the two conversation turns.
         store.add("B68_LATE_NOTE: added mid-conversation", target="memory")
 
         result2 = self._run_react(orch, "second prompt")
-        prompt2 = orch.router.execute_routed_request.call_args.kwargs["system_prompt"]
+        prompt2 = [
+            call.kwargs["system_prompt"]
+            for call in orch.router.execute_routed_request.call_args_list
+            if call.kwargs.get("task_class") == "agent_loop"
+        ][-1]
         # Still frozen at the conversation's Turn-0: the late note must NOT appear.
         self.assertNotIn("B68_LATE_NOTE", prompt2)
         self.assertIn("B68_EARLY_NOTE", prompt2)

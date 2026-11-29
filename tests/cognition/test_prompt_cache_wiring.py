@@ -126,8 +126,13 @@ class TestHeadlinePromptCaching(unittest.TestCase):
             demo_mode=False,
         )
 
-        router.execute_routed_request.assert_called()
-        for call in router.execute_routed_request.call_args_list:
+        agent_calls = [
+            call
+            for call in router.execute_routed_request.call_args_list
+            if call.kwargs.get("task_class") == "agent_loop"
+        ]
+        self.assertTrue(agent_calls)
+        for call in agent_calls:
             self.assertIs(
                 call.kwargs.get("enable_prompt_caching"),
                 True,

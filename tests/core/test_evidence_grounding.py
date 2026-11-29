@@ -146,6 +146,7 @@ class _FakeEvidenceLoop:
         prompt: str | None = None,
         task_id: str | None = None,
         initial_messages: object = None,
+        title_prompt: str | None = None,
     ) -> ReActSessionResult:
         turns = [
             ReActTurn(
