@@ -406,12 +406,18 @@ pub struct PlanArtifact {
 
 pub const HEX_CONTRACT_VERSION: u32 = 1;
 pub const JSONRPC_CONFIG_REVISION_CONFLICT: i64 = -32001;
+pub const JSONRPC_EXTENSION_REVISION_CONFLICT: i64 = -32002;
 pub const HEX_FEATURE_SETTINGS_READ: &str = "settings.read";
 pub const HEX_FEATURE_SETTINGS_WRITE: &str = "settings.write";
 pub const HEX_FEATURE_PROVIDERS_LIST: &str = "providers.list";
 pub const HEX_FEATURE_PROVIDER_CREDENTIALS_WRITE: &str = "providers.credentials.write";
 pub const HEX_FEATURE_TOOLS_LIST: &str = "tools.list";
 pub const HEX_FEATURE_SKILLS_LIST: &str = "skills.list";
+pub const HEX_FEATURE_EXTENSIONS_LIST: &str = "extensions.list";
+pub const HEX_FEATURE_EXTENSIONS_READ: &str = "extensions.read";
+pub const HEX_FEATURE_EXTENSIONS_WRITE: &str = "extensions.write";
+pub const HEX_FEATURE_EXTENSIONS_CREDENTIALS_WRITE: &str = "extensions.credentials.write";
+pub const HEX_FEATURE_EXTENSIONS_HEALTH: &str = "extensions.health";
 
 /// Client info sent in `initialize`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -504,6 +510,26 @@ impl InitializeResponse {
 
     pub fn supports_provider_credentials_write(&self) -> bool {
         self.supports_feature(HEX_FEATURE_PROVIDER_CREDENTIALS_WRITE)
+    }
+
+    pub fn supports_extensions_list(&self) -> bool {
+        self.supports_feature(HEX_FEATURE_EXTENSIONS_LIST)
+    }
+
+    pub fn supports_extensions_read(&self) -> bool {
+        self.supports_feature(HEX_FEATURE_EXTENSIONS_READ)
+    }
+
+    pub fn supports_extensions_write(&self) -> bool {
+        self.supports_feature(HEX_FEATURE_EXTENSIONS_WRITE)
+    }
+
+    pub fn supports_extensions_credentials_write(&self) -> bool {
+        self.supports_feature(HEX_FEATURE_EXTENSIONS_CREDENTIALS_WRITE)
+    }
+
+    pub fn supports_extensions_health(&self) -> bool {
+        self.supports_feature(HEX_FEATURE_EXTENSIONS_HEALTH)
     }
 
     pub fn supports_feature(&self, feature: &str) -> bool {
@@ -1705,6 +1731,225 @@ pub struct ToolPolicyMutationResponse {
     pub changed: Vec<String>,
 }
 
+/// Read-only summary of an installed extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionSummary {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub version: String,
+    pub category: String,
+    pub author: String,
+    pub homepage: String,
+    pub license: String,
+    pub permissions: Vec<String>,
+    pub enabled: bool,
+    pub status: String,
+    pub source_kind: String,
+    pub source_ref: String,
+    pub manifest_sha256: String,
+    pub skill_count: usize,
+    pub server_count: usize,
+    pub secret_count: usize,
+    pub installed_at: String,
+    pub updated_at: String,
+}
+
+/// Installed extension detail. Manifests never contain resolved credentials.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionDetail {
+    #[serde(flatten)]
+    pub summary: ExtensionSummary,
+    pub manifest: serde_json::Value,
+    pub skills: Vec<ExtensionSkill>,
+    pub servers: Vec<ExtensionServer>,
+    pub secrets: Vec<ExtensionSecretMetadata>,
+    pub health: ExtensionHealth,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionSkill {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub status: String,
+    pub risk_class: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionServer {
+    pub name: String,
+    pub transport: String,
+    pub registered: bool,
+}
+
+/// Metadata only; the ACP contract has no field for a stored secret value.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ExtensionSecretMetadata {
+    pub key: String,
+    pub label: String,
+    pub required: bool,
+    pub description: String,
+    pub configured: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionServerHealth {
+    pub name: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionHealth {
+    pub status: String,
+    pub servers: Vec<ExtensionServerHealth>,
+    pub missing_secrets: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionsListResponse {
+    pub extensions: Vec<ExtensionSummary>,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionDetailResponse {
+    pub extension: ExtensionDetail,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionMutationResponse {
+    pub extension: ExtensionSummary,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionIdParams {
+    pub extension_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revision: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionSetEnabledParams {
+    pub extension_id: String,
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approve: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revision: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionInstallParams {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revision: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionUninstallResponse {
+    pub id: String,
+    pub uninstalled: bool,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionHealthResponse {
+    pub extension_id: String,
+    pub status: String,
+    pub servers: Vec<ExtensionServerHealth>,
+    pub missing_secrets: Vec<String>,
+    pub revision: String,
+}
+
+/// Write-only credential input. It deliberately does not implement `Debug`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionCredentialSetParams {
+    pub extension_id: String,
+    pub key: String,
+    pub credential: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionCredentialDeleteParams {
+    pub extension_id: String,
+    pub key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionCredentialSetResponse {
+    pub extension_id: String,
+    pub key: String,
+    pub configured: bool,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionCredentialDeleteResponse {
+    pub extension_id: String,
+    pub key: String,
+    pub configured: bool,
+    pub changed: bool,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillsListParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillListEntry {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub status: String,
+    pub risk_class: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillsListResponse {
+    pub skills: Vec<SkillListEntry>,
+    pub revision: String,
+}
+
 /// Read-only retention preview or completed sweep report returned by `maintenance/gcPreview` and `maintenance/gcRun`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -2633,5 +2878,133 @@ mod tests {
         let de: SessionPromptParams = serde_json::from_value(attached_json).unwrap();
         assert_eq!(de.attachments.len(), 2);
         assert_eq!(de.project_session_id.as_deref(), Some("proj_team_1"));
+    }
+
+    #[test]
+    fn extension_contract_uses_camel_case_without_secret_values() {
+        let summary: ExtensionSummary = serde_json::from_value(serde_json::json!({
+            "id": "com.example.demo",
+            "name": "Demo",
+            "description": "Example extension",
+            "version": "1.0.0",
+            "category": "Coding",
+            "author": "Example",
+            "homepage": "",
+            "license": "Apache-2.0",
+            "permissions": ["secrets"],
+            "enabled": false,
+            "status": "candidate",
+            "sourceKind": "local",
+            "sourceRef": "/tmp/demo",
+            "manifestSha256": "sha256:abc",
+            "skillCount": 1,
+            "serverCount": 0,
+            "secretCount": 1,
+            "installedAt": "2026-11-29T00:00:00Z",
+            "updatedAt": "2026-11-29T00:00:00Z"
+        }))
+        .unwrap();
+        assert_eq!(summary.source_kind, "local");
+        assert_eq!(summary.secret_count, 1);
+        let serialized = serde_json::to_value(&summary).unwrap();
+        assert_eq!(serialized["manifestSha256"], "sha256:abc");
+        assert!(serialized.get("manifest_sha256").is_none());
+
+        let detail: ExtensionDetail = serde_json::from_value(serde_json::json!({
+            "id": "com.example.demo",
+            "name": "Demo",
+            "description": "Example extension",
+            "version": "1.0.0",
+            "category": "Coding",
+            "author": "Example",
+            "homepage": "",
+            "license": "Apache-2.0",
+            "permissions": ["secrets"],
+            "enabled": false,
+            "status": "candidate",
+            "sourceKind": "local",
+            "sourceRef": "/tmp/demo",
+            "manifestSha256": "sha256:abc",
+            "skillCount": 0,
+            "serverCount": 0,
+            "secretCount": 1,
+            "installedAt": "2026-11-29T00:00:00Z",
+            "updatedAt": "2026-11-29T00:00:00Z",
+            "manifest": {"id": "com.example.demo", "secrets": [{"key": "api_key"}]},
+            "skills": [],
+            "servers": [],
+            "secrets": [{"key": "api_key", "label": "API key", "required": true, "description": "", "configured": true}],
+            "health": {"status": "disabled", "servers": [], "missingSecrets": []}
+        }))
+        .unwrap();
+        assert_eq!(detail.summary.id, "com.example.demo");
+        assert!(detail.secrets[0].configured);
+        let serialized = serde_json::to_value(&detail).unwrap();
+        let text = serialized.to_string();
+        assert!(!text.contains("credential"));
+        assert!(!text.contains("secretValue"));
+        assert_eq!(
+            serialized["health"]["missingSecrets"],
+            serde_json::json!([])
+        );
+    }
+
+    #[test]
+    fn extension_write_only_credential_params_serialize() {
+        let params = ExtensionCredentialSetParams {
+            extension_id: "com.example.demo".into(),
+            key: "api_key".into(),
+            credential: "not-for-logs".into(),
+        };
+        let value = serde_json::to_value(&params).unwrap();
+        assert_eq!(value["extensionId"], "com.example.demo");
+        assert_eq!(value["credential"], "not-for-logs");
+
+        let enabled = ExtensionSetEnabledParams {
+            extension_id: "com.example.demo".into(),
+            enabled: true,
+            approve: Some(true),
+            expected_revision: Some("sha256:abc".into()),
+        };
+        let value = serde_json::to_value(&enabled).unwrap();
+        assert_eq!(value["expectedRevision"], "sha256:abc");
+        assert_eq!(value["approve"], true);
+    }
+
+    #[test]
+    fn initialize_advertises_extension_features() {
+        let response = InitializeResponse {
+            protocol_version: "2024-11-05".into(),
+            protocol_dialect: Some("hex-private-acp/1".into()),
+            hex_contract_version: Some(1),
+            capabilities: ServerCapabilities {
+                session: SessionCapabilities {
+                    streaming: true,
+                    cancel: true,
+                    history: true,
+                },
+                tools: ToolsCapabilities {
+                    list_changed: false,
+                },
+                prompts: None,
+                features: vec![
+                    HEX_FEATURE_EXTENSIONS_LIST.into(),
+                    HEX_FEATURE_EXTENSIONS_READ.into(),
+                    HEX_FEATURE_EXTENSIONS_WRITE.into(),
+                    HEX_FEATURE_EXTENSIONS_CREDENTIALS_WRITE.into(),
+                    HEX_FEATURE_EXTENSIONS_HEALTH.into(),
+                ],
+            },
+            server_info: ServerInfo {
+                name: "HEX".into(),
+                version: "0.22.0".into(),
+            },
+        };
+        assert!(response.supports_extensions_list());
+        assert!(response.supports_extensions_read());
+        assert!(response.supports_extensions_write());
+        assert!(response.supports_extensions_credentials_write());
+        assert!(response.supports_extensions_health());
+        assert_eq!(JSONRPC_EXTENSION_REVISION_CONFLICT, -32002);
     }
 }

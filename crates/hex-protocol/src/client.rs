@@ -19,14 +19,18 @@ use crate::models::{
     ApprovalDecisionParams, ApprovalDecisionResponse, ClarifyResponseParams, ClarifyResponseResult,
     CleanArtifactsParams, CleanArtifactsResponse, ClientInfo, CloudAuthStatus, CloudDevice,
     CloudDevicesList, CloudFlags, CloudRevokeResult, CloudUpdatePlan, ConfigGetResponse,
-    ConfigSetResponse, GcPreviewResponse, InitializeParams, InitializeResponse,
-    JsonRpcNotification, JsonRpcRequest, ModelCatalog, ProjectListResponse,
-    ProjectMutationResponse, ProjectRemoveResponse, ProviderCredentialMutationResponse,
-    ProviderEndpointMutationResponse, ProvidersListResponse, RequestId, SessionCancelParams,
-    SessionCancelResponse, SessionCommandParams, SessionCommandResponse, SessionDeleteResponse,
-    SessionFlagResponse, SessionListItem, SessionListResponse, SessionLoadParams,
-    SessionLoadResponse, SessionMode, SessionNewParams, SessionNewResponse, SessionPromptParams,
-    SessionPromptResponse, SessionRenameResponse, SessionSubagentsParams, SessionSubagentsResponse,
+    ConfigSetResponse, ExtensionCredentialDeleteParams, ExtensionCredentialDeleteResponse,
+    ExtensionCredentialSetParams, ExtensionCredentialSetResponse, ExtensionDetailResponse,
+    ExtensionHealthResponse, ExtensionIdParams, ExtensionInstallParams, ExtensionMutationResponse,
+    ExtensionSetEnabledParams, ExtensionUninstallResponse, ExtensionsListResponse,
+    GcPreviewResponse, InitializeParams, InitializeResponse, JsonRpcNotification, JsonRpcRequest,
+    ModelCatalog, ProjectListResponse, ProjectMutationResponse, ProjectRemoveResponse,
+    ProviderCredentialMutationResponse, ProviderEndpointMutationResponse, ProvidersListResponse,
+    RequestId, SessionCancelParams, SessionCancelResponse, SessionCommandParams,
+    SessionCommandResponse, SessionDeleteResponse, SessionFlagResponse, SessionListItem,
+    SessionListResponse, SessionLoadParams, SessionLoadResponse, SessionMode, SessionNewParams,
+    SessionNewResponse, SessionPromptParams, SessionPromptResponse, SessionRenameResponse,
+    SessionSubagentsParams, SessionSubagentsResponse, SkillsListParams, SkillsListResponse,
     StorageBreakdownResponse, SubagentInfo, TeamActivityMutation, TeamActivityStatus,
     TeamApprovalRespondParams, TeamApprovalResponse, TeamApprovalStatus, TeamBlackboardNoteParams,
     TeamConflictReport, TeamContractChangeParams, TeamHandoffParams, TeamPeerQueryParams,
@@ -951,6 +955,94 @@ impl AcpClient {
             }),
         )
         .await
+    }
+
+    /// List installed extensions without reading any stored credential values.
+    pub async fn extensions_list(&self) -> Result<ExtensionsListResponse, AcpError> {
+        self.send_request("extensions/list", serde_json::json!({}))
+            .await
+    }
+
+    /// Read one installed extension's manifest, metadata, and health.
+    pub async fn extensions_get(
+        &self,
+        extension_id: &str,
+    ) -> Result<ExtensionDetailResponse, AcpError> {
+        self.send_request(
+            "extensions/get",
+            serde_json::json!({ "extensionId": extension_id }),
+        )
+        .await
+    }
+
+    /// Enable or disable an extension. Candidates require explicit approval.
+    pub async fn extensions_set_enabled(
+        &self,
+        params: ExtensionSetEnabledParams,
+    ) -> Result<ExtensionMutationResponse, AcpError> {
+        self.send_request("extensions/setEnabled", params).await
+    }
+
+    /// Install a local extension directory, disabled unless explicitly requested.
+    pub async fn extensions_install(
+        &self,
+        params: ExtensionInstallParams,
+    ) -> Result<ExtensionMutationResponse, AcpError> {
+        self.send_request("extensions/install", params).await
+    }
+
+    /// Remove an installed extension and its keychain credentials.
+    pub async fn extensions_uninstall(
+        &self,
+        extension_id: &str,
+        expected_revision: Option<&str>,
+    ) -> Result<ExtensionUninstallResponse, AcpError> {
+        self.send_request(
+            "extensions/uninstall",
+            ExtensionIdParams {
+                extension_id: extension_id.to_string(),
+                expected_revision: expected_revision.map(str::to_string),
+            },
+        )
+        .await
+    }
+
+    /// Check an extension's activation, server, and required-secret status.
+    pub async fn extensions_health(
+        &self,
+        extension_id: &str,
+    ) -> Result<ExtensionHealthResponse, AcpError> {
+        self.send_request(
+            "extensions/health",
+            serde_json::json!({ "extensionId": extension_id }),
+        )
+        .await
+    }
+
+    /// Store a credential directly in the backend OS keychain.
+    pub async fn extensions_credential_set(
+        &self,
+        params: ExtensionCredentialSetParams,
+    ) -> Result<ExtensionCredentialSetResponse, AcpError> {
+        self.send_request("extensions/credentials/set", params)
+            .await
+    }
+
+    /// Delete a declared extension credential from the backend OS keychain.
+    pub async fn extensions_credential_delete(
+        &self,
+        params: ExtensionCredentialDeleteParams,
+    ) -> Result<ExtensionCredentialDeleteResponse, AcpError> {
+        self.send_request("extensions/credentials/delete", params)
+            .await
+    }
+
+    /// List registered skills, optionally filtered by extension or status.
+    pub async fn skills_list(
+        &self,
+        params: SkillsListParams,
+    ) -> Result<SkillsListResponse, AcpError> {
+        self.send_request("skills/list", params).await
     }
 
     /// Read-only dry-run retention sweep (`maintenance/gcPreview`).
@@ -2406,6 +2498,107 @@ mod tests {
             .unwrap();
         assert_eq!(mutation.revision, "sha256:policy-v2");
         assert_eq!(mutation.changed, vec!["write_file"]);
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_client_extension_lifecycle_rpc() {
+        let (client_read, mut server_write) = tokio::io::duplex(8192);
+        let (server_read, client_write) = tokio::io::duplex(8192);
+        let client = AcpClient::from_streams(client_read, client_write);
+        let summary = serde_json::json!({
+            "id": "com.example.demo",
+            "name": "Demo",
+            "description": "Example extension",
+            "version": "1.0.0",
+            "category": "Coding",
+            "author": "Example",
+            "homepage": "",
+            "license": "Apache-2.0",
+            "permissions": [],
+            "enabled": true,
+            "status": "active",
+            "sourceKind": "local",
+            "sourceRef": "/tmp/demo",
+            "manifestSha256": "sha256:demo",
+            "skillCount": 0,
+            "serverCount": 0,
+            "secretCount": 1,
+            "installedAt": "2026-11-29T00:00:00Z",
+            "updatedAt": "2026-11-29T00:00:00Z"
+        });
+
+        let server = tokio::spawn(async move {
+            let mut lines = BufReader::new(server_read).lines();
+            let requests = [
+                ("extensions/list", serde_json::json!({})),
+                (
+                    "extensions/setEnabled",
+                    serde_json::json!({
+                        "extensionId": "com.example.demo",
+                        "enabled": true,
+                        "approve": true,
+                        "expectedRevision": "sha256:v1"
+                    }),
+                ),
+                (
+                    "extensions/credentials/set",
+                    serde_json::json!({
+                        "extensionId": "com.example.demo",
+                        "key": "api_key",
+                        "credential": "write-only-test-value"
+                    }),
+                ),
+            ];
+            for (method, params) in requests {
+                let line = lines.next_line().await.unwrap().unwrap();
+                let req: JsonRpcRequest = serde_json::from_str(&line).unwrap();
+                assert_eq!(req.method, method);
+                assert_eq!(req.params, Some(params));
+                let result = match method {
+                    "extensions/list" => serde_json::json!({
+                        "extensions": [summary], "revision": "sha256:v1"
+                    }),
+                    "extensions/setEnabled" => serde_json::json!({
+                        "extension": summary, "revision": "sha256:v2"
+                    }),
+                    _ => serde_json::json!({
+                        "extensionId": "com.example.demo", "key": "api_key",
+                        "configured": true, "revision": "sha256:v2"
+                    }),
+                };
+                let response =
+                    serde_json::json!({"jsonrpc": "2.0", "id": req.id, "result": result});
+                server_write
+                    .write_all((response.to_string() + "\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+
+        let list = client.extensions_list().await.unwrap();
+        assert_eq!(list.extensions[0].id, "com.example.demo");
+        let enabled = client
+            .extensions_set_enabled(ExtensionSetEnabledParams {
+                extension_id: "com.example.demo".into(),
+                enabled: true,
+                approve: Some(true),
+                expected_revision: Some("sha256:v1".into()),
+            })
+            .await
+            .unwrap();
+        assert_eq!(enabled.revision, "sha256:v2");
+        let credential = client
+            .extensions_credential_set(ExtensionCredentialSetParams {
+                extension_id: "com.example.demo".into(),
+                key: "api_key".into(),
+                credential: "write-only-test-value".into(),
+            })
+            .await
+            .unwrap();
+        assert!(credential.configured);
+        let response = serde_json::to_string(&credential).unwrap();
+        assert!(!response.contains("write-only-test-value"));
         server.await.unwrap();
     }
 

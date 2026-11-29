@@ -1,6 +1,8 @@
 //! Error types for ACP client and protocol communication.
 
-use crate::models::{JsonRpcError, JSONRPC_CONFIG_REVISION_CONFLICT};
+use crate::models::{
+    JsonRpcError, JSONRPC_CONFIG_REVISION_CONFLICT, JSONRPC_EXTENSION_REVISION_CONFLICT,
+};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -35,6 +37,13 @@ impl AcpError {
         matches!(
             self,
             Self::Rpc(error) if error.code == JSONRPC_CONFIG_REVISION_CONFLICT
+        )
+    }
+
+    pub fn is_extension_revision_conflict(&self) -> bool {
+        matches!(
+            self,
+            Self::Rpc(error) if error.code == JSONRPC_EXTENSION_REVISION_CONFLICT
         )
     }
 
