@@ -7,6 +7,7 @@ import copy
 import hashlib
 import io
 import json
+import os
 import shutil
 import stat
 import tarfile
@@ -161,7 +162,8 @@ class TeamTurnOutboxTests(unittest.TestCase):
         self.assertEqual(outbox(self.turn)["status"], "queued")
         self.assertEqual(outbox.pending_count, 1)
         pending = self._pending_path(self.turn)
-        self.assertEqual(stat.S_IMODE(pending.stat().st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(pending.stat().st_mode), 0o600)
         archive = base64.b64decode(captured["payload"]["workspace_archive_base64"])
         with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as bundle:
             self.assertFalse(any(".env" in member.name for member in bundle.getmembers()))
@@ -186,7 +188,8 @@ class TeamTurnOutboxTests(unittest.TestCase):
         self.assertEqual(len(history), 1)
         self.assertEqual(history[0]["signed"], captured["signed"])
         self.assertEqual(history[0]["payload"], captured["payload"])
-        self.assertEqual(stat.S_IMODE(restarted.history_dir.joinpath(history[0]["turn_id"] + ".json").stat().st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(restarted.history_dir.joinpath(history[0]["turn_id"] + ".json").stat().st_mode), 0o600)
         self.assertEqual((self.replica / "app.py").read_text(), "value = 2\n")
         self.assertEqual((self.replica / ".env").read_text(), "REPLICA_KEY=local-secret\n")
         self.assertEqual(self.replica_cognition.global_home.joinpath("USER.md").read_text(), "Team cognition\n")

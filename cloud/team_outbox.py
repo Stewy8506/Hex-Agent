@@ -575,7 +575,10 @@ class TeamTurnOutbox:
         payload = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
         fd, temporary = tempfile.mkstemp(prefix=".turn-", dir=self.pending_dir)
         try:
-            os.fchmod(fd, 0o600)
+            if os.name == "nt":
+                os.chmod(temporary, 0o600)
+            else:
+                os.fchmod(fd, 0o600)
             with os.fdopen(fd, "wb") as handle:
                 handle.write(payload)
                 handle.flush()
@@ -587,6 +590,8 @@ class TeamTurnOutbox:
 
     @staticmethod
     def _fsync_dir(path: Path) -> None:
+        if os.name == "nt":
+            return
         descriptor = os.open(path, os.O_RDONLY)
         try:
             os.fsync(descriptor)

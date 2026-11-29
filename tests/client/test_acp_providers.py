@@ -100,7 +100,8 @@ class TestProviderCredentials(unittest.TestCase):
         self.assertIn("UNRELATED=keep", raw)
         self.assertIn("ANTHROPIC_API_KEY=sk-new-secret.with_punctuation", raw)
         self.assertNotIn("old-secret", raw)
-        self.assertEqual(stat.S_IMODE(self.credentials_file.stat().st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(self.credentials_file.stat().st_mode), 0o600)
 
         repeated = self.server.handle_request(
             _req(3, "providers/credentials/set", {"provider": "anthropic", "credential": secret})
@@ -241,7 +242,8 @@ class TestProviderCredentials(unittest.TestCase):
         self.assertIn("UNRELATED=keep", raw)
         self.assertIn(f"ANTHROPIC_BASE_URL={endpoint}", raw)
         self.assertNotIn("old.invalid", raw)
-        self.assertEqual(stat.S_IMODE(self.credentials_file.stat().st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(self.credentials_file.stat().st_mode), 0o600)
 
         repeated = self.server.handle_request(
             _req(3, "providers/endpoint/set", {"provider": "anthropic", "baseUrl": endpoint})

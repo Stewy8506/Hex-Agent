@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 import unittest
 from pathlib import Path
@@ -152,8 +153,9 @@ class TestVaultKeychain(unittest.TestCase):
                 self.assertIn("ANTHROPIC_API_KEY: keychain", scrubbed)
 
                 # Permissions restricted to 0600
-                mode = stat.S_IMODE(config_file.stat().st_mode)
-                self.assertEqual(mode, 0o600)
+                if os.name == "posix":
+                    mode = stat.S_IMODE(config_file.stat().st_mode)
+                    self.assertEqual(mode, 0o600)
 
     def test_migrate_plaintext_credentials_env(self):
         import tempfile
@@ -184,8 +186,9 @@ class TestVaultKeychain(unittest.TestCase):
                 self.assertIn("OPENAI_API_KEY=keychain", scrubbed)
                 self.assertIn("NON_SECRET_FLAG=true", scrubbed)
 
-                mode = stat.S_IMODE(env_file.stat().st_mode)
-                self.assertEqual(mode, 0o600)
+                if os.name == "posix":
+                    mode = stat.S_IMODE(env_file.stat().st_mode)
+                    self.assertEqual(mode, 0o600)
 
     def test_migrate_plaintext_credentials_when_keychain_unavailable(self):
         import tempfile

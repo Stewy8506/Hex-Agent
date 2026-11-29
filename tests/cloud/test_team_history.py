@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import tempfile
 import unittest
@@ -50,8 +51,9 @@ class TeamHistoryTests(unittest.TestCase):
         self.assertEqual(records[0]["payload"], payload)
         self.assertEqual(records[0]["receipt"], receipt)
         path = next(history.root.glob("*.json"))
-        self.assertEqual(stat.S_IMODE(history.root.stat().st_mode), 0o700)
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(history.root.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
     def test_conflicting_sequence_reuse_is_rejected_without_replacing_history(self) -> None:
         history = TeamHistory(self.root)

@@ -6,6 +6,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import tarfile
 import tempfile
 import unittest
@@ -220,7 +221,8 @@ class RegistryClientTests(unittest.TestCase):
         destination = self.root / "safe"
         destination.mkdir()
         self.client._extract(data, destination)
-        self.assertEqual((destination / "bin/tool").stat().st_mode & 0o777, 0o600)
+        if os.name == "posix":
+            self.assertEqual((destination / "bin/tool").stat().st_mode & 0o777, 0o600)
         with patch("cloud.registry_client._MAX_EXPANDED_BYTES", 1):
             with self.assertRaisesRegex(RegistryError, "resource"):
                 self.client._extract(data, self.root / "limited")

@@ -151,7 +151,10 @@ class TeamHistory:
         encoded = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
         descriptor, temporary = tempfile.mkstemp(prefix=".turn-", dir=self.root)
         try:
-            os.fchmod(descriptor, 0o600)
+            if os.name == "nt":
+                os.chmod(temporary, 0o600)
+            else:
+                os.fchmod(descriptor, 0o600)
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(encoded)
                 stream.flush()
@@ -182,6 +185,8 @@ class TeamHistory:
         self._fsync_dir()
 
     def _fsync_dir(self) -> None:
+        if os.name == "nt":
+            return
         descriptor = os.open(self.root, os.O_RDONLY)
         try:
             os.fsync(descriptor)

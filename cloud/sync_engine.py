@@ -170,7 +170,10 @@ def _save_state(path: Path, state: dict[str, Any]) -> None:
     )
     temporary_path = Path(temporary_name)
     try:
-        os.fchmod(descriptor, 0o600)
+        if os.name == "nt":
+            os.chmod(temporary_path, 0o600)
+        else:
+            os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(state, handle, sort_keys=True, separators=(",", ":"))
             handle.write("\n")

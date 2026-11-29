@@ -189,7 +189,8 @@ class TestHexDoctor(unittest.TestCase):
             second = build_diagnostic_bundle(report, self.ws / "second.zip", workspace_root=self.ws)
             self.assertEqual(first.read_bytes(), second.read_bytes())
             validate_diagnostic_archive(first)
-            self.assertEqual(first.stat().st_mode & 0o777, 0o600)
+            if os.name == "posix":
+                self.assertEqual(first.stat().st_mode & 0o777, 0o600)
             with zipfile.ZipFile(first) as archive:
                 self.assertEqual(archive.namelist(), ["manifest.json", "report.json"])
                 content = archive.read("report.json").decode()

@@ -223,7 +223,10 @@ class TeamScopeAllocator:
             flags |= os.O_NOFOLLOW
         descriptor = os.open(self.lock_path, flags, 0o600)
         try:
-            os.fchmod(descriptor, 0o600)
+            if os.name == "nt":
+                os.chmod(self.lock_path, 0o600)
+            else:
+                os.fchmod(descriptor, 0o600)
             if msvcrt is not None and os.fstat(descriptor).st_size == 0:
                 os.write(descriptor, b"\0")
                 os.lseek(descriptor, 0, os.SEEK_SET)
@@ -247,16 +250,20 @@ class TeamScopeAllocator:
         raw = json.dumps(state, sort_keys=True, separators=(",", ":")).encode("utf-8")
         descriptor, temporary = tempfile.mkstemp(prefix=".scope-", dir=self.root)
         try:
-            os.fchmod(descriptor, 0o600)
+            if os.name == "nt":
+                os.chmod(temporary, 0o600)
+            else:
+                os.fchmod(descriptor, 0o600)
             with os.fdopen(descriptor, "wb") as handle:
                 handle.write(raw)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary, self.state_path)
-            directory = os.open(self.root, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+            if os.name != "nt":
+                directory = os.open(self.root, os.O_RDONLY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
         finally:
             Path(temporary).unlink(missing_ok=True)

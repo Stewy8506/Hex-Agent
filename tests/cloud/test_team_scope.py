@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import copy
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -63,8 +65,9 @@ class TeamScopeAllocatorTests(unittest.TestCase):
             allocator.reserve("task_2")
         self.assertEqual(allocator.reserve("task_1")["turn_seq"], 1)
         self.assertEqual(allocator.status()["reserved_tasks"], 1)
-        self.assertEqual(stat.S_IMODE(allocator.state_path.stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(allocator.root.stat().st_mode), 0o700)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(allocator.state_path.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(allocator.root.stat().st_mode), 0o700)
 
         restarted = self._allocator()
         self.assertEqual(restarted.reserve("task_1")["turn_seq"], 1)
@@ -73,6 +76,19 @@ class TeamScopeAllocatorTests(unittest.TestCase):
             "project_session_id": "proj_1", "host_epoch": 1, "turn_seq": 2,
         })
         self.assertEqual(restarted.reserve("task_1")["turn_seq"], 1)
+
+    def test_windows_write_avoids_posix_permission_and_directory_sync_apis(self) -> None:
+        allocator = self._allocator()
+        real_open = os.open
+        with patch("cloud.team_scope.os.name", "nt"), patch(
+            "cloud.team_scope.Path", type(self.root)
+        ), patch("cloud.team_scope.os.fchmod", side_effect=AssertionError("fchmod unavailable")), patch(
+            "cloud.team_scope.os.open", wraps=real_open
+        ) as open_file:
+            allocator._write({"version": 1, "reservations": [], "active": None})
+
+        self.assertTrue(allocator.state_path.is_file())
+        self.assertNotIn(allocator.root, [Path(call.args[0]) for call in open_file.call_args_list])
 
     def test_peer_reservation_returns_lease_and_verifies_exact_ownership(self) -> None:
         allocator = self._allocator()
