@@ -768,6 +768,8 @@ def register_configured_mcp_servers(
     *,
     scanner: SkillSecurityScanner | None = None,
     enforce_scan: bool = True,
+    allow_candidate: bool = False,
+    transport_factory: Any | None = None,
 ) -> dict[str, Any]:
     """Register MCP servers described by a config mapping at startup (B57).
 
@@ -789,12 +791,20 @@ def register_configured_mcp_servers(
             continue
         transport = None
         try:
-            transport = _build_mcp_transport(raw)
+            transport = (transport_factory or _build_mcp_transport)(raw)
             adapter = MCPClientAdapter(server_id=server_id, transport=transport)
             registered[server_id] = gateway.register_mcp_server(
-                adapter, scanner=scanner, enforce_scan=enforce_scan
+                adapter,
+                scanner=scanner,
+                enforce_scan=enforce_scan,
+                allow_candidate=allow_candidate,
             )
         except Exception as exc:
+            if transport is not None:
+                try:
+                    transport.close()
+                except Exception:
+                    pass
             failed[server_id] = str(exc)
             logger.warning("MCP server '%s' registration failed: %s", server_id, exc)
             # A stdio transport spawns its child at construction; close it so a
@@ -907,6 +917,7 @@ class ToolGateway(FileToolsMixin):
         adapter: MCPClientAdapter,
         scanner: SkillSecurityScanner | None = None,
         enforce_scan: bool = True,
+        allow_candidate: bool = False,
     ) -> list[str]:
         """Dynamically validates and registers tools exposed by an external MCP server adapter."""
         tools = adapter.discover_tools()
@@ -915,7 +926,15 @@ class ToolGateway(FileToolsMixin):
         if enforce_scan:
             sec_scanner = scanner or SkillSecurityScanner(self.ledger)
             scan_res = sec_scanner.scan_mcp_manifest(adapter.server_id, manifest_data, tools)
-            if scan_res.get("gate_decision") != "ALLOW" or scan_res.get("status") == "quarantined":
+            gate_decision = scan_res.get("gate_decision")
+            candidate_approved = (
+                allow_candidate
+                and gate_decision == "REQUIRE_APPROVAL"
+                and scan_res.get("status") == "candidate"
+            )
+            if scan_res.get("status") == "quarantined" or (
+                gate_decision != "ALLOW" and not candidate_approved
+            ):
                 matched = scan_res.get("scan", {}).get("matched_rules", [])
                 raise PolicyBlockedError(
                     f"MCP server '{adapter.server_id}' rejected by SkillSpector: {matched}"
@@ -924,12 +943,16 @@ class ToolGateway(FileToolsMixin):
         else:
             manifest_sha256 = manifest_data.get("manifest_sha256") or compute_mcp_manifest_sha256(manifest_data)
 
+        self.unregister_mcp_server(adapter.server_id)
         self.mcp_servers[adapter.server_id] = {
             "adapter": adapter,
             "manifest_sha256": manifest_sha256,
+            "tool_ids": [],
+            "aliases": [],
         }
 
         registered_ids: list[str] = []
+        alias_ids: list[str] = []
 
         def _make_handler(client: MCPClientAdapter, target_tool: str):
             def handler(ws_path: Path, args: dict[str, Any]) -> dict[str, Any]:
@@ -960,8 +983,35 @@ class ToolGateway(FileToolsMixin):
                 )
                 self.register_tool(alias_spec)
                 registered_ids.append(tool.name)
+                alias_ids.append(tool.name)
 
+        self.mcp_servers[adapter.server_id]["tool_ids"] = registered_ids
+        self.mcp_servers[adapter.server_id]["aliases"] = alias_ids
         return registered_ids
+
+    def unregister_mcp_server(self, server_id: str) -> list[str]:
+        entry = self.mcp_servers.pop(server_id, None)
+        if entry is None:
+            return []
+        removed: list[str] = []
+        for tool_id in entry.get("tool_ids", []):
+            if self.tools.pop(tool_id, None) is not None:
+                removed.append(tool_id)
+        for alias in entry.get("aliases", []):
+            owner = alias.split("__", 1)[0] if "__" in alias else ""
+            if owner and owner != server_id and owner in self.mcp_servers:
+                continue
+            if self.tools.pop(alias, None) is not None:
+                removed.append(alias)
+        try:
+            entry["adapter"].close()
+        except Exception:
+            pass
+        return removed
+
+    def close(self) -> None:
+        for server_id in list(self.mcp_servers):
+            self.unregister_mcp_server(server_id)
 
     def _register_builtin_tools(self) -> None:
         self.register_tool(

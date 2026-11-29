@@ -192,6 +192,23 @@ CREATE TABLE IF NOT EXISTS skill_scans (
     scanned_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS extensions (
+    extension_id TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'candidate',
+    source_kind TEXT NOT NULL DEFAULT 'local',
+    source_ref TEXT NOT NULL DEFAULT '',
+    manifest_sha256 TEXT NOT NULL,
+    manifest_json TEXT NOT NULL,
+    installed_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_extensions_enabled ON extensions (enabled, name);
+
 CREATE TABLE IF NOT EXISTS workers (
     worker_id TEXT PRIMARY KEY,
     machine_class TEXT NOT NULL, -- 'm4_air' | 'desktop_gpu' | 'server'

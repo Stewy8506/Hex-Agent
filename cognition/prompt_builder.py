@@ -164,6 +164,7 @@ def build_skills_index(
     workspace_root: Path,
     global_home: Optional[Path] = None,
     max_skills: int = 60,
+    extension_roots: Optional[list[Path]] = None,
 ) -> str:
     """Build a compact <available_skills> index scanning repo, built-in, and global skills."""
     home = Path(global_home).resolve() if global_home else get_hex_home().resolve()
@@ -173,6 +174,7 @@ def build_skills_index(
         workspace_root / "skills",
         home / "skills",
         builtin_skills,
+        *(extension_roots or []),
     ]
 
     discovered: Dict[str, str] = {}
@@ -216,8 +218,9 @@ def build_skills_index(
 class PromptBuilder:
     """Assembles the 5-slot system prompt for HEX with prefix-cache stability."""
 
-    def __init__(self, soul_manager: Optional[SoulManager] = None):
+    def __init__(self, soul_manager: Optional[SoulManager] = None, extension_manager: Any | None = None):
         self.soul_manager = soul_manager or SoulManager()
+        self.extension_manager = extension_manager
 
     def get_mode_modulator(self, mode: str) -> str:
         """Retrieve punchy 3-4 line mode modulator."""
@@ -349,6 +352,11 @@ class PromptBuilder:
             skills_idx = build_skills_index(
                 ws,
                 global_home=getattr(self.soul_manager, "global_home", None),
+                extension_roots=(
+                    self.extension_manager.skill_roots()
+                    if self.extension_manager is not None
+                    else None
+                ),
             )
             if skills_idx:
                 project_rules_list.append(skills_idx)

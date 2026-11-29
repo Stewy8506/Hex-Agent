@@ -359,6 +359,24 @@ def build_parser(default_dir: str | None = None) -> argparse.ArgumentParser:
     )
     p_registry_search.add_argument("--include-deprecated", action="store_true")
 
+    p_extensions = sub.add_parser("extensions", help="Install, inspect, enable, and remove HEX extensions")
+    p_extensions.add_argument("--json", action="store_true", help="Emit raw JSON output")
+    p_extensions_sub = p_extensions.add_subparsers(dest="extensions_cmd", required=False)
+    p_extensions.set_defaults(extensions_cmd="list")
+    p_extensions_sub.add_parser("list", help="List installed extensions")
+    p_extensions_show = p_extensions_sub.add_parser("show", help="Inspect an installed extension")
+    p_extensions_show.add_argument("extension_id")
+    p_extensions_install = p_extensions_sub.add_parser("install", help="Scan and install a local extension directory")
+    p_extensions_install.add_argument("path")
+    p_extensions_install.add_argument("--enable", action="store_true", help="Explicitly approve and enable after installation")
+    p_extensions_toggle = p_extensions_sub.add_parser("enable", help="Explicitly approve and enable an extension")
+    p_extensions_toggle.add_argument("extension_id")
+    p_extensions_disable = p_extensions_sub.add_parser("disable", help="Disable an extension and unregister its tools")
+    p_extensions_disable.add_argument("extension_id")
+    p_extensions_uninstall = p_extensions_sub.add_parser("uninstall", help="Disable and remove an extension and its keychain entries")
+    p_extensions_uninstall.add_argument("extension_id")
+    p_extensions_sub.add_parser("doctor", help="Report extension and MCP health")
+
     p_telemetry = sub.add_parser("telemetry", help="Inspect or send opt-in operational telemetry")
     p_telemetry.add_argument("--base-url", default=None, help="hex-backend base URL override")
     p_telemetry.add_argument("--json", action="store_true", help="Emit raw JSON output")
@@ -985,6 +1003,11 @@ def _main_impl(argv: list[str] | None = None, *, process_handoff: bool = False) 
         from harness_core.client.commands.registry import run_registry_command
 
         return run_registry_command(args)
+
+    if args.cmd == "extensions":
+        from harness_core.client.commands.extensions import run_extensions_command
+
+        return run_extensions_command(args)
 
     if args.cmd == "telemetry":
         from harness_core.client.commands.cloud_services import run_telemetry_command

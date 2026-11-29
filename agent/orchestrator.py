@@ -452,6 +452,15 @@ class HarnessOrchestrator:
             tool_policy=tool_policy,
         )
         self.scanner = SkillSpectorScanner(self.ledger)
+        from harness_core.extensions.lifecycle import ExtensionManager
+
+        self.extensions = ExtensionManager(self.ledger, self.gateway, self.scanner)
+        try:
+            extension_result = self.extensions.load()
+            for extension_id, reasons in extension_result.get("failed", {}).items():
+                logger.warning("Extension '%s' not activated: %s", extension_id, "; ".join(reasons))
+        except Exception as exc:
+            logger.warning("Extension startup loading skipped: %s", exc)
         self.router = TwoTierModelRouter()
         # The gateway needs the router for multimodal vision and delegated
         # child execution; it is constructed before the router exists.
@@ -488,7 +497,10 @@ class HarnessOrchestrator:
         self.memory = GovernedMemoryService(self.ledger, graphify=self.graphify)
         self.soul_manager = soul_manager or SoulManager()
         self.moa_config = moa_config
-        self.prompt_builder = PromptBuilder(soul_manager=self.soul_manager)
+        self.prompt_builder = PromptBuilder(
+            soul_manager=self.soul_manager,
+            extension_manager=self.extensions,
+        )
         # Stable conversation-scoped id so the Turn-0 memory snapshot freezes once
         # per conversation, not once per task (B68).
         self._conversation_session_id = f"conv_{uuid.uuid4().hex[:12]}"
@@ -649,7 +661,12 @@ class HarnessOrchestrator:
         return task or self.ledger.get_task(task_id)
 
     def shutdown(self) -> None:
-        """Clean up active mounts and release temporary directories."""
+        """Clean up active mounts, MCP transports, and temporary directories."""
+        if hasattr(self, "gateway"):
+            try:
+                self.gateway.close()
+            except Exception:
+                pass
         if hasattr(self, "cow") and hasattr(self.cow, "_cleanup_all_mounts"):
             try:
                 self.cow._cleanup_all_mounts()

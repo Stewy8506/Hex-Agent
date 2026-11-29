@@ -441,6 +441,23 @@ class LedgerStore(LedgerSyncMixin):
                         self.conn.execute("ALTER TABLE proof_bundles ADD COLUMN signed_proof_json TEXT;")
                     except sqlite3.OperationalError:
                         pass
+                    self.conn.execute("""
+                        CREATE TABLE IF NOT EXISTS extensions (
+                            extension_id TEXT PRIMARY KEY,
+                            version TEXT NOT NULL,
+                            name TEXT NOT NULL,
+                            description TEXT NOT NULL DEFAULT '',
+                            enabled INTEGER NOT NULL DEFAULT 0,
+                            status TEXT NOT NULL DEFAULT 'candidate',
+                            source_kind TEXT NOT NULL DEFAULT 'local',
+                            source_ref TEXT NOT NULL DEFAULT '',
+                            manifest_sha256 TEXT NOT NULL,
+                            manifest_json TEXT NOT NULL,
+                            installed_at TEXT NOT NULL,
+                            updated_at TEXT NOT NULL
+                        );
+                    """)
+                    self.conn.execute("CREATE INDEX IF NOT EXISTS idx_extensions_enabled ON extensions (enabled, name);")
                     self.conn.commit()
 
     def _row_to_dict(self, row: Any) -> dict[str, Any] | None:
@@ -1551,6 +1568,177 @@ class LedgerStore(LedgerSyncMixin):
             )
             row = await conn.fetchrow("SELECT * FROM workers WHERE worker_id = $1", worker_id)
             return self._row_to_dict(row)  # type: ignore[return-value]
+
+    def upsert_extension(self, record: dict[str, Any]) -> dict[str, Any]:
+        if self.backend_type == "postgres":
+            return self._run_sync(self.upsert_extension_async, record)
+        values = (
+            record["extension_id"],
+            record["version"],
+            record["name"],
+            record.get("description", ""),
+            1 if record.get("enabled") else 0,
+            record["status"],
+            record.get("source_kind", "local"),
+            record.get("source_ref", ""),
+            record["manifest_sha256"],
+            canonical_json(record["manifest"]),
+            record["installed_at"],
+            record["updated_at"],
+        )
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT INTO extensions (
+                    extension_id, version, name, description, enabled, status,
+                    source_kind, source_ref, manifest_sha256, manifest_json,
+                    installed_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(extension_id) DO UPDATE SET
+                    version=excluded.version,
+                    name=excluded.name,
+                    description=excluded.description,
+                    enabled=excluded.enabled,
+                    status=excluded.status,
+                    source_kind=excluded.source_kind,
+                    source_ref=excluded.source_ref,
+                    manifest_sha256=excluded.manifest_sha256,
+                    manifest_json=excluded.manifest_json,
+                    installed_at=excluded.installed_at,
+                    updated_at=excluded.updated_at
+                """,
+                values,
+            )
+            self.conn.commit()
+            row = self.conn.execute(
+                "SELECT * FROM extensions WHERE extension_id = ?", (record["extension_id"],)
+            ).fetchone()
+            return self._extension_record(row)
+
+    async def upsert_extension_async(self, record: dict[str, Any]) -> dict[str, Any]:
+        if self.backend_type == "sqlite":
+            return await asyncio.to_thread(self.upsert_extension, record)
+        values = (
+            record["extension_id"], record["version"], record["name"],
+            record.get("description", ""), int(bool(record.get("enabled"))), record["status"],
+            record.get("source_kind", "local"), record.get("source_ref", ""),
+            record["manifest_sha256"], canonical_json(record["manifest"]),
+            record["installed_at"], record["updated_at"],
+        )
+        pool = await self.get_pool()
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO extensions (
+                    extension_id, version, name, description, enabled, status,
+                    source_kind, source_ref, manifest_sha256, manifest_json,
+                    installed_at, updated_at
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                ON CONFLICT(extension_id) DO UPDATE SET
+                    version=excluded.version, name=excluded.name,
+                    description=excluded.description, enabled=excluded.enabled,
+                    status=excluded.status, source_kind=excluded.source_kind,
+                    source_ref=excluded.source_ref, manifest_sha256=excluded.manifest_sha256,
+                    manifest_json=excluded.manifest_json, installed_at=excluded.installed_at,
+                    updated_at=excluded.updated_at
+                """,
+                *values,
+            )
+            row = await conn.fetchrow(
+                "SELECT * FROM extensions WHERE extension_id = $1", (record["extension_id"],)
+            )
+            return self._extension_record(row)
+
+    @staticmethod
+    def _extension_record(row: Any) -> dict[str, Any]:
+        if row is None:
+            raise KeyError("Extension not found.")
+        record = dict(row)
+        record["enabled"] = bool(record.get("enabled"))
+        try:
+            record["manifest"] = json.loads(record.pop("manifest_json"))
+        except (KeyError, json.JSONDecodeError, TypeError):
+            record["manifest"] = {}
+        return record
+
+    def list_extensions(self) -> list[dict[str, Any]]:
+        if self.backend_type == "postgres":
+            return self._run_sync(self.list_extensions_async)
+        with self._lock:
+            rows = self.conn.execute("SELECT * FROM extensions ORDER BY name ASC").fetchall()
+            return [self._extension_record(row) for row in rows]
+
+    async def list_extensions_async(self) -> list[dict[str, Any]]:
+        if self.backend_type == "sqlite":
+            return await asyncio.to_thread(self.list_extensions)
+        pool = await self.get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch("SELECT * FROM extensions ORDER BY name ASC")
+            return [self._extension_record(row) for row in rows]
+
+    def get_extension(self, extension_id: str) -> dict[str, Any] | None:
+        if self.backend_type == "postgres":
+            return self._run_sync(self.get_extension_async, extension_id)
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM extensions WHERE extension_id = ?", (extension_id,)
+            ).fetchone()
+            return self._extension_record(row) if row is not None else None
+
+    async def get_extension_async(self, extension_id: str) -> dict[str, Any] | None:
+        if self.backend_type == "sqlite":
+            return await asyncio.to_thread(self.get_extension, extension_id)
+        pool = await self.get_pool()
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT * FROM extensions WHERE extension_id = $1", (extension_id,)
+            )
+            return self._extension_record(row) if row is not None else None
+
+    def delete_extension(self, extension_id: str) -> bool:
+        if self.backend_type == "postgres":
+            return self._run_sync(self.delete_extension_async, extension_id)
+        with self._lock:
+            cursor = self.conn.execute("DELETE FROM extensions WHERE extension_id = ?", (extension_id,))
+            self.conn.commit()
+            return cursor.rowcount > 0
+
+    async def delete_extension_async(self, extension_id: str) -> bool:
+        if self.backend_type == "sqlite":
+            return await asyncio.to_thread(self.delete_extension, extension_id)
+        pool = await self.get_pool()
+        async with pool.acquire() as conn:
+            result = await conn.execute("DELETE FROM extensions WHERE extension_id = $1", (extension_id,))
+            return bool(result and not result.startswith("DELETE 0"))
+
+    def skill_ids_under_path(self, root: Path | str) -> list[str]:
+        prefix = Path(root).resolve()
+        if self.backend_type == "postgres":
+            return self._run_sync(self.skill_ids_under_path_async, root)
+        with self._lock:
+            rows = self.conn.execute("SELECT skill_id, disk_path FROM skills").fetchall()
+        return sorted(
+            {
+                str(row["skill_id"])
+                for row in rows
+                if Path(str(row["disk_path"])).resolve().is_relative_to(prefix)
+            }
+        )
+
+    async def skill_ids_under_path_async(self, root: Path | str) -> list[str]:
+        if self.backend_type == "sqlite":
+            return await asyncio.to_thread(self.skill_ids_under_path, root)
+        pool = await self.get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch("SELECT skill_id, disk_path FROM skills")
+        prefix = Path(root).resolve()
+        return sorted(
+            {
+                str(row["skill_id"])
+                for row in rows
+                if Path(str(row["disk_path"])).resolve().is_relative_to(prefix)
+            }
+        )
 
     def list_skills(self) -> list[dict[str, Any]]:
         if self.backend_type == "postgres":
