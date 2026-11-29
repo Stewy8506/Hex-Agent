@@ -124,7 +124,8 @@ class TestProviderRegistry(unittest.TestCase):
         assert spec is not None
 
         # Default
-        self.assertEqual(spec.resolve_base_url({}), "http://localhost:8000/v1")
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(spec.resolve_base_url({}), "http://localhost:8000/v1")
 
         # Overridden via custom creds
         self.assertEqual(
