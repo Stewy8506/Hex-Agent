@@ -12,9 +12,18 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from fcntl import LOCK_EX, LOCK_SH, LOCK_UN, flock
 from pathlib import Path
 from typing import Any, Mapping
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -51,6 +60,23 @@ _CREDENTIAL_NAMES = frozenset({
 
 class TeamActivityError(ValueError):
     pass
+
+
+def _set_private_file_mode(descriptor: int, path: Path) -> None:
+    if fcntl is None:
+        os.chmod(path, 0o600)
+    else:
+        os.fchmod(descriptor, 0o600)
+
+
+def _fsync_directory(path: Path) -> None:
+    if os.name == "nt":
+        return
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def redact_activity_text(value: str) -> str:
@@ -477,13 +503,30 @@ class TeamActivityStore:
 
     @contextmanager
     def _journal_lock(self, *, exclusive: bool):
-        descriptor = os.open(self._lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        if fcntl is None and msvcrt is None:
+            raise RuntimeError("Team activity journal requires an OS file lock.")
+        flags = os.O_RDWR | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        descriptor = os.open(self._lock_path, flags, 0o600)
         try:
-            os.fchmod(descriptor, 0o600)
-            flock(descriptor, LOCK_EX if exclusive else LOCK_SH)
-            yield
+            _set_private_file_mode(descriptor, self._lock_path)
+            if msvcrt is not None and os.fstat(descriptor).st_size == 0:
+                os.write(descriptor, b"\0")
+                os.lseek(descriptor, 0, os.SEEK_SET)
+            if fcntl is not None:
+                fcntl.flock(descriptor, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+            else:
+                msvcrt.locking(descriptor, msvcrt.LK_LOCK if exclusive else msvcrt.LK_RLCK, 1)
+            try:
+                yield
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                else:
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
         finally:
-            flock(descriptor, LOCK_UN)
             os.close(descriptor)
 
     def _load(self) -> None:
@@ -563,16 +606,12 @@ class TeamActivityStore:
         encoded = b"".join(canonical_json_bytes(entry) + b"\n" for entry in self._entries)
         descriptor, temporary = tempfile.mkstemp(prefix=".team-blackboard-", dir=self.root)
         try:
-            os.fchmod(descriptor, 0o600)
+            _set_private_file_mode(descriptor, Path(temporary))
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(encoded)
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, self.path)
-            directory = os.open(self.root, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+            _fsync_directory(self.root)
         finally:
             Path(temporary).unlink(missing_ok=True)

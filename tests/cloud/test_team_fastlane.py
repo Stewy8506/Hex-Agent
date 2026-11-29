@@ -8,7 +8,10 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
+from cloud import team_fastlane
 from cloud.p2p_transport import PeerIdentity
 from cloud.team_fastlane import (
     TeamActivityError,
@@ -284,6 +287,46 @@ class TeamFastLaneTests(unittest.TestCase):
             note["data"]["body"].startswith("other ")
             for note in restored.blackboard(limit=100)
         ))
+
+    def test_windows_lock_uses_shared_and_exclusive_byte_range_locks(self) -> None:
+        locking = Mock()
+        windows = SimpleNamespace(
+            LK_LOCK=1,
+            LK_RLCK=2,
+            LK_UNLCK=3,
+            locking=locking,
+        )
+        with patch("cloud.team_fastlane.fcntl", None), patch("cloud.team_fastlane.msvcrt", windows):
+            with self.store._journal_lock(exclusive=False):
+                pass
+            with self.store._journal_lock(exclusive=True):
+                pass
+
+        self.assertEqual(self.store._lock_path.read_bytes(), b"\0")
+        self.assertEqual([entry.args[1] for entry in locking.call_args_list], [2, 3, 1, 3])
+        self.assertTrue(all(entry.args[2] == 1 for entry in locking.call_args_list))
+
+    def test_journal_fails_closed_without_an_os_lock(self) -> None:
+        with patch("cloud.team_fastlane.fcntl", None), patch("cloud.team_fastlane.msvcrt", None):
+            with patch("cloud.team_fastlane.os.open") as open_file:
+                with self.assertRaisesRegex(RuntimeError, "requires an OS file lock"):
+                    with self.store._journal_lock(exclusive=True):
+                        pass
+        open_file.assert_not_called()
+
+    def test_windows_atomic_write_uses_path_permissions_and_skips_directory_fsync(self) -> None:
+        with patch("cloud.team_fastlane.fcntl", None), patch(
+            "cloud.team_fastlane.os.chmod"
+        ) as chmod:
+            self.store._write_locked()
+        self.assertEqual(chmod.call_count, 1)
+        self.assertEqual(chmod.call_args.args[1], 0o600)
+
+        with patch("cloud.team_fastlane.os.name", "nt"), patch(
+            "cloud.team_fastlane.os.open"
+        ) as open_file:
+            team_fastlane._fsync_directory(self.store.root)
+        open_file.assert_not_called()
 
     def test_event_and_byte_limits_are_enforced(self) -> None:
         store = TeamActivityStore(self.root, "proj_team", event_limit=2, bytes_limit=5000)
