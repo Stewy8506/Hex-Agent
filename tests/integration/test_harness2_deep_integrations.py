@@ -281,8 +281,14 @@ class TestHarness2DeepIntegrations(unittest.TestCase):
 
     def test_cli_harness2_eval_with_codex_and_llm_flags(self) -> None:
         """Verify hex harness2-eval supports --substrate codex --proposer llm --json."""
+        def deterministic_llm_call(proposer, mission, context_dir, label, **kwargs):
+            return proposer._deterministic_fallback.call(mission, context_dir, label, **kwargs)
+
         buf = StringIO()
-        with redirect_stdout(buf):
+        with patch(
+            "harness_core.harness2_adapter.LLMRouterProposer.call",
+            deterministic_llm_call,
+        ), redirect_stdout(buf):
             rc = cli_main(
                 [
                     "--data-dir",
