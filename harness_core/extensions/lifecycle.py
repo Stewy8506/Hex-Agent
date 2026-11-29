@@ -31,7 +31,11 @@ class ExtensionError(RuntimeError):
 
 
 class ExtensionConflictError(ExtensionError):
-    """An extension is already installed or its revision is stale."""
+    """An extension is already installed."""
+
+
+class ExtensionRevisionConflict(ExtensionConflictError):
+    """The caller's extension revision is stale."""
 
 
 class ExtensionActivationError(ExtensionError):
@@ -71,7 +75,7 @@ class ExtensionManager:
 
     def _check_revision(self, expected_revision: str | None) -> None:
         if expected_revision is not None and expected_revision != self.revision:
-            raise ExtensionConflictError("Extension state changed; refresh and retry.")
+            raise ExtensionRevisionConflict("Extension state changed; refresh and retry.")
 
     def _server_ids(self, extension_id: str, manifest: dict[str, Any]) -> list[str]:
         return [f"ext:{extension_id}:{name}" for name in manifest.get("mcpServers", {})]
@@ -205,7 +209,7 @@ class ExtensionManager:
             )
             if enable:
                 return self.set_enabled(extension_id, True, approve=True)
-            return record
+            return next(item for item in self.list() if item["id"] == extension_id)
         except Exception:
             if self.store.exists(extension_id):
                 for skill_id in self.ledger.skill_ids_under_path(
@@ -227,7 +231,7 @@ class ExtensionManager:
         if not enabled:
             return self._disable(extension_id, record, manifest, root)
         if record["enabled"]:
-            return record
+            return next(item for item in self.list() if item["id"] == extension_id)
         if record["status"] == "candidate" and not approve:
             raise ExtensionActivationError(
                 f"Extension '{extension_id}' requires explicit approval after review."
@@ -279,7 +283,8 @@ class ExtensionManager:
                     )
             updated = dict(record)
             updated.update(enabled=True, status="active", updated_at=utcnow_iso())
-            return self.ledger.upsert_extension(updated)
+            self.ledger.upsert_extension(updated)
+            return next(item for item in self.list() if item["id"] == extension_id)
         except Exception:
             for server_id in self._server_ids(extension_id, manifest):
                 self.gateway.unregister_mcp_server(server_id)
@@ -304,7 +309,8 @@ class ExtensionManager:
             status="candidate" if record["status"] == "candidate" else "disabled",
             updated_at=utcnow_iso(),
         )
-        return self.ledger.upsert_extension(updated)
+        self.ledger.upsert_extension(updated)
+        return next(item for item in self.list() if item["id"] == extension_id)
 
     def uninstall(
         self,

@@ -48,6 +48,7 @@ from harness_core.config_loader import (
     write_config_yaml_atomic,
 )
 from harness_core.core.reasoning_effort import EFFORT_LADDER
+from harness_core.extensions.lifecycle import ExtensionRevisionConflict
 from harness_core.tool_policy import (
     ToolPolicy,
     normalize_tool_policy_mode,
@@ -670,6 +671,10 @@ _SUPPORTED_METHODS = (
     "session/rename", "session/delete", "session/archive", "session/pin",
     "project/list", "project/add", "project/switch", "project/remove",
     "tools/list", "tools/call", "tools/policy/get", "tools/policy/set",
+    "skills/list",
+    "extensions/list", "extensions/get", "extensions/setEnabled",
+    "extensions/install", "extensions/uninstall", "extensions/health",
+    "extensions/credentials/set", "extensions/credentials/delete",
     "config/get", "config/set",
     "providers/list", "providers/credentials/set", "providers/credentials/delete",
     "providers/endpoint/set",
@@ -702,12 +707,19 @@ HEX_CONTRACT_FEATURES = (
     "tools.policy.read",
     "tools.policy.write",
     "skills.list",
+    "extensions.list",
+    "extensions.read",
+    "extensions.write",
+    "extensions.credentials.write",
+    "extensions.health",
 )
 
 CONFIG_SCHEMA_VERSION = 1
 CONFIG_TEXT_MAX_LENGTH = 500
 CONFIG_REVISION_CONFLICT = -32001
 PROVIDER_CREDENTIAL_MAX_LENGTH = 8192
+EXTENSION_CREDENTIAL_MAX_LENGTH = 8192
+EXTENSION_REVISION_CONFLICT = -32002
 
 
 class ConfigRevisionConflict(Exception):
@@ -1857,6 +1869,24 @@ class ACPServer:
                 res = self._handle_tools_policy_get(params)
             elif method == "tools/policy/set":
                 res = self._handle_tools_policy_set(params)
+            elif method == "skills/list":
+                res = self._handle_skills_list(params)
+            elif method == "extensions/list":
+                res = self._handle_extensions_list(params)
+            elif method == "extensions/get":
+                res = self._handle_extensions_get(params)
+            elif method == "extensions/setEnabled":
+                res = self._handle_extensions_set_enabled(params)
+            elif method == "extensions/install":
+                res = self._handle_extensions_install(params)
+            elif method == "extensions/uninstall":
+                res = self._handle_extensions_uninstall(params)
+            elif method == "extensions/health":
+                res = self._handle_extensions_health(params)
+            elif method == "extensions/credentials/set":
+                res = self._handle_extension_credential_set(params)
+            elif method == "extensions/credentials/delete":
+                res = self._handle_extension_credential_delete(params)
             elif method == "maintenance/gcPreview":
                 res = self._handle_gc_preview(params)
             elif method == "maintenance/gcRun":
@@ -2045,6 +2075,16 @@ class ACPServer:
                     },
                 },
             }
+        except ExtensionRevisionConflict as exc:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {
+                    "code": EXTENSION_REVISION_CONFLICT,
+                    "message": str(exc),
+                    "data": {"reason": "extension_revision_conflict"},
+                },
+            }
         except Exception as exc:
             logger.exception("Error handling ACP method %s: %s", method, exc)
             return {
@@ -2055,6 +2095,10 @@ class ACPServer:
                         "initialize", "config/set", "providers/list",
                         "providers/credentials/set", "providers/credentials/delete",
                         "providers/endpoint/set", "tools/policy/set",
+                        "skills/list", "extensions/list", "extensions/get",
+                        "extensions/setEnabled", "extensions/install",
+                        "extensions/uninstall", "extensions/health",
+                        "extensions/credentials/set", "extensions/credentials/delete",
                         "maintenance/gcPreview", "maintenance/gcRun",
                         "maintenance/storageBreakdown", "maintenance/cleanArtifacts",
                         "session/toolResult", "session/load", "session/history",
@@ -3245,6 +3289,250 @@ class ACPServer:
         if spec is None:
             raise ValueError("unknown provider")
         return spec
+
+    def _extension_runtime(self) -> Any:
+        runtime = getattr(self.orchestrator, "extensions", None)
+        if runtime is None:
+            raise ValueError("The active runtime does not expose extension management.")
+        return runtime
+
+    @staticmethod
+    def _extension_params(params: Any, *, require_id: bool = True) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("extension params must be an object")
+        if require_id:
+            extension_id = params.get("extensionId")
+            if not isinstance(extension_id, str) or not extension_id.strip():
+                raise ValueError("extensionId must be a non-empty string")
+        expected_revision = params.get("expectedRevision")
+        if expected_revision is not None and (
+            not isinstance(expected_revision, str) or not expected_revision.strip()
+        ):
+            raise ValueError("expectedRevision must be a non-empty string")
+        return params
+
+    def _emit_extensions_changed(self) -> None:
+        self._emit({
+            "jsonrpc": "2.0",
+            "method": "extensions/changed",
+            "params": {"revision": self._extension_runtime().revision},
+        })
+
+    def _handle_skills_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("skills/list params must be an object")
+        ledger = getattr(self.orchestrator, "ledger", None)
+        if ledger is None or not hasattr(ledger, "list_skills"):
+            raise ValueError("The active runtime does not expose registered skills.")
+        runtime = self._extension_runtime()
+        extension_id = params.get("extensionId")
+        if extension_id is not None and (
+            not isinstance(extension_id, str) or not extension_id.strip()
+        ):
+            raise ValueError("extensionId must be a non-empty string")
+        status = params.get("status")
+        if status is not None and (not isinstance(status, str) or not status.strip()):
+            raise ValueError("status must be a non-empty string")
+        extension_roots = {
+            row["extension_id"]: runtime.store.extension_path(row["extension_id"]).resolve()
+            for row in ledger.list_extensions()
+        }
+        skills = []
+        for skill in ledger.list_skills():
+            if status is not None and skill.get("status") != status:
+                continue
+            path = Path(str(skill.get("disk_path") or "")).resolve()
+            owner = next(
+                (name for name, root in extension_roots.items() if path.is_relative_to(root)),
+                None,
+            )
+            if extension_id is not None and owner != extension_id:
+                continue
+            skills.append({
+                "id": skill["skill_id"],
+                "name": skill["name"],
+                "description": skill.get("description", ""),
+                "status": skill.get("status", "candidate"),
+                "riskClass": skill.get("risk_class", "R1"),
+                "bundleSha256": skill.get("bundle_sha256"),
+                "extensionId": owner,
+            })
+        return {"skills": skills, "revision": runtime.revision}
+
+    @staticmethod
+    def _extension_wire(extension: dict[str, Any]) -> dict[str, Any]:
+        keys = {
+            "id": "id",
+            "name": "name",
+            "description": "description",
+            "version": "version",
+            "category": "category",
+            "author": "author",
+            "homepage": "homepage",
+            "license": "license",
+            "permissions": "permissions",
+            "enabled": "enabled",
+            "status": "status",
+            "source_kind": "sourceKind",
+            "source_ref": "sourceRef",
+            "manifest_sha256": "manifestSha256",
+            "skill_count": "skillCount",
+            "server_count": "serverCount",
+            "secret_count": "secretCount",
+            "installed_at": "installedAt",
+            "updated_at": "updatedAt",
+            "manifest": "manifest",
+            "secrets": "secrets",
+        }
+        result = {wire: extension[key] for key, wire in keys.items() if key in extension}
+        if "skills" in extension:
+            result["skills"] = [
+                {
+                    "id": skill["id"],
+                    "name": skill["name"],
+                    "description": skill.get("description", ""),
+                    "status": skill.get("status", "candidate"),
+                    "riskClass": skill.get("risk_class", "R1"),
+                    "bundleSha256": skill.get("bundle_sha256"),
+                    "scan": skill.get("scan"),
+                }
+                for skill in extension["skills"]
+            ]
+        if "servers" in extension:
+            result["servers"] = extension["servers"]
+        if "health" in extension:
+            health = extension["health"]
+            result["health"] = {
+                "status": health["status"],
+                "servers": health["servers"],
+                "missingSecrets": health["missing_secrets"],
+            }
+        return result
+
+    def _handle_extensions_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("extensions/list params must be an object")
+        runtime = self._extension_runtime()
+        return {
+            "extensions": [self._extension_wire(item) for item in runtime.list()],
+            "revision": runtime.revision,
+        }
+
+    def _handle_extensions_get(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = self._extension_params(params)
+        runtime = self._extension_runtime()
+        return {
+            "extension": self._extension_wire(runtime.get(str(params["extensionId"]))),
+            "revision": runtime.revision,
+        }
+
+    def _handle_extensions_set_enabled(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = self._extension_params(params)
+        enabled = params.get("enabled")
+        approve = params.get("approve", False)
+        if type(enabled) is not bool:
+            raise ValueError("enabled must be a boolean")
+        if type(approve) is not bool:
+            raise ValueError("approve must be a boolean")
+        runtime = self._extension_runtime()
+        extension = runtime.set_enabled(
+            str(params["extensionId"]),
+            enabled,
+            approve=approve,
+            expected_revision=params.get("expectedRevision"),
+        )
+        self._emit_extensions_changed()
+        return {"extension": self._extension_wire(extension), "revision": runtime.revision}
+
+    def _handle_extensions_install(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = self._extension_params(params, require_id=False)
+        source = params.get("path")
+        enable = params.get("enable", False)
+        if not isinstance(source, str) or not source.strip() or len(source) > 4096:
+            raise ValueError("path must be a non-empty local directory path")
+        if "\x00" in source or type(enable) is not bool:
+            raise ValueError("path must be valid and enable must be a boolean")
+        runtime = self._extension_runtime()
+        extension = runtime.install_local(
+            source,
+            enable=enable,
+            expected_revision=params.get("expectedRevision"),
+        )
+        self._emit_extensions_changed()
+        return {"extension": self._extension_wire(extension), "revision": runtime.revision}
+
+    def _handle_extensions_uninstall(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = self._extension_params(params)
+        runtime = self._extension_runtime()
+        result = runtime.uninstall(
+            str(params["extensionId"]),
+            expected_revision=params.get("expectedRevision"),
+        )
+        self._emit_extensions_changed()
+        return {**result, "revision": runtime.revision}
+
+    def _handle_extensions_health(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = self._extension_params(params)
+        runtime = self._extension_runtime()
+        extension_id = str(params["extensionId"])
+        health = runtime.health(extension_id)
+        return {
+            "extensionId": extension_id,
+            "status": health["status"],
+            "servers": health["servers"],
+            "missingSecrets": health["missing_secrets"],
+            "revision": runtime.revision,
+        }
+
+    def _handle_extension_credential_set(self, params: dict[str, Any]) -> dict[str, Any]:
+        from harness_core.extensions.secrets import set_secret
+
+        params = self._extension_params(params)
+        extension_id = str(params["extensionId"])
+        key = params.get("key")
+        credential = params.get("credential")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("key must be a non-empty string")
+        if not isinstance(credential, str) or not credential:
+            raise ValueError("credential must be a non-empty string")
+        if len(credential) > EXTENSION_CREDENTIAL_MAX_LENGTH:
+            raise ValueError(
+                f"credential must be at most {EXTENSION_CREDENTIAL_MAX_LENGTH} characters"
+            )
+        if any(ord(char) < 32 or ord(char) == 127 for char in credential):
+            raise ValueError("credential must not contain control characters")
+        runtime = self._extension_runtime()
+        detail = runtime.get(extension_id)
+        set_secret(extension_id, key, credential, detail["manifest"])
+        self._emit_extensions_changed()
+        return {
+            "extensionId": extension_id,
+            "key": key,
+            "configured": True,
+            "revision": runtime.revision,
+        }
+
+    def _handle_extension_credential_delete(self, params: dict[str, Any]) -> dict[str, Any]:
+        from harness_core.extensions.secrets import delete_extension_secret
+
+        params = self._extension_params(params)
+        extension_id = str(params["extensionId"])
+        key = params.get("key")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("key must be a non-empty string")
+        runtime = self._extension_runtime()
+        detail = runtime.get(extension_id)
+        if key not in {item["key"] for item in detail["manifest"].get("secrets", [])}:
+            raise ValueError("key is not declared by this extension")
+        changed = delete_extension_secret(extension_id, key)
+        self._emit_extensions_changed()
+        return {
+            "extensionId": extension_id,
+            "key": key,
+            "configured": False,
+            "changed": changed,
+            "revision": runtime.revision,
+        }
 
     def _handle_providers_list(self, params: dict[str, Any]) -> dict[str, Any]:
         from harness_core.providers.registry import list_providers

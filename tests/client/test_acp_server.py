@@ -88,6 +88,11 @@ class TestACPServer(unittest.TestCase):
                 "tools.policy.read",
                 "tools.policy.write",
                 "skills.list",
+                "extensions.list",
+                "extensions.read",
+                "extensions.write",
+                "extensions.credentials.write",
+                "extensions.health",
             ],
         )
         self.assertEqual(res["serverInfo"]["name"], "HEX")
