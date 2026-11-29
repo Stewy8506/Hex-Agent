@@ -175,17 +175,34 @@ def _get_json(url: str, headers: dict[str, str], timeout: float) -> dict[str, An
     return value
 
 
-def _clean_text(value: Any, limit: int, *, required: bool = False) -> str:
+def _clean_text(
+    value: Any,
+    limit: int,
+    *,
+    required: bool = False,
+    truncate: bool = False,
+    single_line: bool = False,
+) -> str:
     if value is None and not required:
         return ""
     if not isinstance(value, str):
         raise MarketplaceError("Marketplace returned an invalid text field.")
-    value = value.strip()
-    if required and not value:
-        raise MarketplaceError("Marketplace returned an empty required field.")
-    if len(value) > limit or any(ord(c) < 32 and c not in "\n\t" for c in value):
+    normalized = value.replace("\r\n", "\n").replace("\r", "\n")
+    if any(ord(c) < 32 and c not in "\n\t" for c in normalized):
         raise MarketplaceError("Marketplace returned an oversized or invalid text field.")
-    return value
+    if single_line:
+        normalized = " ".join(normalized.split())
+    else:
+        normalized = normalized.strip()
+    if required and not normalized:
+        raise MarketplaceError("Marketplace returned an empty required field.")
+    if len(normalized) > limit:
+        if truncate:
+            if limit <= 1:
+                return normalized[:limit]
+            return normalized[: limit - 1].rstrip() + "…"
+        raise MarketplaceError("Marketplace returned an oversized or invalid text field.")
+    return normalized
 
 
 def _secret_key(name: str, used: set[str]) -> str:
@@ -213,7 +230,14 @@ def _input_value(item: dict[str, Any], *, secret: bool) -> tuple[str | None, boo
     return None, required
 
 
-def _substitute_url(template: str, variables: Any, secrets: list[dict[str, Any]], used: set[str]) -> str:
+def _substitute_url(
+    template: str,
+    variables: Any,
+    secrets: list[dict[str, Any]],
+    used: set[str],
+    *,
+    resolve: bool = True,
+) -> str:
     if not isinstance(template, str) or len(template) > 4096:
         raise MarketplaceError("Registry transport URL is invalid.")
     definitions = {item.get("name"): item for item in variables or [] if isinstance(item, dict)}
@@ -238,11 +262,16 @@ def _substitute_url(template: str, variables: Any, secrets: list[dict[str, Any]]
         if len(value) > 1024 or any(c in value for c in "/?#@{}\\\r\n\t "):
             raise MarketplaceError("Registry URL variable is not URL-safe.")
         result = result.replace(marker, value)
-    validate_public_https_url(result)
+    validate_public_https_url(result, resolve=resolve)
     return result
 
 
-def registry_entry_to_manifest(server: dict[str, Any], registry_url: str) -> tuple[dict[str, Any], str]:
+def registry_entry_to_manifest(
+    server: dict[str, Any],
+    registry_url: str,
+    *,
+    resolve_urls: bool = True,
+) -> tuple[dict[str, Any], str]:
     name = _clean_text(server.get("name"), 255, required=True)
     if not _NAME_RE.fullmatch(name):
         raise MarketplaceError("Registry server name is invalid.")
@@ -252,12 +281,19 @@ def registry_entry_to_manifest(server: dict[str, Any], registry_url: str) -> tup
     extension_id = name.lower().replace("/", ".")
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]+", extension_id):
         raise MarketplaceError("Registry server cannot be mapped to a HEX extension id.")
-    title = _clean_text(server.get("title"), 120)
-    description = _clean_text(server.get("description"), 100, required=True)
+    title = _clean_text(server.get("title"), 120, truncate=True, single_line=True)
+    description = (
+        _clean_text(server.get("description"), 280, truncate=True, single_line=True)
+        or title
+        or f"MCP server from {name}."
+    )
     repository = server.get("repository")
     homepage = ""
     if isinstance(repository, dict):
-        homepage = _clean_text(repository.get("url"), 2000)
+        try:
+            homepage = _clean_text(repository.get("url"), 2000, truncate=True, single_line=True)
+        except MarketplaceError:
+            homepage = ""
     if homepage and urlsplit(homepage).scheme not in {"http", "https"}:
         homepage = ""
     manifest: dict[str, Any] = {
@@ -309,16 +345,16 @@ def registry_entry_to_manifest(server: dict[str, Any], registry_url: str) -> tup
             key = _secret_key(header_name, used)
             secrets.append({
                 "key": key,
-                "label": _clean_text(item.get("description"), 120) or header_name,
+                "label": _clean_text(item.get("description"), 120, truncate=True, single_line=True) or header_name,
                 "required": required,
-                "description": _clean_text(item.get("description"), 300),
+                "description": _clean_text(item.get("description"), 300, truncate=True, single_line=True),
             })
             headers[header_name] = "${secret:" + key + "}"
         elif value is not None:
             headers[header_name] = value
         elif required:
             raise MarketplaceError(f"Registry header '{header_name}' requires configuration.")
-    url = _substitute_url(selected["url"], selected.get("variables"), secrets, used)
+    url = _substitute_url(selected["url"], selected.get("variables"), secrets, used, resolve=resolve_urls)
     manifest["permissions"] = ["mcp:http"] + (["secrets"] if secrets else [])
     manifest["secrets"] = secrets
     manifest["mcpServers"] = {"remote": {"url": url, "headers": headers}}
@@ -353,14 +389,26 @@ class RegistryClient:
         if not isinstance(rows, list) or len(rows) > MAX_SEARCH_RESULTS or not isinstance(metadata, dict):
             raise MarketplaceError("Registry search response is invalid.")
         entries: list[MarketplaceEntry] = []
+        seen_ids: set[str] = set()
         for row in rows:
             if not isinstance(row, dict) or not isinstance(row.get("server"), dict):
                 raise MarketplaceError("Registry result is invalid.")
             server = row["server"]
             official = row.get("_meta", {}).get("io.modelcontextprotocol.registry/official", {})
-            if not isinstance(official, dict) or official.get("status", "active") != "active":
+            if (
+                not isinstance(official, dict)
+                or official.get("status", "active") != "active"
+                or official.get("isLatest") is False
+            ):
                 continue
-            manifest, reason = registry_entry_to_manifest(server, self.base_url)
+            try:
+                manifest, reason = registry_entry_to_manifest(server, self.base_url, resolve_urls=False)
+                updated_at = _clean_text(official.get("updatedAt"), 100, truncate=True)
+            except MarketplaceError:
+                continue
+            if manifest["id"] in seen_ids:
+                continue
+            seen_ids.add(manifest["id"])
             entries.append(MarketplaceEntry(
                 id=manifest["id"], name=manifest["name"], description=manifest["description"],
                 version=manifest["version"], author=manifest["author"], homepage=manifest["homepage"],
@@ -368,7 +416,7 @@ class RegistryClient:
                 source={"kind": "mcp-registry", "registryUrl": self.base_url,
                         "serverName": manifest["registry"]["serverName"], "version": manifest["version"]},
                 installable=not reason, unavailable_reason=reason,
-                updated_at=_clean_text(official.get("updatedAt"), 100),
+                updated_at=updated_at,
             ))
         next_cursor = metadata.get("nextCursor")
         if next_cursor is not None and (not isinstance(next_cursor, str) or len(next_cursor) > 4096):

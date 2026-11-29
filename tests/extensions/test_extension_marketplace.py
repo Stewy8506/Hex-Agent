@@ -132,6 +132,33 @@ class TestMarketplace(unittest.TestCase):
         client = RegistryClient(transport=lambda *args: payload)
         self.assertEqual(client.search()["entries"], [])
 
+    def test_registry_search_truncates_long_prose_and_skips_malformed_rows(self):
+        long_entry = registry_server("1.2.0")
+        long_entry["description"] = "Detailed server documentation " * 20
+        long_entry["remotes"][0]["headers"][0]["description"] = "Bearer token " * 25
+        long_entry["remotes"][0]["url"] = "https://unresolvable.invalid/mcp"
+
+        bad_version = registry_server("not-a-semver")
+        bad_version["name"] = "io.github.example/bad-ver"
+
+        stale_old = registry_server("0.9.0")
+        payload = {
+            "servers": [
+                {"server": stale_old, "_meta": {"io.modelcontextprotocol.registry/official": {"status": "active", "isLatest": False}}},
+                {"server": bad_version, "_meta": {"io.modelcontextprotocol.registry/official": {"status": "active", "isLatest": True}}},
+                {"server": long_entry, "_meta": {"io.modelcontextprotocol.registry/official": {"status": "active", "isLatest": True}}},
+            ],
+            "metadata": {},
+        }
+        client = RegistryClient(transport=lambda *args: payload)
+        result = client.search("weather")
+        self.assertEqual(len(result["entries"]), 1)
+        entry = result["entries"][0]
+        self.assertEqual(entry["version"], "1.2.0")
+        self.assertTrue(entry["installable"])
+        self.assertLessEqual(len(entry["description"]), 280)
+        self.assertTrue(entry["description"].endswith("…"))
+
     def test_registry_detail_encodes_names_and_rejects_mismatched_versions(self):
         requests = []
 
