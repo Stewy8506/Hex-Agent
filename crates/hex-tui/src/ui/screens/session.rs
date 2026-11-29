@@ -6,13 +6,13 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 
-use hex_protocol::diff::DiffLineType;
 use crate::app::App;
 use crate::ui::animation::AnimationState;
 use crate::ui::diff::{render_mockup_inline_diff, MockupDiffLine};
 use crate::ui::keymap;
 use crate::ui::right_rail;
 use crate::ui::style::HexTheme;
+use hex_protocol::diff::DiffLineType;
 
 /// Canvas breathing room: 3 columns each side, 1 row on top (mockup 28px/14px).
 const CANVAS_PAD_X: u16 = 3;
@@ -161,7 +161,11 @@ fn render_top_bar(app: &App, theme: &HexTheme, area: Rect, buf: &mut Buffer) {
 fn truncate_middle(text: &str, max: usize) -> String {
     let count = text.chars().count();
     if count <= max || max == 0 {
-        return if max == 0 { String::new() } else { text.to_string() };
+        return if max == 0 {
+            String::new()
+        } else {
+            text.to_string()
+        };
     }
     if max <= 1 {
         return "…".to_string();
@@ -170,7 +174,14 @@ fn truncate_middle(text: &str, max: usize) -> String {
     format!("…{tail}")
 }
 
-fn render_left_canvas(app: &App, theme: &HexTheme, anim: &AnimationState, reveal: f32, area: Rect, buf: &mut Buffer) {
+fn render_left_canvas(
+    app: &App,
+    theme: &HexTheme,
+    anim: &AnimationState,
+    reveal: f32,
+    area: Rect,
+    buf: &mut Buffer,
+) {
     // Vertical split for canvas:
     // 1. Scrollable Transcript & Activity Stream (Flexible)
     // 2. Message Composer Box (5 rows: border, pad, content, pad, border)
@@ -223,8 +234,14 @@ fn render_left_canvas(app: &App, theme: &HexTheme, anim: &AnimationState, reveal
             );
             render_mockup_inline_diff(
                 filename,
-                diff_lines.iter().filter(|l| l.line_type == DiffLineType::Added).count(),
-                diff_lines.iter().filter(|l| l.line_type == DiffLineType::Deleted).count(),
+                diff_lines
+                    .iter()
+                    .filter(|l| l.line_type == DiffLineType::Added)
+                    .count(),
+                diff_lines
+                    .iter()
+                    .filter(|l| l.line_type == DiffLineType::Deleted)
+                    .count(),
                 &diff_lines,
                 theme,
                 diff_area,
@@ -256,10 +273,17 @@ fn render_left_canvas(app: &App, theme: &HexTheme, anim: &AnimationState, reveal
         comp_inner.x + 2,
         comp_inner.y + if multiline { 0 } else { comp_inner.height / 2 },
         comp_inner.width.saturating_sub(4),
-        if multiline { comp_inner.height } else { comp_inner.height.min(1) },
+        if multiline {
+            comp_inner.height
+        } else {
+            comp_inner.height.min(1)
+        },
     );
     if app.active_approval.is_some() {
-        let line = Line::from(Span::styled("> Waiting for permission", Style::default().fg(theme.text_dim)));
+        let line = Line::from(Span::styled(
+            "> Waiting for permission",
+            Style::default().fg(theme.text_dim),
+        ));
         if text_area.height > 0 {
             buf.set_line(text_area.x, text_area.y, &line, text_area.width);
         }
@@ -270,23 +294,35 @@ fn render_left_canvas(app: &App, theme: &HexTheme, anim: &AnimationState, reveal
     // ─────────────────────────────────────────────
     // 4. Status Bar Footer
     // ─────────────────────────────────────────────
-    let mode_tag = Span::styled(&app.mode, Style::default().fg(match app.mode.as_str() {
-        "agent" => theme.accent_blue,
-        "plan" => theme.rose_fg,
-        _ => theme.text_bright,
-    }));
+    let mode_tag = Span::styled(
+        &app.mode,
+        Style::default().fg(match app.mode.as_str() {
+            "agent" => theme.accent_blue,
+            "plan" => theme.rose_fg,
+            _ => theme.text_bright,
+        }),
+    );
 
     let mut footer_left = vec![
         mode_tag,
         Span::styled(" · ", Style::default().fg(theme.text_extra_dim)),
         Span::styled(app.model_label(), Style::default().fg(theme.text_dim)),
         Span::styled(" · ", Style::default().fg(theme.text_extra_dim)),
-        Span::styled(format!("{:.1}k tokens", app.tokens_used as f64 / 1000.0), Style::default().fg(theme.text_dim)),
+        Span::styled(
+            format!("{:.1}k tokens", app.tokens_used as f64 / 1000.0),
+            Style::default().fg(theme.text_dim),
+        ),
     ];
 
     if app.active_diagnostic.is_some() {
-        footer_left.push(Span::styled(" · ", Style::default().fg(theme.text_extra_dim)));
-        footer_left.push(Span::styled("1 failing", Style::default().fg(theme.rose_fg)));
+        footer_left.push(Span::styled(
+            " · ",
+            Style::default().fg(theme.text_extra_dim),
+        ));
+        footer_left.push(Span::styled(
+            "1 failing",
+            Style::default().fg(theme.rose_fg),
+        ));
     }
 
     let hint_scope = if app.active_approval.is_some() {

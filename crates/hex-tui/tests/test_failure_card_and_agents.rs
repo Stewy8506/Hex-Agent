@@ -141,7 +141,10 @@ fn test_exception_payload_without_exit_code_still_reports() {
 
     assert_eq!(diag.exit_code, 1);
     assert_eq!(diag.command, "cargo check");
-    assert_eq!(diag.diagnosis, "PolicyBlockedError: writes outside the workspace");
+    assert_eq!(
+        diag.diagnosis,
+        "PolicyBlockedError: writes outside the workspace"
+    );
     assert!(diag.expected.is_empty() && diag.received.is_empty());
     assert!(!diag.detail_lines.is_empty());
 }
@@ -159,14 +162,17 @@ fn test_truncated_payload_does_not_panic() {
 #[test]
 fn test_failure_card_renders_inline_with_its_tool_row() {
     let mut app = session_app();
-    app.dialogue_items.push(message(Role::User, "Run the ordering tests"));
+    app.dialogue_items
+        .push(message(Role::User, "Run the ordering tests"));
     app.dialogue_items.push(tool_row(
         "call-1",
         "terminal",
         r#"{"command":"pytest tests/test_ordering.py -q"}"#,
     ));
-    app.dialogue_items
-        .push(message(Role::Assistant, "The ordering assertion is reversed."));
+    app.dialogue_items.push(message(
+        Role::Assistant,
+        "The ordering assertion is reversed.",
+    ));
 
     app.record_tool_failure("call-1", PYTEST_FAILURE, 2500);
 
@@ -207,27 +213,35 @@ fn test_failure_card_renders_inline_with_its_tool_row() {
     assert!(rows[top + 1].contains("tests/test_ordering.py"));
     assert!(rows.iter().any(|r| r.contains("['a.ts']")));
     assert!(rows.iter().any(|r| r.contains("['b.ts']")));
-    assert!(rows.iter().any(|r| r.contains("assertion failed: ordering differs")));
+    assert!(rows
+        .iter()
+        .any(|r| r.contains("assertion failed: ordering differs")));
 }
 
 #[test]
 fn test_failure_card_survives_its_tool_row_scrolling_away() {
     let mut app = session_app();
-    app.dialogue_items.push(tool_row("call-1", "terminal", r#"{"command":"pytest -q"}"#));
+    app.dialogue_items
+        .push(tool_row("call-1", "terminal", r#"{"command":"pytest -q"}"#));
     app.record_tool_failure("call-1", PYTEST_FAILURE, 2500);
     // A later turn replaces the transcript; the failure still gets its card.
     app.dialogue_items.clear();
     app.dialogue_items.push(message(Role::User, "What failed?"));
 
     let rows = render_rows(&app, 120, 36);
-    assert!(rows.iter().any(|r| r.contains("╭")), "rows:\n{}", rows.join("\n"));
+    assert!(
+        rows.iter().any(|r| r.contains("╭")),
+        "rows:\n{}",
+        rows.join("\n")
+    );
     assert!(rows.iter().any(|r| r.contains("tests/test_ordering.py")));
 }
 
 #[test]
 fn test_new_prompt_retires_the_failure_card() {
     let mut app = session_app();
-    app.dialogue_items.push(tool_row("call-1", "terminal", r#"{"command":"pytest -q"}"#));
+    app.dialogue_items
+        .push(tool_row("call-1", "terminal", r#"{"command":"pytest -q"}"#));
     app.record_tool_failure("call-1", PYTEST_FAILURE, 2500);
     assert!(app.active_diagnostic.is_some());
 
@@ -293,7 +307,12 @@ fn test_card_box_is_not_reflowed_by_wrapping() {
             .collect();
 
         let painted = rows.iter().filter(|r| !r.trim().is_empty()).count();
-        assert_eq!(painted, lines.len(), "width {width} reflowed:\n{}", rows.join("\n"));
+        assert_eq!(
+            painted,
+            lines.len(),
+            "width {width} reflowed:\n{}",
+            rows.join("\n")
+        );
         assert_eq!(rows.iter().filter(|r| r.contains('╭')).count(), 1);
         assert_eq!(rows.iter().filter(|r| r.contains('╰')).count(), 1);
     }
@@ -323,7 +342,10 @@ fn test_agents_modal_opens_on_the_running_subagent() {
     let body = rows.join("\n");
     assert!(body.contains("researcher"), "{body}");
     assert!(body.contains("Map the approval flow"), "{body}");
-    assert!(body.contains("up/down scroll · e expand prompt · esc close"), "{body}");
+    assert!(
+        body.contains("up/down scroll · e expand prompt · esc close"),
+        "{body}"
+    );
 }
 
 #[test]
@@ -340,7 +362,10 @@ fn test_agents_modal_empty_state_is_honest() {
     let rows = render_rows(&app, 120, 36);
     let body = rows.join("\n");
     assert!(body.contains("no subagents in this session"), "{body}");
-    assert!(body.contains("delegated work appears here while a turn runs"), "{body}");
+    assert!(
+        body.contains("delegated work appears here while a turn runs"),
+        "{body}"
+    );
     assert!(!body.contains("spawned"), "{body}");
 }
 
@@ -378,10 +403,16 @@ fn test_agents_prompt_clamps_to_two_rows_until_expanded() {
 fn test_agents_activity_scrolls_and_shows_newer_marker() {
     let mut app = session_app();
     let mut agent = verifier();
-    agent.result.as_mut().unwrap().findings = (0..30).map(|i| format!("finding number {i}")).collect();
+    agent.result.as_mut().unwrap().findings =
+        (0..30).map(|i| format!("finding number {i}")).collect();
     app.open_subagent_modal(&[agent]);
 
-    let total = app.active_subagent_modal.as_ref().unwrap().activity_lines.len();
+    let total = app
+        .active_subagent_modal
+        .as_ref()
+        .unwrap()
+        .activity_lines
+        .len();
     assert!(total > 20);
 
     let tail = render_rows(&app, 120, 36).join("\n");
@@ -389,7 +420,10 @@ fn test_agents_activity_scrolls_and_shows_newer_marker() {
     assert!(!tail.contains("finding number 0"), "{tail}");
 
     app.scroll_subagent_activity(5);
-    assert_eq!(app.active_subagent_modal.as_ref().unwrap().activity_scroll, 5);
+    assert_eq!(
+        app.active_subagent_modal.as_ref().unwrap().activity_scroll,
+        5
+    );
     let scrolled = render_rows(&app, 120, 36).join("\n");
     assert!(scrolled.contains("newer"), "{scrolled}");
     assert!(scrolled.contains("finding number 24"), "{scrolled}");
@@ -402,7 +436,10 @@ fn test_agents_activity_scrolls_and_shows_newer_marker() {
     assert!(oldest.contains("spawned"), "{oldest}");
 
     app.scroll_subagent_activity(-1000);
-    assert_eq!(app.active_subagent_modal.as_ref().unwrap().activity_scroll, 0);
+    assert_eq!(
+        app.active_subagent_modal.as_ref().unwrap().activity_scroll,
+        0
+    );
 }
 
 #[test]

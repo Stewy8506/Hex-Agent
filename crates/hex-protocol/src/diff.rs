@@ -3,8 +3,8 @@
 //! Parses unified diff strings into structured files, hunks, and lines
 //! with accurate old/new line numbers and side-by-side alignment support.
 
-use std::fmt;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// Type of line in a unified diff hunk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -247,7 +247,9 @@ impl UnifiedDiff {
                     }
                 }
 
-                if let Some((old_start, old_count, new_start, new_count, heading)) = parse_hunk_header(line) {
+                if let Some((old_start, old_count, new_start, new_count, heading)) =
+                    parse_hunk_header(line)
+                {
                     old_lineno = old_start;
                     new_lineno = new_start;
 
@@ -347,7 +349,9 @@ impl UnifiedDiff {
                     let mut dels = Vec::new();
                     let mut adds = Vec::new();
 
-                    while i < hunk.lines.len() && (hunk.lines[i].is_deletion() || hunk.lines[i].is_addition()) {
+                    while i < hunk.lines.len()
+                        && (hunk.lines[i].is_deletion() || hunk.lines[i].is_addition())
+                    {
                         if hunk.lines[i].is_deletion() {
                             dels.push(&hunk.lines[i]);
                         } else {

@@ -37,7 +37,11 @@ pub fn render(
     for y in area.top()..area.bottom() {
         for x in area.left()..area.right() {
             let cell = &mut buf[(x, y)];
-            cell.set_style(Style::default().fg(theme.text_extra_dim).bg(theme.canvas_bg));
+            cell.set_style(
+                Style::default()
+                    .fg(theme.text_extra_dim)
+                    .bg(theme.canvas_bg),
+            );
         }
     }
 
@@ -86,7 +90,11 @@ pub fn render(
             Span::raw(" ".repeat(width.saturating_sub(6 + 10))),
             Span::styled("e ", Style::default().fg(theme.text_bright)),
             Span::styled(
-                if modal_state.is_expanded { "collapse" } else { "expand" },
+                if modal_state.is_expanded {
+                    "collapse"
+                } else {
+                    "expand"
+                },
                 Style::default().fg(theme.text_dim),
             ),
         ]);
@@ -104,8 +112,16 @@ pub fn render(
             }
         }
         for (i, row) in wrapped.iter().enumerate() {
-            let line = Line::from(vec![Span::styled(row.clone(), Style::default().fg(theme.text_muted))]);
-            buf.set_line(chunks[0].x, chunks[0].y + 1 + i as u16, &line, chunks[0].width);
+            let line = Line::from(vec![Span::styled(
+                row.clone(),
+                Style::default().fg(theme.text_muted),
+            )]);
+            buf.set_line(
+                chunks[0].x,
+                chunks[0].y + 1 + i as u16,
+                &line,
+                chunks[0].width,
+            );
         }
         draw_divider(chunks[1], theme, buf);
     }
@@ -184,7 +200,10 @@ pub fn render(
     let right_spans = if modal_state.is_running {
         vec![
             Span::styled(anim.spinner_frame(), Style::default().fg(theme.accent_blue)),
-            Span::styled(format!(" {}s", modal_state.elapsed_seconds), Style::default().fg(theme.text_dim)),
+            Span::styled(
+                format!(" {}s", modal_state.elapsed_seconds),
+                Style::default().fg(theme.text_dim),
+            ),
         ]
     } else {
         let (word, color) = match modal_state.status.as_str() {
@@ -194,7 +213,10 @@ pub fn render(
         };
         vec![
             Span::styled(word, Style::default().fg(color)),
-            Span::styled(format!(" {}s", modal_state.elapsed_seconds), Style::default().fg(theme.text_dim)),
+            Span::styled(
+                format!(" {}s", modal_state.elapsed_seconds),
+                Style::default().fg(theme.text_dim),
+            ),
         ]
     };
     let right_len: usize = right_spans.iter().map(|s| s.content.chars().count()).sum();
@@ -205,7 +227,12 @@ pub fn render(
         Span::raw(" ".repeat(spaces)),
     ];
     footer_spans.extend(right_spans);
-    buf.set_line(chunks[4].x, chunks[4].y, &Line::from(footer_spans), chunks[4].width);
+    buf.set_line(
+        chunks[4].x,
+        chunks[4].y,
+        &Line::from(footer_spans),
+        chunks[4].width,
+    );
 }
 
 fn draw_divider(area: Rect, theme: &HexTheme, buf: &mut Buffer) {

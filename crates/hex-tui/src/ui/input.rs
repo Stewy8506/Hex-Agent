@@ -11,8 +11,8 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, Focus};
 use crate::ui::animation::AnimationState;
-use crate::ui::style::HexTheme;
 use crate::ui::design::{skin, PROMPTS, SPINNER};
+use crate::ui::style::HexTheme;
 
 pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     let skin = skin(&app.skin_name);
@@ -29,40 +29,66 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     };
 
     let mode_span = match app.mode.as_str() {
-        "plan" => Span::styled("plan", Style::default().fg(skin.heading).add_modifier(Modifier::BOLD)),
-        "code" => Span::styled("code", Style::default().fg(ratatui::style::Color::Magenta).add_modifier(Modifier::BOLD)),
-        _ => Span::styled("agent", Style::default().fg(skin.accent).add_modifier(Modifier::BOLD)),
+        "plan" => Span::styled(
+            "plan",
+            Style::default()
+                .fg(skin.heading)
+                .add_modifier(Modifier::BOLD),
+        ),
+        "code" => Span::styled(
+            "code",
+            Style::default()
+                .fg(ratatui::style::Color::Magenta)
+                .add_modifier(Modifier::BOLD),
+        ),
+        _ => Span::styled(
+            "agent",
+            Style::default()
+                .fg(skin.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
     };
 
     let left_footer = Line::from(vec![
         Span::raw(" "),
         mode_span,
         Span::styled(" · ", Style::default().fg(skin.muted)),
-        Span::styled(format!("{} ", ws_name), Style::default().fg(skin.accent).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            format!("{} ", ws_name),
+            Style::default()
+                .fg(skin.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
         Span::styled("· ", Style::default().fg(skin.muted)),
-        Span::styled(format!("{} ", app.git_branch), Style::default().fg(skin.accent)),
+        Span::styled(
+            format!("{} ", app.git_branch),
+            Style::default().fg(skin.accent),
+        ),
         Span::styled("· ", Style::default().fg(skin.muted)),
         Span::styled(
             format!("{} ", app.model_label()),
             Style::default().fg(skin.heading),
         ),
-    ]).alignment(Alignment::Left);
+    ])
+    .alignment(Alignment::Left);
 
     let right_footer = if app.is_busy {
-        let elapsed_str = crate::app::fmt_elapsed(
-            app.busy_started_at.map(|t| t.elapsed()).unwrap_or_default()
-        );
+        let elapsed_str =
+            crate::app::fmt_elapsed(app.busy_started_at.map(|t| t.elapsed()).unwrap_or_default());
         let spin_char = SPINNER[(app.animation_frame as usize / 2) % SPINNER.len()];
-        Line::from(vec![
-            Span::styled(
-                format!(" [{} {} · {}] ", spin_char, app.status_message, elapsed_str),
-                Style::default().fg(skin.accent).add_modifier(Modifier::BOLD),
-            ),
-        ]).alignment(Alignment::Right)
+        Line::from(vec![Span::styled(
+            format!(" [{} {} · {}] ", spin_char, app.status_message, elapsed_str),
+            Style::default()
+                .fg(skin.accent)
+                .add_modifier(Modifier::BOLD),
+        )])
+        .alignment(Alignment::Right)
     } else {
-        Line::from(vec![
-            Span::styled(" enter send · tab mode · /help ", Style::default().fg(skin.muted)),
-        ]).alignment(Alignment::Right)
+        Line::from(vec![Span::styled(
+            " enter send · tab mode · /help ",
+            Style::default().fg(skin.muted),
+        )])
+        .alignment(Alignment::Right)
     };
 
     let block = Block::default()
@@ -126,12 +152,22 @@ pub fn render_composer(
         return;
     }
     let (rows, (cursor_row, cursor_col)) = composer_rows(
-        &app.input_buffer, app.cursor_pos, area.width.saturating_sub(3) as usize,
+        &app.input_buffer,
+        app.cursor_pos,
+        area.width.saturating_sub(3) as usize,
     );
     let first = cursor_row.saturating_sub(area.height as usize - 1);
-    for (row, text) in rows.iter().skip(first).take(area.height as usize).enumerate() {
+    for (row, text) in rows
+        .iter()
+        .skip(first)
+        .take(area.height as usize)
+        .enumerate()
+    {
         let line = Line::from(vec![
-            Span::styled(if first + row == 0 { "> " } else { "  " }, Style::default().fg(theme.text_dim)),
+            Span::styled(
+                if first + row == 0 { "> " } else { "  " },
+                Style::default().fg(theme.text_dim),
+            ),
             if app.input_buffer.is_empty() {
                 Span::styled(placeholder, Style::default().fg(theme.text_extra_dim))
             } else {
@@ -147,7 +183,9 @@ pub fn render_composer(
             let cell = &mut buf[(cx, cy)];
             if cell.symbol() == " " {
                 // End of the draft: no glyph to invert, so draw a block caret.
-                cell.set_symbol("█").set_fg(theme.accent_blue).set_bg(theme.card_bg);
+                cell.set_symbol("█")
+                    .set_fg(theme.accent_blue)
+                    .set_bg(theme.card_bg);
             } else {
                 // Over a character (or the placeholder): inverse-video caret.
                 cell.set_fg(theme.card_bg).set_bg(theme.accent_blue);
@@ -223,7 +261,11 @@ mod composer_tests {
         let area = Rect::new(0, 0, 20, 2);
         let mut buf = Buffer::empty(area);
         render_composer(&app, &theme, &AnimationState::new(), area, "hint", &mut buf);
-        let row = |y| (0..area.width).map(|x| buf[(x, y)].symbol()).collect::<String>();
+        let row = |y| {
+            (0..area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        };
         assert!(row(0).contains("third"));
         assert!(row(1).contains("fourth"));
         assert_eq!(app.input_buffer, "first\nsecond\nthird\nfourth");
@@ -288,4 +330,3 @@ fn input_window(text: &str, cursor: usize, width: usize) -> (String, usize) {
     let before: String = chars[start..cursor].iter().collect();
     (out, 1 + UnicodeWidthStr::width(before.as_str()))
 }
-

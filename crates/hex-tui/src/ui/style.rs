@@ -108,17 +108,17 @@ impl HexTheme {
     /// High-fidelity 256-color fallback palette for legacy terminals.
     pub const fn color_256() -> Self {
         Self {
-            canvas_bg: Color::Indexed(232),      // #080808
-            window_bg: Color::Indexed(233),      // #121212
-            card_bg: Color::Indexed(233),        // #121212
-            hover_bg: Color::Indexed(234),       // #1c1c1c
-            selection_bg: Color::Indexed(235),   // #262626
-            border_low: Color::Indexed(235),     // #262626
-            border_mid: Color::Indexed(237),     // #3a3a3a
-            border_modal: Color::Indexed(238),   // #444444
-            text_bright: Color::Indexed(255),    // #eeeeee
-            text_primary: Color::Indexed(252),   // #d0d0d0
-            text_muted: Color::Indexed(249),     // #b2b2b2
+            canvas_bg: Color::Indexed(232),    // #080808
+            window_bg: Color::Indexed(233),    // #121212
+            card_bg: Color::Indexed(233),      // #121212
+            hover_bg: Color::Indexed(234),     // #1c1c1c
+            selection_bg: Color::Indexed(235), // #262626
+            border_low: Color::Indexed(235),   // #262626
+            border_mid: Color::Indexed(237),   // #3a3a3a
+            border_modal: Color::Indexed(238), // #444444
+            text_bright: Color::Indexed(255),  // #eeeeee
+            text_primary: Color::Indexed(252), // #d0d0d0
+            text_muted: Color::Indexed(249),   // #b2b2b2
             text_system: Color::Indexed(248),
             text_dim: Color::Indexed(244),       // #808080
             text_extra_dim: Color::Indexed(240), // #585858

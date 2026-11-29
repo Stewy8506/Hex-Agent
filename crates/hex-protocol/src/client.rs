@@ -16,9 +16,8 @@ use tokio::time::timeout;
 
 use crate::error::AcpError;
 use crate::models::{
-    ApprovalDecisionParams, ApprovalDecisionResponse, ClarifyResponseParams,
-    ClarifyResponseResult, CleanArtifactsParams, CleanArtifactsResponse,
-    ClientInfo, CloudAuthStatus, CloudDevice,
+    ApprovalDecisionParams, ApprovalDecisionResponse, ClarifyResponseParams, ClarifyResponseResult,
+    CleanArtifactsParams, CleanArtifactsResponse, ClientInfo, CloudAuthStatus, CloudDevice,
     CloudDevicesList, CloudFlags, CloudRevokeResult, CloudUpdatePlan, ConfigGetResponse,
     ConfigSetResponse, GcPreviewResponse, InitializeParams, InitializeResponse,
     JsonRpcNotification, JsonRpcRequest, ModelCatalog, ProjectListResponse,
@@ -29,15 +28,14 @@ use crate::models::{
     SessionLoadResponse, SessionMode, SessionNewParams, SessionNewResponse, SessionPromptParams,
     SessionPromptResponse, SessionRenameResponse, SessionSubagentsParams, SessionSubagentsResponse,
     StorageBreakdownResponse, SubagentInfo, TeamActivityMutation, TeamActivityStatus,
-    TeamApprovalRespondParams,
-    TeamApprovalResponse, TeamApprovalStatus, TeamBlackboardNoteParams, TeamConflictReport,
-    TeamContractChangeParams, TeamHandoffParams, TeamPeerQueryParams, TeamPeerQueryResult,
-    TeamReplicationDoctor, TeamReplicationPruneParams, TeamReplicationPruneResult,
-    TeamRuntimeStatus, TeamScopeClaimParams, TeamScopeReleaseParams, TeamScopeRenewParams,
-    TeamTaskClaimParams, TeamTaskClaimResult, TeamTaskList, TeamTaskOfferParams,
-    ToolCallParams, ToolCallResponse, ToolDefinition, ToolPolicyMutationResponse,
-    ToolsListResponse, ToolsPolicyResponse, VaultActivateResult, VaultStatus,
-    VaultTransferParams, VaultTransferResult, HEX_CONTRACT_VERSION,
+    TeamApprovalRespondParams, TeamApprovalResponse, TeamApprovalStatus, TeamBlackboardNoteParams,
+    TeamConflictReport, TeamContractChangeParams, TeamHandoffParams, TeamPeerQueryParams,
+    TeamPeerQueryResult, TeamReplicationDoctor, TeamReplicationPruneParams,
+    TeamReplicationPruneResult, TeamRuntimeStatus, TeamScopeClaimParams, TeamScopeReleaseParams,
+    TeamScopeRenewParams, TeamTaskClaimParams, TeamTaskClaimResult, TeamTaskList,
+    TeamTaskOfferParams, ToolCallParams, ToolCallResponse, ToolDefinition,
+    ToolPolicyMutationResponse, ToolsListResponse, ToolsPolicyResponse, VaultActivateResult,
+    VaultStatus, VaultTransferParams, VaultTransferResult, HEX_CONTRACT_VERSION,
 };
 
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<serde_json::Value, AcpError>>>>>;
@@ -858,8 +856,7 @@ impl AcpClient {
 
     /// Read the sanitized settings view (whitelisted config keys only).
     pub async fn config_get(&self) -> Result<ConfigGetResponse, AcpError> {
-        self.send_request("config/get", serde_json::json!({}))
-            .await
+        self.send_request("config/get", serde_json::json!({})).await
     }
 
     /// Validate-and-write a settings update; returns the fresh view plus the
@@ -942,7 +939,10 @@ impl AcpClient {
         expected_revision: &str,
     ) -> Result<ToolPolicyMutationResponse, AcpError> {
         let mut updates = serde_json::Map::new();
-        updates.insert(tool.to_string(), serde_json::Value::String(mode.to_string()));
+        updates.insert(
+            tool.to_string(),
+            serde_json::Value::String(mode.to_string()),
+        );
         self.send_request(
             "tools/policy/set",
             serde_json::json!({
@@ -996,9 +996,13 @@ impl AcpClient {
         team_id: &str,
         project_session_id: &str,
     ) -> Result<TeamRuntimeStatus, AcpError> {
-        self.send_request("team/start", serde_json::json!({
-            "team_id": team_id, "project_session_id": project_session_id,
-        })).await
+        self.send_request(
+            "team/start",
+            serde_json::json!({
+                "team_id": team_id, "project_session_id": project_session_id,
+            }),
+        )
+        .await
     }
 
     /// Read status for one team session, or all sessions when no id is supplied.
@@ -1006,16 +1010,27 @@ impl AcpClient {
         &self,
         project_session_id: Option<&str>,
     ) -> Result<serde_json::Value, AcpError> {
-        self.send_request("team/status", serde_json::json!({
-            "project_session_id": project_session_id,
-        })).await
+        self.send_request(
+            "team/status",
+            serde_json::json!({
+                "project_session_id": project_session_id,
+            }),
+        )
+        .await
     }
 
     /// Stop one team session, or every local team session when no id is supplied.
-    pub async fn team_stop(&self, project_session_id: Option<&str>) -> Result<serde_json::Value, AcpError> {
-        self.send_request("team/stop", serde_json::json!({
-            "project_session_id": project_session_id,
-        })).await
+    pub async fn team_stop(
+        &self,
+        project_session_id: Option<&str>,
+    ) -> Result<serde_json::Value, AcpError> {
+        self.send_request(
+            "team/stop",
+            serde_json::json!({
+                "project_session_id": project_session_id,
+            }),
+        )
+        .await
     }
 
     /// Connect an eligible enrolled peer through authenticated E2EE transport.
@@ -1025,10 +1040,14 @@ impl AcpClient {
         device_record_id: &str,
         transport: &str,
     ) -> Result<serde_json::Value, AcpError> {
-        self.send_request("team/connect", serde_json::json!({
-            "project_session_id": project_session_id, "device_record_id": device_record_id,
-            "transport": transport,
-        })).await
+        self.send_request(
+            "team/connect",
+            serde_json::json!({
+                "project_session_id": project_session_id, "device_record_id": device_record_id,
+                "transport": transport,
+            }),
+        )
+        .await
     }
 
     /// Hand off Coordinator authority through a backend-signed newer lease.
@@ -1065,16 +1084,27 @@ impl AcpClient {
         project_session_id: &str,
         device_record_id: &str,
     ) -> Result<serde_json::Value, AcpError> {
-        self.send_request("team/disconnect", serde_json::json!({
-            "project_session_id": project_session_id, "device_record_id": device_record_id,
-        })).await
+        self.send_request(
+            "team/disconnect",
+            serde_json::json!({
+                "project_session_id": project_session_id, "device_record_id": device_record_id,
+            }),
+        )
+        .await
     }
 
     /// Flush durably queued turns through the runtime's authenticated publisher.
-    pub async fn team_flush(&self, project_session_id: &str) -> Result<serde_json::Value, AcpError> {
-        self.send_request("team/flush", serde_json::json!({
-            "project_session_id": project_session_id,
-        })).await
+    pub async fn team_flush(
+        &self,
+        project_session_id: &str,
+    ) -> Result<serde_json::Value, AcpError> {
+        self.send_request(
+            "team/flush",
+            serde_json::json!({
+                "project_session_id": project_session_id,
+            }),
+        )
+        .await
     }
 
     /// Read signed fast-lane state for one explicitly selected session.
@@ -1186,9 +1216,13 @@ impl AcpClient {
         project_session_id: &str,
         limit: u32,
     ) -> Result<TeamTaskList, AcpError> {
-        self.send_request("team/task/list", serde_json::json!({
-            "project_session_id": project_session_id, "limit": limit,
-        })).await
+        self.send_request(
+            "team/task/list",
+            serde_json::json!({
+                "project_session_id": project_session_id, "limit": limit,
+            }),
+        )
+        .await
     }
 
     /// Report non-blocking `jj` conflicts as bounded reconciliation activities.
@@ -1196,9 +1230,13 @@ impl AcpClient {
         &self,
         project_session_id: &str,
     ) -> Result<TeamConflictReport, AcpError> {
-        self.send_request("team/conflict/report", serde_json::json!({
-            "project_session_id": project_session_id,
-        })).await
+        self.send_request(
+            "team/conflict/report",
+            serde_json::json!({
+                "project_session_id": project_session_id,
+            }),
+        )
+        .await
     }
 
     /// Read replication integrity and disk usage for a team session.
@@ -1207,9 +1245,13 @@ impl AcpClient {
         project_session_id: &str,
         deep: bool,
     ) -> Result<TeamReplicationDoctor, AcpError> {
-        self.send_request("team/replication/doctor", serde_json::json!({
-            "project_session_id": project_session_id, "deep": deep,
-        })).await
+        self.send_request(
+            "team/replication/doctor",
+            serde_json::json!({
+                "project_session_id": project_session_id, "deep": deep,
+            }),
+        )
+        .await
     }
 
     /// Prune historical turn records and orphaned replicated snapshots.
@@ -1227,24 +1269,35 @@ impl AcpClient {
 
     /// List provider ids stored in the local key vault (never key material).
     pub async fn vault_status(&self) -> Result<VaultStatus, AcpError> {
-        self.send_request("cloud/vault/status", serde_json::json!({})).await
+        self.send_request("cloud/vault/status", serde_json::json!({}))
+            .await
     }
 
     /// Push vaulted provider keys to one enrolled peer over E2EE transport.
-    pub async fn vault_push(&self, params: VaultTransferParams) -> Result<VaultTransferResult, AcpError> {
+    pub async fn vault_push(
+        &self,
+        params: VaultTransferParams,
+    ) -> Result<VaultTransferResult, AcpError> {
         self.send_request("cloud/vault/push", params).await
     }
 
     /// Pull requested provider keys from one enrolled peer over E2EE transport.
-    pub async fn vault_pull(&self, params: VaultTransferParams) -> Result<VaultTransferResult, AcpError> {
+    pub async fn vault_pull(
+        &self,
+        params: VaultTransferParams,
+    ) -> Result<VaultTransferResult, AcpError> {
         self.send_request("cloud/vault/pull", params).await
     }
 
     /// Activate one vaulted provider key as the local runtime credential.
     pub async fn vault_activate(&self, provider: &str) -> Result<VaultActivateResult, AcpError> {
-        self.send_request("cloud/vault/activate", serde_json::json!({
-            "provider": provider,
-        })).await
+        self.send_request(
+            "cloud/vault/activate",
+            serde_json::json!({
+                "provider": provider,
+            }),
+        )
+        .await
     }
 
     // -- Cloud account ------------------------------------------------------
@@ -1288,7 +1341,10 @@ impl AcpClient {
     }
 
     /// List enrolled devices (`cloud/devices/list`).
-    pub async fn cloud_devices_list(&self, include_revoked: bool) -> Result<Vec<CloudDevice>, AcpError> {
+    pub async fn cloud_devices_list(
+        &self,
+        include_revoked: bool,
+    ) -> Result<Vec<CloudDevice>, AcpError> {
         let resp: CloudDevicesList = self
             .send_request(
                 "cloud/devices/list",
@@ -1957,8 +2013,15 @@ mod tests {
                 requests.push(requests_rx.recv().await.unwrap());
             }
             assert_eq!(
-                requests.iter().map(|item| item.0.as_str()).collect::<Vec<_>>(),
-                vec!["team/handoff", "team/approval/status", "team/approval/respond"]
+                requests
+                    .iter()
+                    .map(|item| item.0.as_str())
+                    .collect::<Vec<_>>(),
+                vec![
+                    "team/handoff",
+                    "team/approval/status",
+                    "team/approval/respond"
+                ]
             );
             for (_, params) in &requests {
                 assert_eq!(params["project_session_id"], "proj_1");
@@ -2058,7 +2121,11 @@ mod tests {
             let claim = client
                 .team_task_claim(
                     "proj_1",
-                    TeamTaskClaimParams { task_id: Some("task_1".into()), paths: None, symbols: None },
+                    TeamTaskClaimParams {
+                        task_id: Some("task_1".into()),
+                        paths: None,
+                        symbols: None,
+                    },
                 )
                 .await
                 .unwrap();
@@ -2075,7 +2142,10 @@ mod tests {
             assert!(conflicts.checked);
             assert_eq!(conflicts.reported[0].change_id, "abc123");
 
-            let doctor = client.team_replication_doctor("proj_1", true).await.unwrap();
+            let doctor = client
+                .team_replication_doctor("proj_1", true)
+                .await
+                .unwrap();
             assert_eq!(doctor.sessions["proj_1"].last_applied_seq, Some(4));
             assert!(doctor.sessions["proj_1"].base_tree_sha_matches == Some(true));
             assert!(doctor.problems.is_empty());
@@ -2083,7 +2153,9 @@ mod tests {
             let pruned = client
                 .team_replication_prune(
                     "proj_1",
-                    TeamReplicationPruneParams { max_turns: Some(10) },
+                    TeamReplicationPruneParams {
+                        max_turns: Some(10),
+                    },
                 )
                 .await
                 .unwrap();
@@ -2119,11 +2191,19 @@ mod tests {
                 requests.push(requests_rx.recv().await.unwrap());
             }
             assert_eq!(
-                requests.iter().map(|item| item.0.as_str()).collect::<Vec<_>>(),
+                requests
+                    .iter()
+                    .map(|item| item.0.as_str())
+                    .collect::<Vec<_>>(),
                 vec![
-                    "team/task/offer", "team/task/claim", "team/task/list",
-                    "team/conflict/report", "team/replication/doctor",
-                    "team/replication/prune", "cloud/vault/status", "cloud/vault/push",
+                    "team/task/offer",
+                    "team/task/claim",
+                    "team/task/list",
+                    "team/conflict/report",
+                    "team/replication/doctor",
+                    "team/replication/prune",
+                    "cloud/vault/status",
+                    "cloud/vault/push",
                     "cloud/vault/pull",
                 ]
             );

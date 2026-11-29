@@ -29,7 +29,13 @@ fn settle(app: &mut App) {
 
 fn resume_rows(app: &App, area: Rect) -> Vec<String> {
     let mut buf = Buffer::empty(area);
-    start::render(app, &HexTheme::truecolor(), &AnimationState::new(), area, &mut buf);
+    start::render(
+        app,
+        &HexTheme::truecolor(),
+        &AnimationState::new(),
+        area,
+        &mut buf,
+    );
     let ra = app.get_start_resume_area(area);
     let mut out = Vec::new();
     for y in ra.y..ra.bottom() {
@@ -43,9 +49,7 @@ fn resume_rows(app: &App, area: Rect) -> Vec<String> {
 }
 
 fn highlighted_row(app: &App) -> Option<usize> {
-    app.row_hover_levels
-        .iter()
-        .position(|&level| level > 0.9)
+    app.row_hover_levels.iter().position(|&level| level > 0.9)
 }
 
 #[test]
@@ -76,10 +80,16 @@ fn test_input_caret_and_history_selection_are_mutually_exclusive() {
             app.input_buffer = "世 draft".to_string();
             app.cursor_pos = 2;
             settle(&mut app);
-            assert_eq!(app.input_hover_level, 0.0, "an unfocused draft must not light the input");
+            assert_eq!(
+                app.input_hover_level, 0.0,
+                "an unfocused draft must not light the input"
+            );
             app.move_resume_selection(-1);
             start::render(&app, &theme, &AnimationState::new(), area, &mut buf);
-            assert_eq!(buf[row].bg, theme.canvas_bg, "selection clears without an animation delay");
+            assert_eq!(
+                buf[row].bg, theme.canvas_bg,
+                "selection clears without an animation delay"
+            );
             assert_eq!(app.input_buffer, "世 draft");
             assert_eq!(app.cursor_pos, 2);
             assert_eq!(app.focus, Focus::Input);
@@ -112,7 +122,11 @@ fn test_arrows_move_highlight_while_mouse_is_parked_on_a_row() {
     // Park the pointer on the last visible row, as a real user's mouse would be.
     app.handle_mouse_move(ra.x + 10, ra.y + 10, area);
     settle(&mut app);
-    assert_eq!(highlighted_row(&app), Some(9), "mouse hover highlights row 9");
+    assert_eq!(
+        highlighted_row(&app),
+        Some(9),
+        "mouse hover highlights row 9"
+    );
 
     for _ in 0..5 {
         app.move_resume_selection(1);
@@ -140,8 +154,16 @@ fn test_arrows_scroll_beyond_the_first_window() {
     let (offset, count) = app.resume_window();
     assert_eq!((offset, count), (6, 10), "window follows the selection");
     let rows = resume_rows(&app, area);
-    assert!(rows[1].starts_with("  task 6"), "first drawn row is task 6: {:?}", rows[1]);
-    assert_eq!(highlighted_row(&app), Some(9), "selection stays inside the window");
+    assert!(
+        rows[1].starts_with("  task 6"),
+        "first drawn row is task 6: {:?}",
+        rows[1]
+    );
+    assert_eq!(
+        highlighted_row(&app),
+        Some(9),
+        "selection stays inside the window"
+    );
 
     // Scrolling back up returns to the top of the history.
     for _ in 0..15 {
@@ -159,7 +181,10 @@ fn test_wheel_scroll_expands_the_preview_and_reaches_the_end() {
     assert!(!app.show_all_resume);
 
     app.scroll_resume(3);
-    assert!(app.show_all_resume, "scrolling reveals the rest of the history");
+    assert!(
+        app.show_all_resume,
+        "scrolling reveals the rest of the history"
+    );
     settle(&mut app);
 
     for _ in 0..100 {
@@ -167,9 +192,16 @@ fn test_wheel_scroll_expands_the_preview_and_reaches_the_end() {
     }
     settle(&mut app);
     let (offset, count) = app.resume_window();
-    assert_eq!(offset + count, 234, "the last session is reachable by wheel");
+    assert_eq!(
+        offset + count,
+        234,
+        "the last session is reachable by wheel"
+    );
     let rows = resume_rows(&app, area);
-    assert!(rows.iter().any(|r| r.starts_with("  task 233")), "last row drawn: {rows:?}");
+    assert!(
+        rows.iter().any(|r| r.starts_with("  task 233")),
+        "last row drawn: {rows:?}"
+    );
 
     // Scrolling up clamps at the top instead of wrapping to the bottom.
     for _ in 0..100 {
@@ -211,11 +243,17 @@ fn test_toggle_row_is_reachable_by_keyboard_in_both_directions() {
     }
     assert_eq!(app.selected_resume_index, toggle);
     settle(&mut app);
-    assert!(app.toggle_hover_level > 0.9, "toggle row shows the keyboard selection");
+    assert!(
+        app.toggle_hover_level > 0.9,
+        "toggle row shows the keyboard selection"
+    );
     assert_eq!(app.resume_window().0 + app.resume_visible_count(), 234);
 
     app.move_resume_selection(1);
-    assert_eq!(app.selected_resume_index, toggle, "Down clamps at the toggle");
+    assert_eq!(
+        app.selected_resume_index, toggle,
+        "Down clamps at the toggle"
+    );
     app.move_resume_selection(-1);
     assert_eq!(app.selected_resume_index, toggle - 1);
     settle(&mut app);
@@ -241,7 +279,11 @@ fn test_mouse_hover_still_wins_after_the_mouse_moves_again() {
 
     app.handle_mouse_move(ra.x + 10, ra.y + 3, area);
     settle(&mut app);
-    assert_eq!(highlighted_row(&app), Some(2), "moving the mouse takes over again");
+    assert_eq!(
+        highlighted_row(&app),
+        Some(2),
+        "moving the mouse takes over again"
+    );
 
     // Hovering the toggle row highlights it, not a session.
     app.handle_mouse_move(ra.x + 10, ra.y + 11, area);

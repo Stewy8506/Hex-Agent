@@ -41,12 +41,28 @@ fn test_screen_2_permission_modal_rendering() {
         .collect::<Vec<_>>()
         .join("\n");
 
-    assert!(content.contains("Permission required"), "Content was:\n{}", content);
+    assert!(
+        content.contains("Permission required"),
+        "Content was:\n{}",
+        content
+    );
     assert!(content.contains("cargo"), "Content was:\n{}", content);
-    assert!(content.contains("cargo check --workspace"), "Content was:\n{}", content);
-    assert!(content.contains("Validates syntax and types across crates."), "Content was:\n{}", content);
+    assert!(
+        content.contains("cargo check --workspace"),
+        "Content was:\n{}",
+        content
+    );
+    assert!(
+        content.contains("Validates syntax and types across crates."),
+        "Content was:\n{}",
+        content
+    );
     assert!(content.contains("Allow once"), "Content was:\n{}", content);
-    assert!(content.contains("Allow matching calls in this task"), "Content was:\n{}", content);
+    assert!(
+        content.contains("Allow matching calls in this task"),
+        "Content was:\n{}",
+        content
+    );
     assert!(content.contains("Deny"), "Content was:\n{}", content);
 }
 
@@ -86,7 +102,11 @@ fn test_screen_3_palette_modal_rendering() {
         "Command palette must not render verbose help prose:\n{}",
         content
     );
-    assert!(content.contains("enter select · esc close"), "Content was:\n{}", content);
+    assert!(
+        content.contains("enter select · esc close"),
+        "Content was:\n{}",
+        content
+    );
 }
 
 #[test]
@@ -130,14 +150,34 @@ fn test_screen_4_diagnostic_failure_card_rendering() {
         .join("\n");
 
     assert!(content.contains("bash"), "Content was:\n{}", content);
-    assert!(content.contains("cargo test --workspace"), "Content was:\n{}", content);
+    assert!(
+        content.contains("cargo test --workspace"),
+        "Content was:\n{}",
+        content
+    );
     assert!(content.contains("fail"), "Content was:\n{}", content);
-    assert!(content.contains("test_screens.rs"), "Content was:\n{}", content);
-    assert!(content.contains("test_real_data_telemetry"), "Content was:\n{}", content);
+    assert!(
+        content.contains("test_screens.rs"),
+        "Content was:\n{}",
+        content
+    );
+    assert!(
+        content.contains("test_real_data_telemetry"),
+        "Content was:\n{}",
+        content
+    );
     assert!(content.contains("expected"), "Content was:\n{}", content);
     assert!(content.contains("received"), "Content was:\n{}", content);
-    assert!(content.contains("4 frames hidden"), "Content was:\n{}", content);
-    assert!(content.contains("Telemetry mismatch in test harness"), "Content was:\n{}", content);
+    assert!(
+        content.contains("4 frames hidden"),
+        "Content was:\n{}",
+        content
+    );
+    assert!(
+        content.contains("Telemetry mismatch in test harness"),
+        "Content was:\n{}",
+        content
+    );
 }
 
 #[test]
@@ -181,9 +221,25 @@ fn test_screen_5_subagent_modal_rendering() {
 
     assert!(content.contains("prompt"), "Content was:\n{}", content);
     assert!(content.contains("e expand"), "Content was:\n{}", content);
-    assert!(content.contains("Verify continuous animations"), "Content was:\n{}", content);
-    assert!(content.contains("read crates/hex-tui/src/app.rs"), "Content was:\n{}", content);
-    assert!(content.contains("check telemetry counts"), "Content was:\n{}", content);
+    assert!(
+        content.contains("Verify continuous animations"),
+        "Content was:\n{}",
+        content
+    );
+    assert!(
+        content.contains("read crates/hex-tui/src/app.rs"),
+        "Content was:\n{}",
+        content
+    );
+    assert!(
+        content.contains("check telemetry counts"),
+        "Content was:\n{}",
+        content
+    );
     assert!(content.contains("42s"), "Content was:\n{}", content);
-    assert!(content.contains("up/down scroll · e expand prompt · esc close"), "Content was:\n{}", content);
+    assert!(
+        content.contains("up/down scroll · e expand prompt · esc close"),
+        "Content was:\n{}",
+        content
+    );
 }

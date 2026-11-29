@@ -1,9 +1,9 @@
 //! Application state and business logic for HEX native terminal cockpit.
 
+pub use crate::history::TranscriptStore;
 use hex_protocol::diff::UnifiedDiff;
 use hex_protocol::models::Role;
 use std::time::Instant;
-pub use crate::history::TranscriptStore;
 
 /// Focused viewport pane in the TUI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,7 +139,11 @@ impl DiagnosticFailure {
             .unwrap_or(1) as i32;
 
         let command = command_text(args).unwrap_or_else(|| {
-            if args.trim().is_empty() { tool.to_string() } else { args.trim().to_string() }
+            if args.trim().is_empty() {
+                tool.to_string()
+            } else {
+                args.trim().to_string()
+            }
         });
 
         // A terminal failure puts the output in stdout/stderr while `error` may
@@ -241,7 +245,11 @@ impl DiagnosticFailure {
 
 /// First non-empty line of a summary, clamped for the rail's detail row.
 fn first_line(text: &str, max: usize) -> String {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
     clamp_chars(line, max)
 }
 
@@ -344,7 +352,11 @@ fn frame_path(frame: &str) -> Option<String> {
     }
     let locus = &frame[open + 1..close];
     let path = locus.split(':').next()?.trim();
-    if path.is_empty() { None } else { Some(path.to_string()) }
+    if path.is_empty() {
+        None
+    } else {
+        Some(path.to_string())
+    }
 }
 
 /// Item in the command & navigation palette overlay.
@@ -429,14 +441,18 @@ pub fn available_slash_commands() -> &'static [SlashCommand] {
         struct Catalog {
             commands: Vec<CatalogEntry>,
         }
-        let catalog: Catalog = serde_json::from_str(include_str!(
-            "../../../hex_cli/command_catalog.json"
-        ))
-        .expect("embedded command catalog must parse");
+        let catalog: Catalog =
+            serde_json::from_str(include_str!("../../../hex_cli/command_catalog.json"))
+                .expect("embedded command catalog must parse");
         catalog
             .commands
             .into_iter()
-            .filter(|e| e.surfaces.get("tui").map(|s| s == "supported").unwrap_or(false))
+            .filter(|e| {
+                e.surfaces
+                    .get("tui")
+                    .map(|s| s == "supported")
+                    .unwrap_or(false)
+            })
             .map(|e| SlashCommand {
                 name: e.name,
                 description: e.description,
@@ -468,7 +484,10 @@ pub fn load_tool_result_page(
     offset: usize,
 ) -> Result<hex_protocol::models::ToolResultPage, String> {
     if [task_id, call_id].iter().any(|id| {
-        id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        id.is_empty()
+            || !id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
     }) {
         return Err("Invalid tool result identifier".to_string());
     }
@@ -485,7 +504,8 @@ pub fn load_tool_result_page(
     ).optional().map_err(|e| format!("Could not read stored tool result: {e}"))?
         .ok_or("Tool result not found in this task")?;
     let (content, total_chars) = row;
-    let total_chars = usize::try_from(total_chars).map_err(|_| "Invalid stored tool result length")?;
+    let total_chars =
+        usize::try_from(total_chars).map_err(|_| "Invalid stored tool result length")?;
     let next = offset.saturating_add(content.chars().count());
     Ok(hex_protocol::models::ToolResultPage {
         content,
@@ -653,11 +673,7 @@ pub fn detect_git_info(dir: &std::path::Path) -> (String, String) {
 pub fn is_light_terminal() -> bool {
     if let Ok(val) = std::env::var("COLORFGBG") {
         let parts: Vec<&str> = val.split(';').collect();
-        let bg_part = if parts.len() >= 2 {
-            parts.last()
-        } else {
-            None
-        };
+        let bg_part = if parts.len() >= 2 { parts.last() } else { None };
         if let Some(bg_str) = bg_part {
             if let Ok(bg_num) = bg_str.trim().parse::<u32>() {
                 return bg_num >= 7;
@@ -736,7 +752,8 @@ pub fn extract_plan_steps_from_text(text: &str) -> Vec<PlanStep> {
     let mut steps = Vec::new();
     for line in text.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("- [x] ")
+        if let Some(rest) = trimmed
+            .strip_prefix("- [x] ")
             .or_else(|| trimmed.strip_prefix("* [x] "))
             .or_else(|| trimmed.strip_prefix("[x] "))
         {
@@ -744,7 +761,8 @@ pub fn extract_plan_steps_from_text(text: &str) -> Vec<PlanStep> {
                 title: rest.trim().to_string(),
                 status: StepStatus::Completed,
             });
-        } else if let Some(rest) = trimmed.strip_prefix("- [>] ")
+        } else if let Some(rest) = trimmed
+            .strip_prefix("- [>] ")
             .or_else(|| trimmed.strip_prefix("* [>] "))
             .or_else(|| trimmed.strip_prefix("[>] "))
         {
@@ -752,7 +770,8 @@ pub fn extract_plan_steps_from_text(text: &str) -> Vec<PlanStep> {
                 title: rest.trim().to_string(),
                 status: StepStatus::Active,
             });
-        } else if let Some(rest) = trimmed.strip_prefix("- [ ] ")
+        } else if let Some(rest) = trimmed
+            .strip_prefix("- [ ] ")
             .or_else(|| trimmed.strip_prefix("* [ ] "))
             .or_else(|| trimmed.strip_prefix("[ ] "))
         {
@@ -849,7 +868,12 @@ fn open_ledger(
     let db_path = dir.join(".hex/data/ledger.db");
     match std::fs::metadata(&db_path) {
         Ok(metadata) if metadata.is_file() => {}
-        Ok(_) => return Err(format!("Could not open ledger {}: not a file", db_path.display())),
+        Ok(_) => {
+            return Err(format!(
+                "Could not open ledger {}: not a file",
+                db_path.display()
+            ))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("Could not open ledger {}: {e}", db_path.display())),
     }
@@ -872,10 +896,14 @@ pub fn load_real_resume_sessions(dir: &std::path::Path) -> Result<Vec<ResumeSess
         return Ok(Vec::new());
     };
     let read = || -> rusqlite::Result<Vec<ResumeSession>> {
-        let mut stmt = conn.prepare("SELECT task_id, goal, created_at FROM tasks ORDER BY created_at DESC;")?;
+        let mut stmt =
+            conn.prepare("SELECT task_id, goal, created_at FROM tasks ORDER BY created_at DESC;")?;
         let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                row.get::<_, Option<String>>(2)?.unwrap_or_default()))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            ))
         })?;
         let mut sessions = Vec::new();
         for row in rows {
@@ -929,10 +957,17 @@ pub fn delete_session_from_db(dir: &std::path::Path, task_id: &str) -> bool {
         ];
         for table in scoped {
             if ledger_has_table(&tx, table)? {
-                tx.execute(&format!("DELETE FROM {table} WHERE task_id = ?1;"), [task_id])?;
+                tx.execute(
+                    &format!("DELETE FROM {table} WHERE task_id = ?1;"),
+                    [task_id],
+                )?;
                 // Ignored deletions must roll back instead of leaving orphaned task rows.
-                if tx.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE task_id = ?1;"),
-                    [task_id], |row| row.get::<_, i64>(0))? != 0 {
+                if tx.query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE task_id = ?1;"),
+                    [task_id],
+                    |row| row.get::<_, i64>(0),
+                )? != 0
+                {
                     return Ok(false);
                 }
             }
@@ -943,19 +978,28 @@ pub fn delete_session_from_db(dir: &std::path::Path, task_id: &str) -> bool {
     delete().unwrap_or(false)
 }
 
-pub fn load_session_dialogue_from_db(dir: &std::path::Path, task_id: &str) -> Result<Vec<DialogueItem>, String> {
+pub fn load_session_dialogue_from_db(
+    dir: &std::path::Path,
+    task_id: &str,
+) -> Result<Vec<DialogueItem>, String> {
     use rusqlite::OptionalExtension;
     let Some(conn) = open_ledger(dir, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)? else {
         return Ok(Vec::new());
     };
     let read = || -> rusqlite::Result<Vec<DialogueItem>> {
         let mut items = Vec::new();
-        let task = conn.query_row(
-            "SELECT goal, created_at FROM tasks WHERE task_id = ?1;",
-            [task_id],
-            |row| Ok((row.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                row.get::<_, Option<String>>(1)?.unwrap_or_default())),
-        ).optional()?;
+        let task = conn
+            .query_row(
+                "SELECT goal, created_at FROM tasks WHERE task_id = ?1;",
+                [task_id],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                        row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    ))
+                },
+            )
+            .optional()?;
         if let Some((goal, created_at)) = task {
             if !goal.is_empty() {
                 items.push(DialogueItem::Message(MessageItem {
@@ -970,29 +1014,47 @@ pub fn load_session_dialogue_from_db(dir: &std::path::Path, task_id: &str) -> Re
                 "SELECT call_id, tool_id, substr(arguments_redacted_json, 1, 1000), substr(result_json, 1, CASE WHEN status = 'FAILED' THEN 4000 ELSE 300 END), length(result_json) > CASE WHEN status = 'FAILED' THEN 4000 ELSE 300 END, status FROM tool_calls WHERE task_id = ?1 ORDER BY started_at;"
             )?;
             let rows = stmt.query_map([task_id], |row| {
-                Ok((row.get::<_, Option<String>>(0)?.unwrap_or_else(|| "tc".to_string()),
-                    row.get::<_, Option<String>>(1)?.unwrap_or_else(|| "tool".to_string()),
-                    row.get::<_, Option<String>>(2)?.unwrap_or_else(|| "{}".to_string()),
+                Ok((
+                    row.get::<_, Option<String>>(0)?
+                        .unwrap_or_else(|| "tc".to_string()),
+                    row.get::<_, Option<String>>(1)?
+                        .unwrap_or_else(|| "tool".to_string()),
+                    row.get::<_, Option<String>>(2)?
+                        .unwrap_or_else(|| "{}".to_string()),
                     row.get::<_, Option<String>>(3)?.unwrap_or_default(),
                     row.get::<_, Option<bool>>(4)?.unwrap_or(false),
-                    row.get::<_, Option<String>>(5)?.unwrap_or_else(|| "COMPLETED".to_string())))
+                    row.get::<_, Option<String>>(5)?
+                        .unwrap_or_else(|| "COMPLETED".to_string()),
+                ))
             })?;
             for row in rows {
                 let (id, tool, args_raw, res_raw, truncated, status) = row?;
-                let args_display = serde_json::from_str::<serde_json::Value>(&args_raw).ok()
-                    .and_then(|parsed| parsed.get("path").and_then(|v| v.as_str())
-                        .or_else(|| parsed.get("command").and_then(|v| v.as_str()))
-                        .map(str::to_string))
+                let args_display = serde_json::from_str::<serde_json::Value>(&args_raw)
+                    .ok()
+                    .and_then(|parsed| {
+                        parsed
+                            .get("path")
+                            .and_then(|v| v.as_str())
+                            .or_else(|| parsed.get("command").and_then(|v| v.as_str()))
+                            .map(str::to_string)
+                    })
                     .unwrap_or(args_raw);
                 items.push(DialogueItem::ToolCall(ToolCallItem {
                     id: id.clone(),
                     tool,
                     args: args_display,
-                    result: if res_raw.is_empty() { None } else if truncated {
+                    result: if res_raw.is_empty() {
+                        None
+                    } else if truncated {
                         Some(format!("{res_raw}… [full result: /tool-result {id}]"))
-                    } else { Some(res_raw) },
+                    } else {
+                        Some(res_raw)
+                    },
                     duration_ms: Some(120),
-                    exit_status: Some(format!("exit {}", if status == "FAILED" { "1" } else { "0" })),
+                    exit_status: Some(format!(
+                        "exit {}",
+                        if status == "FAILED" { "1" } else { "0" }
+                    )),
                     collapsed: true,
                     started_at: None,
                 }));
@@ -1034,7 +1096,10 @@ pub fn load_session_dialogue_from_db(dir: &std::path::Path, task_id: &str) -> Re
     read().map_err(|e| format!("Could not load session dialogue: {e}"))
 }
 
-pub fn load_session_plan_from_db(dir: &std::path::Path, task_id: &str) -> Result<Vec<PlanStep>, String> {
+pub fn load_session_plan_from_db(
+    dir: &std::path::Path,
+    task_id: &str,
+) -> Result<Vec<PlanStep>, String> {
     use rusqlite::OptionalExtension;
     let Some(conn) = open_ledger(dir, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)? else {
         return Ok(Vec::new());
@@ -1047,22 +1112,31 @@ pub fn load_session_plan_from_db(dir: &std::path::Path, task_id: &str) -> Result
             "SELECT dag_json FROM plans WHERE task_id = ?1 ORDER BY revision DESC LIMIT 1;",
             [task_id],
             |row| row.get::<_, Option<String>>(0),
-        ).optional().map(Option::flatten)
+        )
+        .optional()
+        .map(Option::flatten)
     };
     let Some(dag_raw) = read().map_err(|e| format!("Could not load session plan: {e}"))? else {
         return Ok(Vec::new());
     };
     let steps = serde_json::from_str::<Vec<serde_json::Value>>(&dag_raw)
         .map_err(|e| format!("Could not load session plan: {e}"))?;
-    Ok(steps.into_iter().filter_map(|step| {
-        let title = step.get("title").and_then(|v| v.as_str())?.to_string();
-        let status = match step.get("status").and_then(|v| v.as_str()).unwrap_or("PENDING") {
-            "COMPLETED" | "SUCCEEDED" => StepStatus::Completed,
-            "RUNNING" | "ACTIVE" => StepStatus::Active,
-            _ => StepStatus::Pending,
-        };
-        Some(PlanStep { title, status })
-    }).collect())
+    Ok(steps
+        .into_iter()
+        .filter_map(|step| {
+            let title = step.get("title").and_then(|v| v.as_str())?.to_string();
+            let status = match step
+                .get("status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("PENDING")
+            {
+                "COMPLETED" | "SUCCEEDED" => StepStatus::Completed,
+                "RUNNING" | "ACTIVE" => StepStatus::Active,
+                _ => StepStatus::Pending,
+            };
+            Some(PlanStep { title, status })
+        })
+        .collect())
 }
 
 pub fn format_workspace_display(workspace_path: &str, project_id: &str) -> (String, String) {
@@ -1074,9 +1148,16 @@ pub fn format_workspace_display(workspace_path: &str, project_id: &str) -> (Stri
     };
 
     let p = std::path::Path::new(&norm_path);
-    let parent = p.parent()
+    let parent = p
+        .parent()
         .and_then(|par| par.to_str())
-        .map(|s| if s.ends_with('/') { s.to_string() } else { format!("{}/", s) })
+        .map(|s| {
+            if s.ends_with('/') {
+                s.to_string()
+            } else {
+                format!("{}/", s)
+            }
+        })
         .unwrap_or_else(|| "~/".to_string());
 
     let leaf = if !project_id.is_empty() && project_id != "default" {
@@ -1147,11 +1228,19 @@ pub fn resolve_fallback_model_context(model: &str) -> usize {
         8_192
     } else if m.contains("gemini") {
         1_048_576
-    } else if m.contains("claude-opus-4") || m.contains("claude-sonnet-4") || m.contains("claude-opus-5") || m.contains("claude-sonnet-5") {
+    } else if m.contains("claude-opus-4")
+        || m.contains("claude-sonnet-4")
+        || m.contains("claude-opus-5")
+        || m.contains("claude-sonnet-5")
+    {
         1_000_000
     } else if m.contains("claude") {
         200_000
-    } else if m.contains("gpt-6") || m.contains("gpt-5-4") || m.contains("gpt-5-5") || m.contains("gpt-5-6") {
+    } else if m.contains("gpt-6")
+        || m.contains("gpt-5-4")
+        || m.contains("gpt-5-5")
+        || m.contains("gpt-5-6")
+    {
         1_050_000
     } else if m.contains("gpt-5-4-mini") || m.contains("gpt-5-4-nano") || m.contains("gpt-5") {
         400_000
@@ -1161,7 +1250,11 @@ pub fn resolve_fallback_model_context(model: &str) -> usize {
         128_000
     } else if m.contains("o3") || m.contains("o1") {
         200_000
-    } else if m.contains("deepseek-v4") || m.contains("deepseek-chat") || m.contains("deepseek-reasoner") || m.contains("deepseek-flash") {
+    } else if m.contains("deepseek-v4")
+        || m.contains("deepseek-chat")
+        || m.contains("deepseek-reasoner")
+        || m.contains("deepseek-flash")
+    {
         1_000_000
     } else if m.contains("deepseek") {
         128_000
@@ -1193,7 +1286,11 @@ pub fn resolve_fallback_model_context(model: &str) -> usize {
         131_072
     } else if m.contains("solar") {
         524_288
-    } else if m.contains("llama") || m.contains("nemotron") || m.contains("qwen2-5") || m.contains("qwen") {
+    } else if m.contains("llama")
+        || m.contains("nemotron")
+        || m.contains("qwen2-5")
+        || m.contains("qwen")
+    {
         131_072
     } else if m.contains("qwen3") {
         1_000_000
@@ -1376,9 +1473,13 @@ impl App {
         self.switch_screen(ScreenState::Session);
         let plan_source = if self.transcript_store.is_some() {
             let mut end = content.len().min(crate::history::MESSAGE_DISPLAY_BYTES);
-            while !content.is_char_boundary(end) { end -= 1; }
+            while !content.is_char_boundary(end) {
+                end -= 1;
+            }
             &content[..end]
-        } else { content };
+        } else {
+            content
+        };
         let detected = extract_plan_steps_from_text(plan_source);
         if !detected.is_empty() {
             self.plan_steps = detected;
@@ -1413,10 +1514,17 @@ impl App {
                 if let (Some(id), Some(store)) = (stored, self.transcript_store.as_mut()) {
                     match store.append_delta(id, delta) {
                         Ok(()) => true,
-                        Err(e) => { self.transcript_error = Some(e); false }
+                        Err(e) => {
+                            self.transcript_error = Some(e);
+                            false
+                        }
                     }
-                } else { false }
-            } else { false };
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
             if let DialogueItem::Message(msg) = &mut self.dialogue_items[index] {
                 if durable && delta.len() >= crate::history::MESSAGE_DISPLAY_BYTES {
                     msg.content = crate::history::recent_tail(delta, stored.unwrap());
@@ -1446,7 +1554,8 @@ impl App {
             // Final corrections get a fresh archive record; streamed source remains recoverable.
             match self.transcript_store.as_mut().unwrap().append(&item, None) {
                 Ok(id) => {
-                    self.transcript_ids.retain(|&(resident, _)| resident != index);
+                    self.transcript_ids
+                        .retain(|&(resident, _)| resident != index);
                     self.transcript_ids.push((index, id));
                 }
                 Err(error) => self.transcript_error = Some(error),
@@ -1455,7 +1564,9 @@ impl App {
         self.dialogue_items[index] = item;
         *self.transcript_layout.borrow_mut() = Default::default();
         let detected = extract_plan_steps_from_text(content);
-        if !detected.is_empty() { self.plan_steps = detected; }
+        if !detected.is_empty() {
+            self.plan_steps = detected;
+        }
         self.enforce_transcript_budget();
     }
 
@@ -1560,7 +1671,9 @@ impl App {
         }
         let max_offset = self.resume_sessions.len().saturating_sub(count);
         let mut offset = self.resume_window_offset.min(max_offset);
-        let selected = self.selected_resume_index.min(self.resume_sessions.len().saturating_sub(1));
+        let selected = self
+            .selected_resume_index
+            .min(self.resume_sessions.len().saturating_sub(1));
         if selected < offset {
             offset = selected;
         } else if selected >= offset + count {
@@ -1620,7 +1733,9 @@ impl App {
         if idx < self.delete_hover_levels.len() {
             self.delete_hover_levels.remove(idx);
         }
-        if self.selected_resume_index >= self.resume_sessions.len() && !self.resume_sessions.is_empty() {
+        if self.selected_resume_index >= self.resume_sessions.len()
+            && !self.resume_sessions.is_empty()
+        {
             self.selected_resume_index = self.resume_sessions.len() - 1;
         }
         let max_offset = self
@@ -1709,13 +1824,23 @@ impl App {
         self.dialogue_metrics.set((0, 0));
         self.dialogue_entrance.set((0, None));
         for entry in &loaded.page.history {
-            if !entry.turn.prompt.is_empty() { self.add_user_message(&entry.turn.prompt); }
-            if entry.prompt_chars > entry.turn.prompt.chars().count() {
-                self.add_system_message(&format!("Full prompt: /history-turn {} prompt", entry.turn_index));
+            if !entry.turn.prompt.is_empty() {
+                self.add_user_message(&entry.turn.prompt);
             }
-            if !entry.turn.response.is_empty() { self.add_assistant_message(&entry.turn.response); }
+            if entry.prompt_chars > entry.turn.prompt.chars().count() {
+                self.add_system_message(&format!(
+                    "Full prompt: /history-turn {} prompt",
+                    entry.turn_index
+                ));
+            }
+            if !entry.turn.response.is_empty() {
+                self.add_assistant_message(&entry.turn.response);
+            }
             if entry.response_chars > entry.turn.response.chars().count() {
-                self.add_system_message(&format!("Full response: /history-turn {} response", entry.turn_index));
+                self.add_system_message(&format!(
+                    "Full response: /history-turn {} response",
+                    entry.turn_index
+                ));
             }
         }
         self.add_system_message(&format!(
@@ -1738,32 +1863,54 @@ impl App {
         let ws = std::path::PathBuf::from(&self.workspace_path);
         let items = match load_session_dialogue_from_db(&ws, session_id) {
             Ok(items) => items,
-            Err(error) => { self.status_message = error; return false; }
+            Err(error) => {
+                self.status_message = error;
+                return false;
+            }
         };
         let plan_steps = match load_session_plan_from_db(&ws, session_id) {
             Ok(steps) => steps,
-            Err(error) => { self.status_message = error; return false; }
+            Err(error) => {
+                self.status_message = error;
+                return false;
+            }
         };
         let next_store = if self.transcript_store.is_some() {
             match TranscriptStore::new(&ws, session_id) {
                 Ok(store) => Some(store),
-                Err(e) => { self.transcript_error = Some(e); return false; }
+                Err(e) => {
+                    self.transcript_error = Some(e);
+                    return false;
+                }
             }
-        } else { None };
+        } else {
+            None
+        };
         if next_store.is_some() {
             let archived = (|| {
                 self.archive_resident_transcript()?;
                 for command in &self.command_history {
-                    self.transcript_store.as_mut().unwrap().append_text(&Role::User, "command", command)?;
+                    self.transcript_store.as_mut().unwrap().append_text(
+                        &Role::User,
+                        "command",
+                        command,
+                    )?;
                 }
                 if self.diff_transcript_id.is_none() {
                     if let Some(raw) = &self.raw_diff {
-                        self.transcript_store.as_mut().unwrap().append_text(&Role::System, "diff", raw)?;
+                        self.transcript_store.as_mut().unwrap().append_text(
+                            &Role::System,
+                            "diff",
+                            raw,
+                        )?;
                     }
                 }
                 Ok::<(), String>(())
             })();
-            if let Err(e) = archived { self.transcript_error = Some(e); return false; }
+            if let Err(e) = archived {
+                self.transcript_error = Some(e);
+                return false;
+            }
             self.command_history = Vec::new();
             self.history_index = None;
             self.clear_diff();
@@ -1795,13 +1942,24 @@ impl App {
                 timestamp: "now".to_string(),
             }));
         }
-        self.tool_result_refs = self.dialogue_items.iter().filter_map(|item| {
-            if let DialogueItem::ToolCall(tool) = item {
-                Some((tool.id.clone(), ToolResultRef {
-                    task_id: session_id.to_string(), call_id: tool.id.clone(), local: true,
-                }))
-            } else { None }
-        }).collect();
+        self.tool_result_refs = self
+            .dialogue_items
+            .iter()
+            .filter_map(|item| {
+                if let DialogueItem::ToolCall(tool) = item {
+                    Some((
+                        tool.id.clone(),
+                        ToolResultRef {
+                            task_id: session_id.to_string(),
+                            call_id: tool.id.clone(),
+                            local: true,
+                        },
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect();
         self.plan_steps = plan_steps;
         self.input_buffer.clear();
         self.cursor_pos = 0;
@@ -2037,8 +2195,14 @@ impl App {
     }
 
     /// Handle mouse click inside the Start screen resume sessions area.
-    pub fn handle_start_mouse_click(&mut self, col: u16, row: u16, rect: ratatui::layout::Rect) -> bool {
-        if col >= rect.x && col < rect.x + rect.width && row > rect.y && row < rect.y + rect.height {
+    pub fn handle_start_mouse_click(
+        &mut self,
+        col: u16,
+        row: u16,
+        rect: ratatui::layout::Rect,
+    ) -> bool {
+        if col >= rect.x && col < rect.x + rect.width && row > rect.y && row < rect.y + rect.height
+        {
             let relative_row = row.saturating_sub(rect.y + 1) as usize;
             let visible_count = self.resume_visible_count();
             let has_toggle = self.resume_toggle_index().is_some();
@@ -2081,7 +2245,9 @@ impl App {
             args: tool_preview(args, 1000),
             result: None,
             duration_ms,
-            exit_status: status.map(str::to_string).or_else(|| Some("RUNNING".to_string())),
+            exit_status: status
+                .map(str::to_string)
+                .or_else(|| Some("RUNNING".to_string())),
             collapsed: true,
             started_at: Some(std::time::Instant::now()),
         };
@@ -2089,9 +2255,21 @@ impl App {
             if self.transcript_error.is_some() {
                 item.args = args.to_string();
             } else {
-                match self.transcript_store.as_mut().unwrap().append_tool(&item, self.tool_result_refs.get(id), args) {
-                    Ok(stored) => item.args = format!("{} [full arguments: /transcript {stored}]", crate::history::short_prefix(args, 4000)),
-                    Err(e) => { self.transcript_error = Some(e); item.args = args.to_string(); }
+                match self.transcript_store.as_mut().unwrap().append_tool(
+                    &item,
+                    self.tool_result_refs.get(id),
+                    args,
+                ) {
+                    Ok(stored) => {
+                        item.args = format!(
+                            "{} [full arguments: /transcript {stored}]",
+                            crate::history::short_prefix(args, 4000)
+                        )
+                    }
+                    Err(e) => {
+                        self.transcript_error = Some(e);
+                        item.args = args.to_string();
+                    }
                 }
             }
         }
@@ -2106,7 +2284,9 @@ impl App {
                 if tc.exit_status.as_deref() == Some("RUNNING") && (tc.tool == id || tc.id.starts_with(id) || id.starts_with(&tc.tool)))))
             .or_else(|| self.dialogue_items.iter().rposition(|item| matches!(item, DialogueItem::ToolCall(tc) if tc.exit_status.as_deref() == Some("RUNNING"))));
         if let Some(index) = index {
-            let DialogueItem::ToolCall(tc) = &self.dialogue_items[index] else { unreachable!() };
+            let DialogueItem::ToolCall(tc) = &self.dialogue_items[index] else {
+                unreachable!()
+            };
             let mut completed = tc.clone();
             let limit = if is_err { 4000 } else { 300 };
             completed.result = Some(tool_preview(result, limit));
@@ -2116,14 +2296,27 @@ impl App {
                 if self.transcript_error.is_some() {
                     completed.result = Some(result.to_string());
                 } else {
-                    match self.transcript_store.as_mut().unwrap().append_tool(&completed, self.tool_result_refs.get(&completed.id), result) {
-                        Ok(stored) => completed.result = Some(format!("{} [full result: /transcript {stored}]", crate::history::short_prefix(result, limit * 4))),
-                        Err(e) => { self.transcript_error = Some(e); completed.result = Some(result.to_string()); }
+                    match self.transcript_store.as_mut().unwrap().append_tool(
+                        &completed,
+                        self.tool_result_refs.get(&completed.id),
+                        result,
+                    ) {
+                        Ok(stored) => {
+                            completed.result = Some(format!(
+                                "{} [full result: /transcript {stored}]",
+                                crate::history::short_prefix(result, limit * 4)
+                            ))
+                        }
+                        Err(e) => {
+                            self.transcript_error = Some(e);
+                            completed.result = Some(result.to_string());
+                        }
                     }
                 }
             }
             self.dialogue_items[index] = DialogueItem::ToolCall(completed);
-            self.transcript_ids.retain(|(resident, _)| *resident != index);
+            self.transcript_ids
+                .retain(|(resident, _)| *resident != index);
         }
         self.enforce_transcript_budget();
     }
@@ -2133,7 +2326,8 @@ impl App {
         for (index, item) in self.dialogue_items.iter_mut().enumerate() {
             if let DialogueItem::ToolCall(tc) = item {
                 if tc.exit_status.as_deref() == Some("RUNNING") {
-                    self.transcript_ids.retain(|(resident, _)| *resident != index);
+                    self.transcript_ids
+                        .retain(|(resident, _)| *resident != index);
                     tc.exit_status = Some("OK".to_string());
                     if tc.duration_ms.is_none() {
                         if let Some(started) = tc.started_at {
@@ -2178,10 +2372,19 @@ impl App {
     pub fn load_diff(&mut self, diff_text: &str) {
         self.switch_screen(ScreenState::Session);
         self.diff_transcript_id = None;
-        if self.transcript_store.is_some() && (diff_text.len() > crate::history::MESSAGE_DISPLAY_BYTES || diff_text.lines().take(513).count() > 512) {
+        if self.transcript_store.is_some()
+            && (diff_text.len() > crate::history::MESSAGE_DISPLAY_BYTES
+                || diff_text.lines().take(513).count() > 512)
+        {
             let stored = if self.transcript_error.is_none() {
-                self.transcript_store.as_mut().unwrap().append_text(&Role::System, "diff", diff_text)
-            } else { Err(self.transcript_error.clone().unwrap()) };
+                self.transcript_store.as_mut().unwrap().append_text(
+                    &Role::System,
+                    "diff",
+                    diff_text,
+                )
+            } else {
+                Err(self.transcript_error.clone().unwrap())
+            };
             match stored {
                 Ok(id) => {
                     let preview = crate::history::diff_prefix(diff_text);
@@ -2189,10 +2392,17 @@ impl App {
                     self.raw_diff = Some(format!("{notice}\n{preview}"));
                     let mut parsed = UnifiedDiff::parse(preview);
                     // Label inside the pane too, not only in a transient status row.
-                    parsed.files.insert(0, hex_protocol::diff::DiffFile {
-                        old_path: None, new_path: Some(notice.clone()), is_new: false,
-                        is_deleted: false, is_binary: false, hunks: Vec::new(),
-                    });
+                    parsed.files.insert(
+                        0,
+                        hex_protocol::diff::DiffFile {
+                            old_path: None,
+                            new_path: Some(notice.clone()),
+                            is_new: false,
+                            is_deleted: false,
+                            is_binary: false,
+                            hunks: Vec::new(),
+                        },
+                    );
                     self.active_diff = Some(parsed);
                     self.diff_transcript_id = Some(id);
                     self.status_message = notice;
@@ -2295,7 +2505,11 @@ impl App {
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| a.goal.clone());
                 SubagentTelemetry {
-                    name: if a.role.is_empty() { a.subagent_id.clone() } else { a.role.clone() },
+                    name: if a.role.is_empty() {
+                        a.subagent_id.clone()
+                    } else {
+                        a.role.clone()
+                    },
                     status,
                     detail: first_line(&detail, 48),
                     is_running: a.is_running(),
@@ -2328,7 +2542,11 @@ impl App {
                 activity_scroll: 0,
             },
             Some(a) => SubagentModalState {
-                name: if a.role.is_empty() { a.subagent_id.clone() } else { a.role.clone() },
+                name: if a.role.is_empty() {
+                    a.subagent_id.clone()
+                } else {
+                    a.role.clone()
+                },
                 prompt: a.goal.clone(),
                 is_expanded: false,
                 activity_lines: subagent_activity(a),
@@ -2348,8 +2566,7 @@ impl App {
     pub fn scroll_subagent_activity(&mut self, delta: i32) {
         if let Some(modal) = self.active_subagent_modal.as_mut() {
             let max = modal.activity_lines.len().saturating_sub(1) as i32;
-            modal.activity_scroll =
-                (modal.activity_scroll as i32 + delta).clamp(0, max) as usize;
+            modal.activity_scroll = (modal.activity_scroll as i32 + delta).clamp(0, max) as usize;
         }
     }
 
@@ -2372,12 +2589,17 @@ impl App {
                 _ => None,
             })
             .or_else(|| {
-                self.dialogue_items.iter().rev().find_map(|item| match item {
-                    DialogueItem::ToolCall(tc) if tc.exit_status.as_deref() == Some("ERROR") => {
-                        Some((tc.tool.clone(), tc.args.clone()))
-                    }
-                    _ => None,
-                })
+                self.dialogue_items
+                    .iter()
+                    .rev()
+                    .find_map(|item| match item {
+                        DialogueItem::ToolCall(tc)
+                            if tc.exit_status.as_deref() == Some("ERROR") =>
+                        {
+                            Some((tc.tool.clone(), tc.args.clone()))
+                        }
+                        _ => None,
+                    })
             })
             .unwrap_or_else(|| ("tool".to_string(), String::new()));
 
@@ -2486,14 +2708,14 @@ impl App {
             let byte = char_to_byte(&self.input_buffer, self.cursor_pos - 1);
             self.input_buffer.remove(byte);
             self.cursor_pos -= 1;
-            }
+        }
     }
 
     pub fn delete_char_forward(&mut self) {
         if self.cursor_pos < self.input_buffer.chars().count() {
             let byte = char_to_byte(&self.input_buffer, self.cursor_pos);
             self.input_buffer.remove(byte);
-            }
+        }
     }
 
     pub fn move_cursor_left(&mut self) {
@@ -2627,8 +2849,14 @@ impl App {
     /// Fuzzy-ranked palette entries, with the character positions that matched
     /// so the panel can highlight them instead of every letter of the query.
     pub fn palette_results(&self) -> Vec<PaletteMatch> {
-        let query = self.palette_query.trim().trim_start_matches('/')
-            .split_whitespace().next().unwrap_or("").to_lowercase();
+        let query = self
+            .palette_query
+            .trim()
+            .trim_start_matches('/')
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
         let mut scored: Vec<(u8, u8, usize, usize, usize, PaletteMatch)> = Vec::new();
 
         for (index, item) in self.palette_items.iter().enumerate() {
@@ -2666,7 +2894,9 @@ impl App {
     pub fn scroll_up(&mut self) {
         match self.focus {
             Focus::Dialogue | Focus::Input => {
-                if !self.follow_dialogue && self.transcript_layout.borrow().requested_scroll() == self.dialogue_scroll {
+                if !self.follow_dialogue
+                    && self.transcript_layout.borrow().requested_scroll() == self.dialogue_scroll
+                {
                     self.dialogue_scroll = self.dialogue_view_offset.get();
                 }
                 let (total, viewport) = self.dialogue_metrics.get();
@@ -2677,7 +2907,8 @@ impl App {
                 self.dialogue_scroll = self.dialogue_scroll.saturating_sub(1);
                 self.follow_dialogue = false;
                 if self.dialogue_scroll == 0 && self.transcript_history_stored {
-                    self.status_message = "Earlier dialogue stored: /history; full text: /transcript ID".to_string();
+                    self.status_message =
+                        "Earlier dialogue stored: /history; full text: /transcript ID".to_string();
                 }
             }
             Focus::Diff => {
@@ -2690,7 +2921,9 @@ impl App {
     pub fn scroll_down(&mut self) {
         match self.focus {
             Focus::Dialogue | Focus::Input => {
-                if !self.follow_dialogue && self.transcript_layout.borrow().requested_scroll() == self.dialogue_scroll {
+                if !self.follow_dialogue
+                    && self.transcript_layout.borrow().requested_scroll() == self.dialogue_scroll
+                {
                     self.dialogue_scroll = self.dialogue_view_offset.get();
                 }
                 self.dialogue_scroll = self.dialogue_scroll.saturating_add(1);
@@ -2751,7 +2984,8 @@ impl App {
             return (len, born);
         }
         let rising = (len - settled).min(MAX_ENTRANCE_BLOCKS);
-        let span = std::time::Duration::from_millis(RISE_MS + RISE_STAGGER_MS * (rising - 1) as u64);
+        let span =
+            std::time::Duration::from_millis(RISE_MS + RISE_STAGGER_MS * (rising - 1) as u64);
         if born.elapsed() >= span {
             self.dialogue_entrance.set((len, None));
             return (len, born);
@@ -2762,14 +2996,20 @@ impl App {
     pub fn advance_animation(&mut self) {
         self.animation_frame = self.animation_frame.wrapping_add(1);
         if self.screen_transition_started.is_some_and(|started| {
-            started.elapsed() >= std::time::Duration::from_millis(crate::ui::animation::SCREEN_REVEAL_MS)
+            started.elapsed()
+                >= std::time::Duration::from_millis(crate::ui::animation::SCREEN_REVEAL_MS)
         }) {
             self.screen_transition_started = None;
         }
 
         let visible_sessions = self.resume_visible_count();
         let (window_offset, _) = self.resume_window();
-        let total_interactive = visible_sessions + if self.resume_toggle_index().is_some() { 1 } else { 0 };
+        let total_interactive = visible_sessions
+            + if self.resume_toggle_index().is_some() {
+                1
+            } else {
+                0
+            };
 
         if self.row_hover_levels.len() < total_interactive {
             self.row_hover_levels.resize(total_interactive, 0.0);
@@ -2780,7 +3020,8 @@ impl App {
 
         for idx in 0..visible_sessions {
             let is_row_active = self.hovered_resume_row == Some(idx)
-                || (self.focus == Focus::Resume && self.hovered_resume_row.is_none()
+                || (self.focus == Focus::Resume
+                    && self.hovered_resume_row.is_none()
                     && self.selected_resume_index == window_offset + idx);
             let target = if is_row_active { 1.0_f32 } else { 0.0_f32 };
             let current = self.row_hover_levels[idx];
@@ -2806,7 +3047,8 @@ impl App {
         // keyboard selection is an absolute session index.
         if let Some(toggle_idx) = self.resume_toggle_index() {
             let is_toggle_active = self.hovered_resume_row == Some(visible_sessions)
-                || (self.focus == Focus::Resume && self.hovered_resume_row.is_none()
+                || (self.focus == Focus::Resume
+                    && self.hovered_resume_row.is_none()
                     && self.selected_resume_index == toggle_idx);
             let toggle_target = if is_toggle_active { 1.0_f32 } else { 0.0_f32 };
             let toggle_delta = toggle_target - self.toggle_hover_level;
@@ -2823,7 +3065,11 @@ impl App {
         let input_target = if self.hovered_input_box
             || (!self.input_buffer.is_empty()
                 && (self.screen_state != ScreenState::Start || self.focus == Focus::Input))
-        { 1.0_f32 } else { 0.0_f32 };
+        {
+            1.0_f32
+        } else {
+            0.0_f32
+        };
         let input_delta = input_target - self.input_hover_level;
         self.input_hover_level = if input_delta.abs() < 0.02 {
             input_target
@@ -2833,7 +3079,11 @@ impl App {
 
         // Shortcut hint badges hover
         for i in 0..4 {
-            let target = if self.hovered_shortcut_hint == Some(i) { 1.0_f32 } else { 0.0_f32 };
+            let target = if self.hovered_shortcut_hint == Some(i) {
+                1.0_f32
+            } else {
+                0.0_f32
+            };
             let delta = target - self.shortcut_hover_levels[i];
             self.shortcut_hover_levels[i] = if delta.abs() < 0.02 {
                 target
@@ -2929,7 +3179,9 @@ mod tests {
         let results = app.palette_results();
         let first = &app.palette_items[results[0].item_index];
         assert_eq!(first.title, "/memory");
-        assert!(results.iter().any(|m| app.palette_items[m.item_index].title == "/remember"));
+        assert!(results
+            .iter()
+            .any(|m| app.palette_items[m.item_index].title == "/remember"));
 
         app.palette_query = "ast".to_string();
         let results = app.palette_results();
@@ -2949,8 +3201,14 @@ mod tests {
         app.palette_query = "/history-turn 12 response 4096".to_string();
         assert_eq!(app.palette_selected().unwrap().command, "/history-turn");
         app.palette_query = "autonomous".to_string();
-        assert!(app.palette_results().is_empty(), "help prose must not produce matches");
-        assert!(app.palette_items.iter().filter(|item| item.command.starts_with('/'))
+        assert!(
+            app.palette_results().is_empty(),
+            "help prose must not produce matches"
+        );
+        assert!(app
+            .palette_items
+            .iter()
+            .filter(|item| item.command.starts_with('/'))
             .all(|item| item.title == item.command));
 
         app.palette_query = "sw".to_string();
@@ -2973,7 +3231,8 @@ mod tests {
         // Every entry maps to a real command or a real navigation action.
         for item in &app.palette_items {
             assert!(
-                item.command.starts_with('/') || matches!(item.command.as_str(), "session:switch" | "sidebar:settings"),
+                item.command.starts_with('/')
+                    || matches!(item.command.as_str(), "session:switch" | "sidebar:settings"),
                 "palette offers an unknown action: {}",
                 item.command
             );
@@ -3116,7 +3375,11 @@ mod tests {
         app.selected_resume_index = 1;
 
         assert!(!app.delete_resume_session(1));
-        assert_eq!(app.resume_sessions.len(), 2, "row must survive a failed delete");
+        assert_eq!(
+            app.resume_sessions.len(),
+            2,
+            "row must survive a failed delete"
+        );
         assert!(app.status_message.contains("Could not delete"));
 
         // Out of bounds deletion returns false
@@ -3138,7 +3401,10 @@ mod tests {
         assert!(app.status_message.contains("confirm"));
 
         // Second request targets the same row and attempts the real delete.
-        assert!(!app.request_delete_resume_session(0), "no ledger, so it fails");
+        assert!(
+            !app.request_delete_resume_session(0),
+            "no ledger, so it fails"
+        );
         assert_eq!(app.pending_delete_index, None);
         assert!(app.status_message.contains("Could not delete"));
     }
@@ -3164,7 +3430,11 @@ mod tests {
         app.selected_resume_index = 24;
         assert_eq!(app.resume_window(), (15, 10));
         app.selected_resume_index = 2;
-        assert_eq!(app.resume_window(), (0, 10), "jumping back into view scrolls minimally");
+        assert_eq!(
+            app.resume_window(),
+            (0, 10),
+            "jumping back into view scrolls minimally"
+        );
     }
 
     #[test]
@@ -3307,24 +3577,41 @@ mod tests {
         struct Catalog {
             commands: Vec<Entry>,
         }
-        let catalog: Catalog = serde_json::from_str(include_str!(
-            "../../../hex_cli/command_catalog.json"
-        ))
-        .unwrap();
+        let catalog: Catalog =
+            serde_json::from_str(include_str!("../../../hex_cli/command_catalog.json")).unwrap();
 
         let expected: Vec<&str> = catalog
             .commands
             .iter()
-            .filter(|e| e.surfaces.get("tui").map(|s| s == "supported").unwrap_or(false))
+            .filter(|e| {
+                e.surfaces
+                    .get("tui")
+                    .map(|s| s == "supported")
+                    .unwrap_or(false)
+            })
             .map(|e| e.name.as_str())
             .collect();
-        let offered: Vec<&str> = available_slash_commands().iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(offered, expected, "TUI completion must mirror the shared catalog");
+        let offered: Vec<&str> = available_slash_commands()
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(
+            offered, expected,
+            "TUI completion must mirror the shared catalog"
+        );
 
         // Every TUI command is either handled locally or forwardable to ACP.
         for e in &catalog.commands {
-            if e.surfaces.get("tui").map(|s| s == "supported").unwrap_or(false) {
-                let acp_ok = e.surfaces.get("acp").map(|s| s == "supported").unwrap_or(false);
+            if e.surfaces
+                .get("tui")
+                .map(|s| s == "supported")
+                .unwrap_or(false)
+            {
+                let acp_ok = e
+                    .surfaces
+                    .get("acp")
+                    .map(|s| s == "supported")
+                    .unwrap_or(false);
                 assert!(
                     e.tui_local || acp_ok,
                     "{} is offered by the TUI but neither local nor ACP-supported",

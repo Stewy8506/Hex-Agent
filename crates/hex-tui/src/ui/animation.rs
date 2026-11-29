@@ -122,7 +122,12 @@ impl AnimationState {
     /// Generates spans with a shimmering gradient sweep across a thinking line.
     ///
     /// The sweep runs across text on a 2.4s linear cycle.
-    pub fn render_shimmer(&self, text: &str, base_color: Color, highlight_color: Color) -> Vec<Span<'static>> {
+    pub fn render_shimmer(
+        &self,
+        text: &str,
+        base_color: Color,
+        highlight_color: Color,
+    ) -> Vec<Span<'static>> {
         let chars: Vec<char> = text.chars().collect();
         if chars.is_empty() {
             return vec![];
@@ -174,7 +179,12 @@ impl AnimationState {
 /// media query, so the operator opts out with `HEX_REDUCED_MOTION=1`.
 fn reduced_motion_from_env() -> bool {
     std::env::var("HEX_REDUCED_MOTION")
-        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .map(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
         .unwrap_or(false)
 }
 
@@ -206,7 +216,12 @@ pub fn apply_entrance_fade(line: &mut Line<'_>, factor: f32, bg: Color) {
 /// Interpolates text colors toward the background color (`#0e0e0e`), matching the
 /// `-webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px)` from the HTML mockup.
 /// 16px is under one 21px cell row, so a single faded row stands in for the mask.
-pub fn apply_top_fade(area: ratatui::layout::Rect, fade_rows: u16, bg_color: Color, buf: &mut ratatui::buffer::Buffer) {
+pub fn apply_top_fade(
+    area: ratatui::layout::Rect,
+    fade_rows: u16,
+    bg_color: Color,
+    buf: &mut ratatui::buffer::Buffer,
+) {
     if fade_rows == 0 {
         return;
     }
@@ -236,7 +251,11 @@ pub fn screen_reveal_factor(age: Duration) -> f32 {
     0.6 + 0.4 * response.clamp(0.0, 1.0)
 }
 
-pub fn apply_screen_reveal(area: ratatui::layout::Rect, factor: f32, buf: &mut ratatui::buffer::Buffer) {
+pub fn apply_screen_reveal(
+    area: ratatui::layout::Rect,
+    factor: f32,
+    buf: &mut ratatui::buffer::Buffer,
+) {
     if factor >= 1.0 {
         return;
     }
@@ -334,7 +353,11 @@ mod tests {
     fn test_pulse_bounds() {
         let anim = AnimationState::new();
         let p = anim.pulse_factor();
-        assert!((0.35..=1.0).contains(&p), "Pulse factor {} out of bounds", p);
+        assert!(
+            (0.35..=1.0).contains(&p),
+            "Pulse factor {} out of bounds",
+            p
+        );
     }
 
     #[test]

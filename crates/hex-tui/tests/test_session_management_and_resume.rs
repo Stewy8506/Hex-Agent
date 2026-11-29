@@ -10,8 +10,8 @@ use hex_tui::ui::screens::start;
 use hex_tui::ui::style::HexTheme;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use std::fs;
 use rusqlite::Connection;
+use std::fs;
 
 #[test]
 fn test_top_3_sessions_default_and_toggle_expand_collapse() {
@@ -44,9 +44,18 @@ fn test_top_3_sessions_default_and_toggle_expand_collapse() {
     assert!(rendered_text.contains("Task description number 1"));
     assert!(rendered_text.contains("Task description number 2"));
     assert!(rendered_text.contains("Task description number 3"));
-    assert!(!rendered_text.contains("Task description number 4"), "Task 4 must be hidden when collapsed");
-    assert!(!rendered_text.contains("Task description number 5"), "Task 5 must be hidden when collapsed");
-    assert!(rendered_text.contains("+ show all (6)"), "Must render expand toggle");
+    assert!(
+        !rendered_text.contains("Task description number 4"),
+        "Task 4 must be hidden when collapsed"
+    );
+    assert!(
+        !rendered_text.contains("Task description number 5"),
+        "Task 5 must be hidden when collapsed"
+    );
+    assert!(
+        rendered_text.contains("+ show all (6)"),
+        "Must render expand toggle"
+    );
 
     // 2. Click or toggle expand
     let resume_area = app.get_start_resume_area(area);
@@ -70,26 +79,31 @@ fn test_top_3_sessions_default_and_toggle_expand_collapse() {
     for i in 1..=6 {
         assert!(rendered_text2.contains(&format!("Task description number {}", i)));
     }
-    assert!(rendered_text2.contains("− show less"), "Must render collapse toggle");
+    assert!(
+        rendered_text2.contains("− show less"),
+        "Must render collapse toggle"
+    );
 
     // 4. Click "− show less" collapses back
     let expanded_resume_area = app.get_start_resume_area(area);
     let collapse_y = expanded_resume_area.y + 1 + 6; // 1 header + 6 items
-    let handled_collapse = app.handle_start_mouse_click(expanded_resume_area.x + 5, collapse_y, expanded_resume_area);
+    let handled_collapse =
+        app.handle_start_mouse_click(expanded_resume_area.x + 5, collapse_y, expanded_resume_area);
     assert!(handled_collapse, "Clicking collapse row must be handled");
-    assert!(!app.show_all_resume, "app.show_all_resume must be false after collapse");
+    assert!(
+        !app.show_all_resume,
+        "app.show_all_resume must be false after collapse"
+    );
 }
 
 #[test]
 fn test_session_click_requests_resume_without_adopting_a_ledger_task() {
     let mut app = App::new("test-project", "sonnet", "sandbox");
-    app.resume_sessions = vec![
-        ResumeSession {
-            session_id: "tsk_demo_resume".to_string(),
-            title: "Implement graph streaming pipeline".to_string(),
-            relative_time: "10m".to_string(),
-        },
-    ];
+    app.resume_sessions = vec![ResumeSession {
+        session_id: "tsk_demo_resume".to_string(),
+        title: "Implement graph streaming pipeline".to_string(),
+        relative_time: "10m".to_string(),
+    }];
 
     assert_eq!(app.screen_state, ScreenState::Start);
     assert_eq!(app.tokens_used, 0);
@@ -115,13 +129,11 @@ fn test_session_click_requests_resume_without_adopting_a_ledger_task() {
 fn test_long_title_clean_truncation_without_overflow() {
     let mut app = App::new("test-project", "sonnet", "sandbox");
     let long_title = "This is an extremely long goal description designed to exceed the maximum available horizontal column width of the resume area in the Start screen";
-    app.resume_sessions = vec![
-        ResumeSession {
-            session_id: "sess_long".to_string(),
-            title: long_title.to_string(),
-            relative_time: "2m".to_string(),
-        },
-    ];
+    app.resume_sessions = vec![ResumeSession {
+        session_id: "sess_long".to_string(),
+        title: long_title.to_string(),
+        relative_time: "2m".to_string(),
+    }];
 
     let area = Rect::new(0, 0, 100, 30);
     let theme = HexTheme::truecolor();
@@ -138,13 +150,25 @@ fn test_long_title_clean_truncation_without_overflow() {
         line_chars.push_str(buf[(x, row_y)].symbol());
     }
 
-    assert!(line_chars.contains('…'), "Truncated title must contain ellipsis '…'");
-    assert!(line_chars.contains("2m"), "Relative timestamp must remain visible");
-    assert!(line_chars.contains('✕'), "Delete button '✕' must remain intact");
+    assert!(
+        line_chars.contains('…'),
+        "Truncated title must contain ellipsis '…'"
+    );
+    assert!(
+        line_chars.contains("2m"),
+        "Relative timestamp must remain visible"
+    );
+    assert!(
+        line_chars.contains('✕'),
+        "Delete button '✕' must remain intact"
+    );
 
     // Ensure the delete button is rendered exactly at the right side inside the resume area
     let right_part = &line_chars[line_chars.len().saturating_sub(10)..];
-    assert!(right_part.contains('✕'), "Delete button '✕' must be at right edge of resume area");
+    assert!(
+        right_part.contains('✕'),
+        "Delete button '✕' must be at right edge of resume area"
+    );
 }
 
 #[test]
@@ -176,7 +200,8 @@ fn test_delete_session_ui_and_sqlite_cascading_deletion() {
     ";
 
     let conn = Connection::open(&db_path).expect("open fixture");
-    conn.execute_batch(init_sql).expect("SQLite schema creation failed");
+    conn.execute_batch(init_sql)
+        .expect("SQLite schema creation failed");
 
     // Insert records for task 'test_target_task' across all 11 tables
     let target_id = "test_target_task";
@@ -197,7 +222,8 @@ fn test_delete_session_ui_and_sqlite_cascading_deletion() {
         INSERT INTO task_search_fts VALUES ('{id}', 'Target task goal');
     ", id = target_id);
 
-    conn.execute_batch(&insert_sql).expect("Seed insertion failed");
+    conn.execute_batch(&insert_sql)
+        .expect("Seed insertion failed");
 
     // 2. Test App deletion UI logic
     let mut app = App::new("test-project", "sonnet", "sandbox");
@@ -224,7 +250,9 @@ fn test_delete_session_ui_and_sqlite_cascading_deletion() {
     let handled = app.handle_start_mouse_click(del_click_x, del_click_y, resume_area);
     assert!(handled, "Clicking delete button must be handled");
     assert_eq!(app.resume_sessions.len(), 2, "first click must not delete");
-    assert!(app.status_message.contains("Press d or Delete again to confirm"));
+    assert!(app
+        .status_message
+        .contains("Press d or Delete again to confirm"));
 
     let handled = app.handle_start_mouse_click(del_click_x, del_click_y, resume_area);
     assert!(handled, "Confirming click must be handled");
@@ -232,7 +260,9 @@ fn test_delete_session_ui_and_sqlite_cascading_deletion() {
     // UI list removed the target session
     assert_eq!(app.resume_sessions.len(), 1);
     assert_eq!(app.resume_sessions[0].session_id, "other_task");
-    assert!(app.status_message.contains("Deleted session: Target task goal"));
+    assert!(app
+        .status_message
+        .contains("Deleted session: Target task goal"));
 
     // 3. Verify SQLite DB: target task is completely wiped, conversation included
     let tables = [
@@ -252,11 +282,14 @@ fn test_delete_session_ui_and_sqlite_cascading_deletion() {
     ];
 
     for tbl in tables {
-        let count_str = conn.query_row(
-            &format!("SELECT count(*) FROM {tbl} WHERE task_id = ?1;"),
-            [target_id],
-            |row| row.get::<_, i64>(0),
-        ).expect("query count").to_string();
+        let count_str = conn
+            .query_row(
+                &format!("SELECT count(*) FROM {tbl} WHERE task_id = ?1;"),
+                [target_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .expect("query count")
+            .to_string();
         assert_eq!(
             count_str, "0",
             "Table '{}' must have 0 rows for deleted task '{}'",
@@ -269,7 +302,10 @@ fn test_delete_session_ui_and_sqlite_cascading_deletion() {
         title: "Last task".to_string(),
         relative_time: "1m".to_string(),
     }];
-    conn.execute_batch("INSERT INTO tasks VALUES ('last_task', 'Last task', '2026-11-16T10:00:00Z');").unwrap();
+    conn.execute_batch(
+        "INSERT INTO tasks VALUES ('last_task', 'Last task', '2026-11-16T10:00:00Z');",
+    )
+    .unwrap();
     app.input_buffer = "preserved draft".to_string();
     app.cursor_pos = 3;
     app.request_delete_resume_session(0);
@@ -286,7 +322,10 @@ fn test_delete_session_ui_and_sqlite_cascading_deletion() {
 
 #[test]
 fn resumed_dialogue_and_plan_use_only_the_latest_task_scoped_records() {
-    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     let dir = std::env::temp_dir().join(format!("hex_latest_resume_{unique}"));
     fs::create_dir_all(dir.join(".hex/data")).unwrap();
     let conn = Connection::open(dir.join(".hex/data/ledger.db")).unwrap();
@@ -303,8 +342,12 @@ fn resumed_dialogue_and_plan_use_only_the_latest_task_scoped_records() {
         INSERT INTO plans VALUES('tsk_neighbor', 999, '[{"title":"wrong task"}]');"#).unwrap();
     let items = load_session_dialogue_from_db(&dir, "tsk_latest").unwrap();
     assert_eq!(items.len(), 2);
-    assert!(matches!(&items[0], DialogueItem::Message(m) if m.role == Role::User && m.content == "Original goal"));
-    assert!(matches!(&items[1], DialogueItem::Message(m) if m.role == Role::Assistant && m.content == "Error: 世界😀\nfailed\u{1f}end"));
+    assert!(
+        matches!(&items[0], DialogueItem::Message(m) if m.role == Role::User && m.content == "Original goal")
+    );
+    assert!(
+        matches!(&items[1], DialogueItem::Message(m) if m.role == Role::Assistant && m.content == "Error: 世界😀\nfailed\u{1f}end")
+    );
     let steps = load_session_plan_from_db(&dir, "tsk_latest").unwrap();
     assert_eq!(steps.len(), 3);
     assert_eq!(steps[0].title, "世界😀 done");

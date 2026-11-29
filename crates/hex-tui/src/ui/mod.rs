@@ -84,9 +84,7 @@ fn render_help_overlay(frame: &mut Frame, app: &App, area: Rect) {
         .border_style(Style::default().fg(s.border))
         .title(Span::styled(
             " ◈ HEX AGENT HELP & KEYBINDINGS ◈ ",
-            Style::default()
-                .fg(s.accent)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(s.accent).add_modifier(Modifier::BOLD),
         ));
 
     let inner = block.inner(popup);
@@ -96,9 +94,7 @@ fn render_help_overlay(frame: &mut Frame, app: &App, area: Rect) {
     for (scope, bindings) in keymap::help_sections() {
         lines.push(Line::from(Span::styled(
             scope.heading(),
-            Style::default()
-                .fg(s.accent)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(s.accent).add_modifier(Modifier::BOLD),
         )));
         let joined = bindings
             .iter()
@@ -122,9 +118,7 @@ fn render_help_overlay(frame: &mut Frame, app: &App, area: Rect) {
 
     lines.push(Line::from(vec![Span::styled(
         "Interactive Slash Commands:",
-        Style::default()
-            .fg(s.accent)
-            .add_modifier(Modifier::BOLD),
+        Style::default().fg(s.accent).add_modifier(Modifier::BOLD),
     )]));
     let commands = crate::app::available_slash_commands();
     // Paragraph wraps, so budget real rows rather than line count.

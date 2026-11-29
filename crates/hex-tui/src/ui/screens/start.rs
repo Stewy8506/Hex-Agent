@@ -65,10 +65,10 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
             Constraint::Length(2),                     // spacing
             Constraint::Length(2),                     // 2. Workspace path + git telemetry
             Constraint::Length(2),                     // spacing
-            Constraint::Length(5),                     // 3. Prompt Box (5 rows tall: rounded border, input, breathing space, footer)
-            Constraint::Length(1),                     // 4. Keyboard shortcut hints
-            Constraint::Length(2),                     // spacing
-            Constraint::Length(resume_rows),           // 5. Resume sessions list (header + items + toggle)
+            Constraint::Length(5), // 3. Prompt Box (5 rows tall: rounded border, input, breathing space, footer)
+            Constraint::Length(1), // 4. Keyboard shortcut hints
+            Constraint::Length(2), // spacing
+            Constraint::Length(resume_rows), // 5. Resume sessions list (header + items + toggle)
             Constraint::Min(0),
         ])
         .split(area);
@@ -82,14 +82,18 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
     // ─────────────────────────────────────────────
     // 2. Workspace Path + Telemetry
     // ─────────────────────────────────────────────
-    let (ws_prefix, ws_name) = crate::app::format_workspace_display(&app.workspace_path, &app.project_id);
+    let (ws_prefix, ws_name) =
+        crate::app::format_workspace_display(&app.workspace_path, &app.project_id);
     let ws_line = Line::from(vec![
         Span::styled(ws_prefix, theme.apfel_header_style()),
         Span::styled(ws_name, theme.apfel_title_style()),
     ]);
 
     let telemetry_line = Line::from(vec![
-        Span::styled(&app.git_branch, Style::default().fg(Color::Rgb(140, 140, 140))),
+        Span::styled(
+            &app.git_branch,
+            Style::default().fg(Color::Rgb(140, 140, 140)),
+        ),
         Span::styled(" · ", Style::default().fg(Color::Rgb(74, 74, 74))),
         Span::styled(
             format!("{} modified", app.modified_files_count),
@@ -127,30 +131,57 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
     if p_inner.height >= 3 {
         let mut bottom_spans = vec![
             Span::raw("  "),
-            Span::styled(&app.mode, Style::default().fg(match app.mode.as_str() {
-                "agent" => theme.accent_blue,
-                "plan" => theme.rose_fg,
-                _ => theme.text_bright,
-            })),
+            Span::styled(
+                &app.mode,
+                Style::default().fg(match app.mode.as_str() {
+                    "agent" => theme.accent_blue,
+                    "plan" => theme.rose_fg,
+                    _ => theme.text_bright,
+                }),
+            ),
             Span::styled(" · ", Style::default().fg(Color::Rgb(74, 74, 74))),
-            Span::styled(app.model_label(), Style::default().fg(Color::Rgb(140, 140, 140))),
+            Span::styled(
+                app.model_label(),
+                Style::default().fg(Color::Rgb(140, 140, 140)),
+            ),
         ];
 
         let left_len = 2 + app.mode.chars().count() + 3 + app.model_label().chars().count();
-        let right_label = if app.focus == Focus::Input { "enter send · shift+enter newline  " } else { "" };
-        let spaces_needed = (p_inner.width as usize)
-            .saturating_sub(left_len + right_label.len());
+        let right_label = if app.focus == Focus::Input {
+            "enter send · shift+enter newline  "
+        } else {
+            ""
+        };
+        let spaces_needed = (p_inner.width as usize).saturating_sub(left_len + right_label.len());
         bottom_spans.push(Span::raw(" ".repeat(spaces_needed)));
-        bottom_spans.push(Span::styled(right_label, Style::default().fg(Color::Rgb(140, 140, 140))));
+        bottom_spans.push(Span::styled(
+            right_label,
+            Style::default().fg(Color::Rgb(140, 140, 140)),
+        ));
 
         let bottom_line = Line::from(bottom_spans);
 
         let input_area = Rect::new(
-            p_inner.x + 2, p_inner.y, p_inner.width.saturating_sub(2), p_inner.height - 1,
+            p_inner.x + 2,
+            p_inner.y,
+            p_inner.width.saturating_sub(2),
+            p_inner.height - 1,
         );
-        crate::ui::input::render_composer(app, theme, anim, input_area, anim.placeholder_prompt(), buf);
+        crate::ui::input::render_composer(
+            app,
+            theme,
+            anim,
+            input_area,
+            anim.placeholder_prompt(),
+            buf,
+        );
         // Render footer on bottom row of inner card
-        buf.set_line(p_inner.x, p_inner.y + p_inner.height - 1, &bottom_line, p_inner.width);
+        buf.set_line(
+            p_inner.x,
+            p_inner.y + p_inner.height - 1,
+            &bottom_line,
+            p_inner.width,
+        );
     }
 
     // ─────────────────────────────────────────────
@@ -179,40 +210,40 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
             .alignment(Alignment::Center)
             .render(hints_area, buf);
     } else {
-    let badges = crate::ui::keymap::start_badges(app.focus);
-    let mut hints_spans = Vec::new();
-    for (idx, badge) in badges.iter().enumerate() {
-        let factor = app.shortcut_hover_levels[idx];
-        let key_color = crate::ui::animation::interpolate_color(
-            Color::Rgb(242, 242, 242),
-            theme.accent_blue,
-            factor,
-        );
-        let label_color = crate::ui::animation::interpolate_color(
-            Color::Rgb(140, 140, 140),
-            Color::Rgb(220, 220, 220),
-            factor,
-        );
-        let mut key_style = Style::default().fg(key_color).add_modifier(Modifier::BOLD);
-        if factor > 0.4 {
-            key_style = key_style.add_modifier(Modifier::UNDERLINED);
+        let badges = crate::ui::keymap::start_badges(app.focus);
+        let mut hints_spans = Vec::new();
+        for (idx, badge) in badges.iter().enumerate() {
+            let factor = app.shortcut_hover_levels[idx];
+            let key_color = crate::ui::animation::interpolate_color(
+                Color::Rgb(242, 242, 242),
+                theme.accent_blue,
+                factor,
+            );
+            let label_color = crate::ui::animation::interpolate_color(
+                Color::Rgb(140, 140, 140),
+                Color::Rgb(220, 220, 220),
+                factor,
+            );
+            let mut key_style = Style::default().fg(key_color).add_modifier(Modifier::BOLD);
+            if factor > 0.4 {
+                key_style = key_style.add_modifier(Modifier::UNDERLINED);
+            }
+            let separator = if idx + 1 < badges.len() { "    " } else { "" };
+            hints_spans.push(Span::styled(format!("{} ", badge.label), key_style));
+            let action = match badge.label {
+                "enter" if app.focus == Focus::Resume => "resume",
+                "enter" => "send",
+                "up/down" => "resume",
+                _ => badge.action,
+            };
+            hints_spans.push(Span::styled(
+                format!("{action}{separator}"),
+                Style::default().fg(label_color),
+            ));
         }
-        let separator = if idx + 1 < badges.len() { "    " } else { "" };
-        hints_spans.push(Span::styled(format!("{} ", badge.label), key_style));
-        let action = match badge.label {
-            "enter" if app.focus == Focus::Resume => "resume",
-            "enter" => "send",
-            "up/down" => "resume",
-            _ => badge.action,
-        };
-        hints_spans.push(Span::styled(
-            format!("{action}{separator}"),
-            Style::default().fg(label_color),
-        ));
-    }
-    Paragraph::new(Line::from(hints_spans))
-        .alignment(Alignment::Center)
-        .render(hints_area, buf);
+        Paragraph::new(Line::from(hints_spans))
+            .alignment(Alignment::Center)
+            .render(hints_area, buf);
     }
 
     // ─────────────────────────────────────────────
@@ -222,19 +253,35 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
     let header_line = Line::from(vec![
         Span::raw("  "),
         Span::styled(
-            if app.status_message == "Ready" { "resume".to_string() }
-            else { format!("resume · {}", app.status_message.replace(['\r', '\n'], " ")) },
+            if app.status_message == "Ready" {
+                "resume".to_string()
+            } else {
+                format!("resume · {}", app.status_message.replace(['\r', '\n'], " "))
+            },
             theme.apfel_header_style(),
         ),
     ]);
-    buf.set_line(resume_area.x, resume_area.y, &header_line, resume_area.width);
+    buf.set_line(
+        resume_area.x,
+        resume_area.y,
+        &header_line,
+        resume_area.width,
+    );
 
     if app.resume_sessions.is_empty() {
         let empty_line = Line::from(vec![
             Span::raw("  "),
-            Span::styled("no previous sessions found", Style::default().fg(Color::Rgb(74, 74, 74))),
+            Span::styled(
+                "no previous sessions found",
+                Style::default().fg(Color::Rgb(74, 74, 74)),
+            ),
         ]);
-        buf.set_line(resume_area.x, resume_area.y + 1, &empty_line, resume_area.width);
+        buf.set_line(
+            resume_area.x,
+            resume_area.y + 1,
+            &empty_line,
+            resume_area.width,
+        );
     } else {
         let (window_offset, window_count) = app.resume_window();
         for (screen_idx, session) in app
@@ -253,7 +300,11 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
 
             // Smooth animated hover factor (from mouse hover or keyboard selection)
             let hover_factor = app.row_hover_levels.get(idx).copied().unwrap_or(
-                if app.focus == Focus::Resume && idx + window_offset == app.selected_resume_index { 1.0 } else { 0.0 }
+                if app.focus == Focus::Resume && idx + window_offset == app.selected_resume_index {
+                    1.0
+                } else {
+                    0.0
+                },
             );
             let del_hover_factor = app.delete_hover_levels.get(idx).copied().unwrap_or(0.0);
 
@@ -285,12 +336,13 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
             let time_width = session.relative_time.chars().count();
             let right_text_width = time_width + 4 + del_glyph.chars().count(); // time + "  " + glyph + "  "
             let max_title_len = (resume_area.width as usize).saturating_sub(right_text_width + 4);
-            let display_title = if session.title.chars().count() > max_title_len && max_title_len > 4 {
-                let truncated: String = session.title.chars().take(max_title_len - 1).collect();
-                format!("{}…", truncated)
-            } else {
-                session.title.clone()
-            };
+            let display_title =
+                if session.title.chars().count() > max_title_len && max_title_len > 4 {
+                    let truncated: String = session.title.chars().take(max_title_len - 1).collect();
+                    format!("{}…", truncated)
+                } else {
+                    session.title.clone()
+                };
 
             let left_width = 2 + display_title.chars().count();
             let spaces = (resume_area.width as usize).saturating_sub(left_width + right_text_width);
@@ -310,7 +362,8 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
                 hover_factor,
             );
             let del_color = if del_hover_factor > 0.01 {
-                let glow_rose = anim.pulse_color(Color::Rgb(255, 123, 114), Color::Rgb(255, 180, 180));
+                let glow_rose =
+                    anim.pulse_color(Color::Rgb(255, 123, 114), Color::Rgb(255, 180, 180));
                 crate::ui::animation::interpolate_color(base_del, glow_rose, del_hover_factor)
             } else {
                 base_del
@@ -326,7 +379,10 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
             };
 
             spans.push(Span::raw(" ".repeat(spaces)));
-            spans.push(Span::styled(&session.relative_time, Style::default().fg(Color::Rgb(140, 140, 140))));
+            spans.push(Span::styled(
+                &session.relative_time,
+                Style::default().fg(Color::Rgb(140, 140, 140)),
+            ));
             spans.push(Span::raw("  "));
             spans.push(Span::styled(del_glyph, del_style));
             spans.push(Span::raw("  "));
@@ -371,9 +427,7 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
                     Style::default().fg(toggle_fg)
                 };
 
-                let toggle_line = Line::from(vec![
-                    Span::styled(toggle_label, toggle_style),
-                ]);
+                let toggle_line = Line::from(vec![Span::styled(toggle_label, toggle_style)]);
                 buf.set_line(resume_area.x, toggle_y, &toggle_line, resume_area.width);
             }
         }

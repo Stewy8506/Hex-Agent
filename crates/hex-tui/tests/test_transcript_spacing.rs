@@ -17,7 +17,13 @@ const PROSE_X: u16 = 6;
 fn render(app: &App, width: u16, height: u16) -> Buffer {
     let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
-    session::render(app, &HexTheme::truecolor(), &AnimationState::new(), area, &mut buf);
+    session::render(
+        app,
+        &HexTheme::truecolor(),
+        &AnimationState::new(),
+        area,
+        &mut buf,
+    );
     buf
 }
 
@@ -36,7 +42,10 @@ fn first_col(text: &str) -> usize {
 fn col_of(text: &str, needle: &str) -> usize {
     let chars: Vec<char> = text.chars().collect();
     let n: Vec<char> = needle.chars().collect();
-    chars.windows(n.len()).position(|w| w == n).unwrap_or_else(|| panic!("{needle:?} not in {text:?}"))
+    chars
+        .windows(n.len())
+        .position(|w| w == n)
+        .unwrap_or_else(|| panic!("{needle:?} not in {text:?}"))
 }
 
 fn find_row(buf: &Buffer, needle: &str) -> u16 {
@@ -67,9 +76,20 @@ fn app_with(messages: &[&str]) -> App {
 fn test_canvas_has_top_and_side_padding() {
     let buf = render(&app_with(&["hello prose"]), 120, 40);
     let y = find_row(&buf, "hello prose");
-    assert!(y >= 4, "transcript must start below the header plus a pad row");
-    assert_eq!(first_col(&row(&buf, y)), PROSE_X as usize, "prose is inset from the border");
-    assert_eq!(buf[(CONTENT_X - 1, y)].symbol(), " ", "padding column stays empty");
+    assert!(
+        y >= 4,
+        "transcript must start below the header plus a pad row"
+    );
+    assert_eq!(
+        first_col(&row(&buf, y)),
+        PROSE_X as usize,
+        "prose is inset from the border"
+    );
+    assert_eq!(
+        buf[(CONTENT_X - 1, y)].symbol(),
+        " ",
+        "padding column stays empty"
+    );
 }
 
 #[test]
@@ -79,8 +99,13 @@ fn test_blank_row_separates_message_blocks() {
     let b = find_row(&buf, "second block");
     assert!(b > a + 1, "blocks must not be back to back");
     for y in (a + 1)..b {
-        let canvas: String = (CONTENT_X..87).map(|x| buf[(x, y)].symbol().to_string()).collect();
-        assert!(canvas.trim().is_empty(), "row {y} between blocks is not blank: {canvas:?}");
+        let canvas: String = (CONTENT_X..87)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect();
+        assert!(
+            canvas.trim().is_empty(),
+            "row {y} between blocks is not blank: {canvas:?}"
+        );
     }
 }
 
@@ -88,16 +113,33 @@ fn test_blank_row_separates_message_blocks() {
 fn test_composer_is_five_rows_with_inner_padding() {
     let buf = render(&app_with(&["some output"]), 120, 40);
     let y = find_row(&buf, "Message hex");
-    assert_eq!(col_of(&row(&buf, y), "> Message hex"), 7, "composer text has a 2-column inner pad");
-    assert_eq!(buf[(CONTENT_X, y - 2)].symbol(), "╭", "top border two rows above");
-    assert_eq!(buf[(CONTENT_X, y + 2)].symbol(), "╰", "bottom border two rows below");
+    assert_eq!(
+        col_of(&row(&buf, y), "> Message hex"),
+        7,
+        "composer text has a 2-column inner pad"
+    );
+    assert_eq!(
+        buf[(CONTENT_X, y - 2)].symbol(),
+        "╭",
+        "top border two rows above"
+    );
+    assert_eq!(
+        buf[(CONTENT_X, y + 2)].symbol(),
+        "╰",
+        "bottom border two rows below"
+    );
     assert_eq!(buf[(CONTENT_X, y - 1)].symbol(), "│");
     assert_eq!(buf[(CONTENT_X, y + 1)].symbol(), "│");
     let box_right = (CONTENT_X..buf.area.width)
         .find(|x| buf[(*x, y - 2)].symbol() == "╮")
         .expect("composer top-right corner");
-    let inner: String = (CONTENT_X + 1..box_right).map(|x| buf[(x, y - 1)].symbol().to_string()).collect();
-    assert!(inner.trim().is_empty(), "row above the prompt is padding, not text");
+    let inner: String = (CONTENT_X + 1..box_right)
+        .map(|x| buf[(x, y - 1)].symbol().to_string())
+        .collect();
+    assert!(
+        inner.trim().is_empty(),
+        "row above the prompt is padding, not text"
+    );
 }
 
 #[test]
@@ -106,10 +148,16 @@ fn test_footer_is_inset_and_does_not_collide() {
     let y = find_row(&buf, "agent ·");
     assert_eq!(first_col(&row(&buf, y)), CONTENT_X as usize);
     let text = row(&buf, y);
-    assert!(text.contains("esc interrupt"), "hints still fit at 120 columns");
+    assert!(
+        text.contains("esc interrupt"),
+        "hints still fit at 120 columns"
+    );
     let mode_at = text.find("agent").unwrap();
     let hints_at = text.find("esc interrupt").unwrap();
-    assert!(hints_at > mode_at + 10, "left telemetry and right hints must not overlap");
+    assert!(
+        hints_at > mode_at + 10,
+        "left telemetry and right hints must not overlap"
+    );
 }
 
 #[test]
@@ -122,14 +170,24 @@ fn test_narrow_terminal_drops_the_rail_and_truncates_the_header() {
     let header = row(&buf, 1);
     assert!(header.contains("hex"), "header: {header}");
     assert!(header.contains("main"), "branch kept: {header}");
-    assert!(header.contains('…'), "long path is truncated, not overlapped: {header}");
+    assert!(
+        header.contains('…'),
+        "long path is truncated, not overlapped: {header}"
+    );
     assert_eq!(col_of(&header, "hex"), 4, "header is padded too");
 
     // No rail divider inside the canvas: the transcript owns the full width.
     let y = find_row(&buf, "narrow output");
     let text = row(&buf, y);
-    let interior: String = text.chars().skip(1).take(text.chars().count() - 2).collect();
-    assert!(!interior.contains('│'), "rail must be dropped at 60 columns: {text}");
+    let interior: String = text
+        .chars()
+        .skip(1)
+        .take(text.chars().count() - 2)
+        .collect();
+    assert!(
+        !interior.contains('│'),
+        "rail must be dropped at 60 columns: {text}"
+    );
     assert_eq!(first_col(&text), PROSE_X as usize);
 }
 
@@ -138,18 +196,19 @@ fn test_tool_rows_keep_their_indent_and_gain_a_gap() {
     let mut app = App::new("proj", "test-model", "apfs_clone");
     app.screen_state = ScreenState::Session;
     app.add_assistant_message("before the tool");
-    app.dialogue_items.push(hex_tui::app::DialogueItem::ToolCall(
-        hex_tui::app::ToolCallItem {
-            id: "tc1".to_string(),
-            tool: "bash".to_string(),
-            args: "cargo test".to_string(),
-            result: Some("line one\nline two".to_string()),
-            duration_ms: Some(1200),
-            exit_status: Some("exit 0".to_string()),
-            collapsed: false,
-            started_at: None,
-        },
-    ));
+    app.dialogue_items
+        .push(hex_tui::app::DialogueItem::ToolCall(
+            hex_tui::app::ToolCallItem {
+                id: "tc1".to_string(),
+                tool: "bash".to_string(),
+                args: "cargo test".to_string(),
+                result: Some("line one\nline two".to_string()),
+                duration_ms: Some(1200),
+                exit_status: Some("exit 0".to_string()),
+                collapsed: false,
+                started_at: None,
+            },
+        ));
     app.add_assistant_message("after the tool");
     app.dialogue_scroll = 0;
 
@@ -160,9 +219,15 @@ fn test_tool_rows_keep_their_indent_and_gain_a_gap() {
     let after = find_row(&buf, "after the tool");
 
     assert!(tool > before + 1, "gap before the tool row");
-    assert_eq!(first_col(&row(&buf, find_row(&buf, "line one"))), 12, "tool output aligns under the indented action");
+    assert_eq!(
+        first_col(&row(&buf, find_row(&buf, "line one"))),
+        12,
+        "tool output aligns under the indented action"
+    );
     assert!(after > result + 1, "gap after the tool result");
-    let between: String = (CONTENT_X..87).map(|x| buf[(x, result + 1)].symbol().to_string()).collect();
+    let between: String = (CONTENT_X..87)
+        .map(|x| buf[(x, result + 1)].symbol().to_string())
+        .collect();
     assert!(between.trim().is_empty(), "the gap row is really blank");
 }
 
@@ -188,11 +253,20 @@ fn test_consecutive_tools_form_an_indented_tree_separate_from_prose() {
         assert_eq!(buf[(CONTENT_X + 4, first)].symbol(), "├");
         assert_eq!(buf[(CONTENT_X + 4, last)].symbol(), "└");
         for y in [first, last] {
-            assert_eq!(buf[(CONTENT_X + 4, y)].fg, HexTheme::truecolor().accent_blue);
+            assert_eq!(
+                buf[(CONTENT_X + 4, y)].fg,
+                HexTheme::truecolor().accent_blue
+            );
         }
-        assert_eq!(col_of(&row(&buf, first), "list_files"), (CONTENT_X + 8) as usize);
+        assert_eq!(
+            col_of(&row(&buf, first), "list_files"),
+            (CONTENT_X + 8) as usize
+        );
         assert_eq!(first_col(&row(&buf, answer)), PROSE_X as usize);
-        assert!(!row(&buf, answer - 1).contains("HEX"), "no assistant-name header");
+        assert!(
+            !row(&buf, answer - 1).contains("HEX"),
+            "no assistant-name header"
+        );
     }
 }
 
@@ -216,8 +290,14 @@ fn test_tool_tree_stops_at_messages_and_indents_expanded_results() {
     let last = find_row(&buf, "query_graphify");
     let second_group = find_row(&buf, "search_files");
     assert_eq!(buf[(CONTENT_X + 4, expanded)].symbol(), "│");
-    assert_eq!(buf[(CONTENT_X + 4, expanded)].fg, HexTheme::truecolor().accent_blue);
-    assert_eq!(col_of(&row(&buf, expanded), "expanded output"), (CONTENT_X + 8) as usize);
+    assert_eq!(
+        buf[(CONTENT_X + 4, expanded)].fg,
+        HexTheme::truecolor().accent_blue
+    );
+    assert_eq!(
+        col_of(&row(&buf, expanded), "expanded output"),
+        (CONTENT_X + 8) as usize
+    );
     assert_eq!(last, expanded + 1);
     assert_eq!(buf[(CONTENT_X + 4, last)].symbol(), "└");
     assert_eq!(buf[(CONTENT_X + 4, second_group)].symbol(), "└");

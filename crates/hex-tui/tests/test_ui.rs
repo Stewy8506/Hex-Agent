@@ -32,7 +32,10 @@ fn recalled_unicode_history_keeps_character_cursor_indices() {
 
 #[test]
 fn multiline_composer_renders_on_both_active_screens() {
-    for screen in [hex_tui::app::ScreenState::Start, hex_tui::app::ScreenState::Session] {
+    for screen in [
+        hex_tui::app::ScreenState::Start,
+        hex_tui::app::ScreenState::Session,
+    ] {
         let mut app = App::new("p", "m", "cow");
         app.switch_screen(screen);
         app.insert_text("line-one\n世界line-two");
@@ -40,10 +43,20 @@ fn multiline_composer_renders_on_both_active_screens() {
         terminal.draw(|f| ui::draw(f, &app)).unwrap();
         let buffer = terminal.backend().buffer();
         let rows: Vec<String> = (0..buffer.area.height)
-            .map(|y| (0..buffer.area.width).map(|x| buffer[(x, y)].symbol()).collect())
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect()
+            })
             .collect();
-        let first = rows.iter().position(|row| row.contains("line-one")).unwrap();
-        let second = rows.iter().position(|row| row.contains("line-two")).unwrap();
+        let first = rows
+            .iter()
+            .position(|row| row.contains("line-one"))
+            .unwrap();
+        let second = rows
+            .iter()
+            .position(|row| row.contains("line-two"))
+            .unwrap();
         assert_eq!(second, first + 1);
     }
 }
@@ -205,9 +218,12 @@ fn test_palette_fuzzy_ranking_and_subsequence() {
     app.open_palette();
 
     assert_eq!(app.palette_results().len(), app.palette_items.len());
-    let navigation: Vec<_> = app.palette_items.iter()
+    let navigation: Vec<_> = app
+        .palette_items
+        .iter()
         .filter(|item| !item.command.starts_with('/'))
-        .map(|item| item.command.as_str()).collect();
+        .map(|item| item.command.as_str())
+        .collect();
     assert_eq!(navigation, ["session:switch", "sidebar:settings"]);
     assert_eq!(
         app.palette_items.len(),
@@ -238,8 +254,7 @@ fn test_palette_fuzzy_ranking_and_subsequence() {
     let results = app.palette_results();
     assert!(!results.is_empty(), "Results must not be empty for 'mem'");
     assert_eq!(
-        app.palette_items[results[0].item_index].command,
-        "/memory",
+        app.palette_items[results[0].item_index].command, "/memory",
         "'/memory' must be ranked first before subsequence matches"
     );
     assert!(
@@ -321,10 +336,16 @@ fn test_light_terminal_skin_selection_and_rendering() {
     let content = format!("{:?}", buffer);
 
     assert!(
-        content.contains("███") || content.contains("█ █ █▀▀ ▀▄▀") || content.contains("hex") || content.contains("HEX"),
+        content.contains("███")
+            || content.contains("█ █ █▀▀ ▀▄▀")
+            || content.contains("hex")
+            || content.contains("HEX"),
         "Buffer must contain HEX banner under light skin"
     );
-    assert!(content.contains('>') || content.contains('❯'), "Buffer must contain light skin prompt symbol");
+    assert!(
+        content.contains('>') || content.contains('❯'),
+        "Buffer must contain light skin prompt symbol"
+    );
 }
 
 #[test]

@@ -32,7 +32,11 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
     for y in area.top()..area.bottom() {
         for x in area.left()..area.right() {
             let cell = &mut buf[(x, y)];
-            cell.set_style(Style::default().fg(theme.text_extra_dim).bg(theme.canvas_bg));
+            cell.set_style(
+                Style::default()
+                    .fg(theme.text_extra_dim)
+                    .bg(theme.canvas_bg),
+            );
         }
     }
 
@@ -96,11 +100,18 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
         Span::styled("> ", Style::default().fg(theme.text_dim)),
         Span::styled(
             app.palette_query.as_str(),
-            Style::default().fg(theme.text_bright).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.text_bright)
+                .add_modifier(Modifier::BOLD),
         ),
         cursor_span,
     ]);
-    buf.set_line(chunks[0].x + 1, chunks[0].y, &search_line, chunks[0].width.saturating_sub(2));
+    buf.set_line(
+        chunks[0].x + 1,
+        chunks[0].y,
+        &search_line,
+        chunks[0].width.saturating_sub(2),
+    );
 
     draw_rule(buf, chunks[1], theme.border_low);
 
@@ -127,7 +138,12 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
                     *category,
                     Style::default().fg(theme.text_extra_dim),
                 ));
-                buf.set_line(results_area.x + 1, current_y, &header, results_area.width.saturating_sub(2));
+                buf.set_line(
+                    results_area.x + 1,
+                    current_y,
+                    &header,
+                    results_area.width.saturating_sub(2),
+                );
                 current_y += 1;
                 continue;
             }
@@ -137,7 +153,11 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
         let item = &app.palette_items[m.item_index];
 
         let is_selected = idx == app.selected_palette_index;
-        let row_bg = if is_selected { theme.selection_bg } else { theme.card_bg };
+        let row_bg = if is_selected {
+            theme.selection_bg
+        } else {
+            theme.card_bg
+        };
         for x in results_area.left()..results_area.right() {
             buf[(x, current_y)].set_bg(row_bg);
         }
@@ -165,9 +185,20 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
         } else {
             Span::styled("  ", Style::default().bg(row_bg))
         }];
-        spans.extend(highlight(&shown, &m.title_matched, theme, row_bg, theme.text_muted));
+        spans.extend(highlight(
+            &shown,
+            &m.title_matched,
+            theme,
+            row_bg,
+            theme.text_muted,
+        ));
 
-        buf.set_line(results_area.x, current_y, &Line::from(spans), results_area.width);
+        buf.set_line(
+            results_area.x,
+            current_y,
+            &Line::from(spans),
+            results_area.width,
+        );
         current_y += 1;
     }
 
@@ -176,7 +207,12 @@ pub fn render(app: &App, theme: &HexTheme, anim: &AnimationState, area: Rect, bu
             "no matching command",
             Style::default().fg(theme.text_extra_dim),
         ));
-        buf.set_line(results_area.x + 1, results_area.y, &empty, results_area.width.saturating_sub(2));
+        buf.set_line(
+            results_area.x + 1,
+            results_area.y,
+            &empty,
+            results_area.width.saturating_sub(2),
+        );
     }
 
     draw_rule(buf, chunks[3], theme.border_low);
@@ -220,7 +256,10 @@ fn highlight(
     for (i, c) in chars.iter().enumerate() {
         let is_match = matched.contains(&i);
         let style = if is_match {
-            Style::default().fg(theme.text_bright).bg(bg).add_modifier(Modifier::BOLD)
+            Style::default()
+                .fg(theme.text_bright)
+                .bg(bg)
+                .add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(base_fg).bg(bg)
         };

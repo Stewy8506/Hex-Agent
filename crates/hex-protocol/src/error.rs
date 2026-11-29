@@ -1,7 +1,7 @@
 //! Error types for ACP client and protocol communication.
 
-use thiserror::Error;
 use crate::models::{JsonRpcError, JSONRPC_CONFIG_REVISION_CONFLICT};
+use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum AcpError {
@@ -40,11 +40,9 @@ impl AcpError {
 
     pub fn config_revision_conflict_revision(&self) -> Option<&str> {
         match self {
-            Self::Rpc(error) if error.code == JSONRPC_CONFIG_REVISION_CONFLICT => error
-                .data
-                .as_ref()?
-                .get("actualRevision")?
-                .as_str(),
+            Self::Rpc(error) if error.code == JSONRPC_CONFIG_REVISION_CONFLICT => {
+                error.data.as_ref()?.get("actualRevision")?.as_str()
+            }
             _ => None,
         }
     }

@@ -124,32 +124,53 @@ fn giant_unicode_and_streaming_reconstruct_exactly_without_display_markers() {
 fn canonical_final_replaces_only_current_turn_and_retains_both_full_archive_versions() {
     let workspace = Workspace::new();
     let mut app = workspace.app("canonical");
-    for _ in 0..600 { app.add_assistant_message(&"old".repeat(1400)); }
+    for _ in 0..600 {
+        app.add_assistant_message(&"old".repeat(1400));
+    }
     app.active_prompt_id = Some(1);
     app.is_busy = true;
     app.add_user_message("current prompt");
     let draft = "draft 世界😀".repeat(16_000);
-    let draft_id = app.transcript_store.as_ref().unwrap().total_count().unwrap();
+    let draft_id = app
+        .transcript_store
+        .as_ref()
+        .unwrap()
+        .total_count()
+        .unwrap();
     app.append_assistant_delta(&draft);
-    for _ in 0..600 { app.add_system_message(&"interleaved".repeat(420)); }
+    for _ in 0..600 {
+        app.add_system_message(&"interleaved".repeat(420));
+    }
     app.append_assistant_delta("draft ending");
-    assert_eq!(reconstruct(app.transcript_store.as_ref().unwrap(), draft_id), format!("{draft}draft ending"));
+    assert_eq!(
+        reconstruct(app.transcript_store.as_ref().unwrap(), draft_id),
+        format!("{draft}draft ending")
+    );
     let canonical = "correct 世界😀".repeat(20_000);
     let first: String = canonical.chars().take(4096).collect();
-    let final_id = app.transcript_store.as_ref().unwrap().total_count().unwrap();
+    let final_id = app
+        .transcript_store
+        .as_ref()
+        .unwrap()
+        .total_count()
+        .unwrap();
     app.replace_active_response(&first);
     assert_ne!(draft_id, final_id);
     let mut offset = first.len();
     while offset < canonical.len() {
         let mut end = (offset + 4096).min(canonical.len());
-        while !canonical.is_char_boundary(end) { end -= 1; }
+        while !canonical.is_char_boundary(end) {
+            end -= 1;
+        }
         app.append_assistant_delta(&canonical[offset..end]);
         offset = end;
         assert!(app.transcript_error.is_none());
         assert!(app.resident_transcript_bytes() <= TRANSCRIPT_BUDGET);
     }
     let index = app.active_assistant_index.unwrap();
-    assert!(matches!(&app.dialogue_items[index], DialogueItem::Message(m) if m.content.ends_with("世界😀") && m.content.len() <= MESSAGE_DISPLAY_BYTES));
+    assert!(
+        matches!(&app.dialogue_items[index], DialogueItem::Message(m) if m.content.ends_with("世界😀") && m.content.len() <= MESSAGE_DISPLAY_BYTES)
+    );
     app.active_prompt_id = None;
     app.active_assistant_index = None;
     app.is_busy = false;
@@ -174,7 +195,10 @@ fn failed_final_archive_keeps_canonical_text_resident_and_original_stream_recove
     app.replace_active_response(&canonical);
     assert!(app.transcript_error.is_some());
     assert_eq!(displayed(&app), canonical);
-    assert_eq!(reconstruct(app.transcript_store.as_ref().unwrap(), next - 1), draft);
+    assert_eq!(
+        reconstruct(app.transcript_store.as_ref().unwrap(), next - 1),
+        draft
+    );
     assert!(app.flush_transcript().is_err());
 }
 
@@ -267,10 +291,7 @@ fn metadata_failure_does_not_shorten_and_stream_failure_keeps_new_delta() {
     assert!(app.transcript_error.is_some());
     assert!(displayed(&app).ends_with(&delta));
     assert!(displayed(&app).len() > MESSAGE_DISPLAY_BYTES);
-    assert_eq!(
-        std::fs::read_to_string(moved).unwrap(),
-        original
-    );
+    assert_eq!(std::fs::read_to_string(moved).unwrap(), original);
 }
 
 #[test]

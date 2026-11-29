@@ -1,7 +1,7 @@
 //! Strongly typed ACP JSON-RPC 2.0 protocol models for HEX Agent.
 
-use std::fmt;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 // ---------------------------------------------------------------------------
 // JSON-RPC 2.0 Core Types
@@ -77,7 +77,11 @@ pub struct JsonRpcRequest {
 }
 
 impl JsonRpcRequest {
-    pub fn new(id: impl Into<RequestId>, method: impl Into<String>, params: Option<serde_json::Value>) -> Self {
+    pub fn new(
+        id: impl Into<RequestId>,
+        method: impl Into<String>,
+        params: Option<serde_json::Value>,
+    ) -> Self {
         Self {
             jsonrpc: "2.0".to_string(),
             id: Some(id.into()),
@@ -230,10 +234,13 @@ pub struct Message {
 }
 
 fn default_id() -> String {
-    format!("msg_{}", std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis())
+    format!(
+        "msg_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+    )
 }
 
 impl Message {
@@ -500,7 +507,10 @@ impl InitializeResponse {
     }
 
     pub fn supports_feature(&self, feature: &str) -> bool {
-        self.capabilities.features.iter().any(|item| item == feature)
+        self.capabilities
+            .features
+            .iter()
+            .any(|item| item == feature)
     }
 }
 
@@ -2154,7 +2164,8 @@ mod tests {
         let event: TeamEvent = serde_json::from_value(serde_json::json!({
             "kind": "team/turn_committed", "team_id": "team_1", "project_session_id": "proj_1",
             "host_epoch": 2, "turn_seq": 4, "author_device_record_id": "dev_b"
-        })).unwrap();
+        }))
+        .unwrap();
         assert_eq!(event.turn_seq, Some(4));
         assert_eq!(event.team_id.as_deref(), Some("team_1"));
         assert_eq!(event.author_device_record_id.as_deref(), Some("dev_b"));
@@ -2397,8 +2408,14 @@ mod tests {
 
         assert_eq!(response.providers.len(), 1);
         let provider = &response.providers[0];
-        assert_eq!(provider.credential_env_var.as_deref(), Some("ANTHROPIC_API_KEY"));
-        assert_eq!(provider.credential_source, ProviderCredentialSource::CredentialsFile);
+        assert_eq!(
+            provider.credential_env_var.as_deref(),
+            Some("ANTHROPIC_API_KEY")
+        );
+        assert_eq!(
+            provider.credential_source,
+            ProviderCredentialSource::CredentialsFile
+        );
         assert!(provider.credential_configured);
         assert!(provider.credential_writable);
         let serialized = serde_json::to_value(&response).unwrap();

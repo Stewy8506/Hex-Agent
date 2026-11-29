@@ -74,9 +74,17 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
 
                     lines.push(Line::from(vec![
                         Span::styled("╭─ ", Style::default().fg(skin.accent)),
-                        Span::styled("❯ You ", Style::default().fg(skin.accent).add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            "❯ You ",
+                            Style::default()
+                                .fg(skin.accent)
+                                .add_modifier(Modifier::BOLD),
+                        ),
                         Span::styled("─".repeat(dash_count), Style::default().fg(skin.accent)),
-                        Span::styled(format!(" {} ", msg.timestamp), Style::default().fg(skin.muted)),
+                        Span::styled(
+                            format!(" {} ", msg.timestamp),
+                            Style::default().fg(skin.muted),
+                        ),
                         Span::styled("─╮", Style::default().fg(skin.accent)),
                     ]));
 
@@ -87,7 +95,12 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                         let pad = inner_width.saturating_sub(wlen);
                         lines.push(Line::from(vec![
                             Span::styled("│ ", Style::default().fg(skin.accent)),
-                            Span::styled(wline, Style::default().fg(skin.heading).add_modifier(Modifier::BOLD)),
+                            Span::styled(
+                                wline,
+                                Style::default()
+                                    .fg(skin.heading)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
                             Span::raw(" ".repeat(pad)),
                             Span::styled(" │", Style::default().fg(skin.accent)),
                         ]));
@@ -114,10 +127,23 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
 
                     lines.push(Line::from(vec![
                         Span::styled("╭─ ", Style::default().fg(card_border)),
-                        Span::styled("⬢ ", Style::default().fg(skin.accent).add_modifier(Modifier::BOLD)),
-                        Span::styled(format!("{} ", app.agent_name), Style::default().fg(skin.heading).add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            "⬢ ",
+                            Style::default()
+                                .fg(skin.accent)
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(
+                            format!("{} ", app.agent_name),
+                            Style::default()
+                                .fg(skin.heading)
+                                .add_modifier(Modifier::BOLD),
+                        ),
                         Span::styled("─".repeat(dash_count), Style::default().fg(card_border)),
-                        Span::styled(format!(" {} ", msg.timestamp), Style::default().fg(skin.muted)),
+                        Span::styled(
+                            format!(" {} ", msg.timestamp),
+                            Style::default().fg(skin.muted),
+                        ),
                         Span::styled("─╮", Style::default().fg(card_border)),
                     ]));
 
@@ -127,7 +153,11 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                     let num_raw_lines = raw_lines.len();
 
                     if num_raw_lines == 0 && is_streaming_assistant {
-                        let cursor_char = if (app.animation_frame / 8) % 2 == 0 { "▍" } else { " " };
+                        let cursor_char = if (app.animation_frame / 8) % 2 == 0 {
+                            "▍"
+                        } else {
+                            " "
+                        };
                         let pad = inner_width.saturating_sub(1);
                         lines.push(Line::from(vec![
                             Span::styled("│ ", Style::default().fg(card_border)),
@@ -144,10 +174,15 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                                 in_code_block = !in_code_block;
                                 if in_code_block {
                                     let lang = trimmed.trim_start_matches('`').trim();
-                                    let tag = if lang.is_empty() { "[code]".to_string() } else { format!("[{}]", lang) };
+                                    let tag = if lang.is_empty() {
+                                        "[code]".to_string()
+                                    } else {
+                                        format!("[{}]", lang)
+                                    };
                                     let tag_len = tag.chars().count() + 4;
                                     let dash_len = inner_width.saturating_sub(tag_len + 1).max(2);
-                                    let code_header = format!("┌─ {} {}┐", tag, "─".repeat(dash_len));
+                                    let code_header =
+                                        format!("┌─ {} {}┐", tag, "─".repeat(dash_len));
                                     let clen = code_header.chars().count();
                                     let pad = inner_width.saturating_sub(clen);
                                     lines.push(Line::from(vec![
@@ -157,7 +192,8 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                                         Span::styled(" │", Style::default().fg(card_border)),
                                     ]));
                                 } else {
-                                    let code_footer = format!("└{}┘", "─".repeat(inner_width.saturating_sub(2)));
+                                    let code_footer =
+                                        format!("└{}┘", "─".repeat(inner_width.saturating_sub(2)));
                                     let clen = code_footer.chars().count();
                                     let pad = inner_width.saturating_sub(clen);
                                     lines.push(Line::from(vec![
@@ -176,7 +212,10 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                                 lines.push(Line::from(vec![
                                     Span::styled("│ ", Style::default().fg(card_border)),
                                     Span::styled("│ ", Style::default().fg(skin.muted)),
-                                    Span::styled(raw_line.to_string(), Style::default().fg(skin.accent)),
+                                    Span::styled(
+                                        raw_line.to_string(),
+                                        Style::default().fg(skin.accent),
+                                    ),
                                     Span::raw(" ".repeat(code_pad)),
                                     Span::styled(" │", Style::default().fg(skin.muted)),
                                     Span::styled(" │", Style::default().fg(card_border)),
@@ -194,17 +233,49 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                             }
 
                             // Headings and lists
-                            let (prefix_spans, content_to_parse, indent) = if trimmed.starts_with("### ") {
-                                (vec![Span::styled("● ", Style::default().fg(skin.heading).add_modifier(Modifier::BOLD))], trimmed[4..].trim(), 2)
-                            } else if trimmed.starts_with("## ") {
-                                (vec![Span::styled("◆ ", Style::default().fg(skin.accent).add_modifier(Modifier::BOLD))], trimmed[3..].trim(), 2)
-                            } else if trimmed.starts_with("# ") {
-                                (vec![Span::styled("■ ", Style::default().fg(skin.heading).add_modifier(Modifier::BOLD))], trimmed[2..].trim(), 2)
-                            } else if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
-                                (vec![Span::styled("• ", Style::default().fg(skin.accent))], trimmed[2..].trim(), 2)
-                            } else {
-                                (Vec::new(), *raw_line, 0)
-                            };
+                            let (prefix_spans, content_to_parse, indent) =
+                                if trimmed.starts_with("### ") {
+                                    (
+                                        vec![Span::styled(
+                                            "● ",
+                                            Style::default()
+                                                .fg(skin.heading)
+                                                .add_modifier(Modifier::BOLD),
+                                        )],
+                                        trimmed[4..].trim(),
+                                        2,
+                                    )
+                                } else if trimmed.starts_with("## ") {
+                                    (
+                                        vec![Span::styled(
+                                            "◆ ",
+                                            Style::default()
+                                                .fg(skin.accent)
+                                                .add_modifier(Modifier::BOLD),
+                                        )],
+                                        trimmed[3..].trim(),
+                                        2,
+                                    )
+                                } else if trimmed.starts_with("# ") {
+                                    (
+                                        vec![Span::styled(
+                                            "■ ",
+                                            Style::default()
+                                                .fg(skin.heading)
+                                                .add_modifier(Modifier::BOLD),
+                                        )],
+                                        trimmed[2..].trim(),
+                                        2,
+                                    )
+                                } else if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+                                    (
+                                        vec![Span::styled("• ", Style::default().fg(skin.accent))],
+                                        trimmed[2..].trim(),
+                                        2,
+                                    )
+                                } else {
+                                    (Vec::new(), *raw_line, 0)
+                                };
 
                             let mut parsed_spans = prefix_spans;
                             parsed_spans.extend(parse_inline_spans(content_to_parse, &skin));
@@ -213,20 +284,31 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                             let num_rows = wrapped_rows.len();
 
                             for (row_idx, mut row) in wrapped_rows.into_iter().enumerate() {
-                                if is_last_line && row_idx == num_rows - 1 && is_streaming_assistant {
-                                    let cursor_char = if (app.animation_frame / 8) % 2 == 0 { "▍" } else { " " };
-                                    row.push(Span::styled(cursor_char, Style::default().fg(skin.accent)));
+                                if is_last_line && row_idx == num_rows - 1 && is_streaming_assistant
+                                {
+                                    let cursor_char = if (app.animation_frame / 8) % 2 == 0 {
+                                        "▍"
+                                    } else {
+                                        " "
+                                    };
+                                    row.push(Span::styled(
+                                        cursor_char,
+                                        Style::default().fg(skin.accent),
+                                    ));
                                 }
 
-                                let rlen: usize = row.iter().map(|s| s.content.chars().count()).sum();
+                                let rlen: usize =
+                                    row.iter().map(|s| s.content.chars().count()).sum();
                                 let pad = inner_width.saturating_sub(rlen);
 
-                                let mut line_spans = vec![Span::styled("│ ", Style::default().fg(card_border))];
+                                let mut line_spans =
+                                    vec![Span::styled("│ ", Style::default().fg(card_border))];
                                 line_spans.extend(row);
                                 if pad > 0 {
                                     line_spans.push(Span::raw(" ".repeat(pad)));
                                 }
-                                line_spans.push(Span::styled(" │", Style::default().fg(card_border)));
+                                line_spans
+                                    .push(Span::styled(" │", Style::default().fg(card_border)));
                                 lines.push(Line::from(line_spans));
                             }
                         }
@@ -242,7 +324,9 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                 }
 
                 // System / Tool message
-                if msg.content.starts_with("Available Skills") || msg.content.starts_with("Available Tools") {
+                if msg.content.starts_with("Available Skills")
+                    || msg.content.starts_with("Available Tools")
+                {
                     for (line_idx, raw_line) in msg.content.lines().enumerate() {
                         let trimmed = raw_line.trim();
                         if trimmed.is_empty() {
@@ -254,7 +338,9 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                                 Span::raw("  "),
                                 Span::styled(
                                     trimmed.to_string(),
-                                    Style::default().fg(skin.heading).add_modifier(Modifier::BOLD),
+                                    Style::default()
+                                        .fg(skin.heading)
+                                        .add_modifier(Modifier::BOLD),
                                 ),
                             ]));
                             continue;
@@ -266,7 +352,9 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                                 Span::raw("  "),
                                 Span::styled(
                                     format!("{}: ", cat.trim()),
-                                    Style::default().fg(skin.category).add_modifier(Modifier::BOLD),
+                                    Style::default()
+                                        .fg(skin.category)
+                                        .add_modifier(Modifier::BOLD),
                                 ),
                             ];
                             if let Some(more_pos) = items.find(", +") {
@@ -299,9 +387,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                 let (badge_text, badge_style) = match msg.role {
                     Role::System => (
                         "◈ System  ",
-                        Style::default()
-                            .fg(skin.muted)
-                            .add_modifier(Modifier::BOLD),
+                        Style::default().fg(skin.muted).add_modifier(Modifier::BOLD),
                     ),
                     Role::Tool => (
                         "▶ Tool  ",
@@ -309,10 +395,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                             .fg(skin.category)
                             .add_modifier(Modifier::BOLD),
                     ),
-                    _ => (
-                        "◈ ",
-                        Style::default().fg(skin.muted),
-                    ),
+                    _ => ("◈ ", Style::default().fg(skin.muted)),
                 };
 
                 let header_line = Line::from(vec![
@@ -329,7 +412,11 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
 
                 if num_raw_lines == 0 {
                     if is_streaming_assistant {
-                        let cursor_char = if (app.animation_frame / 8) % 2 == 0 { "▍" } else { " " };
+                        let cursor_char = if (app.animation_frame / 8) % 2 == 0 {
+                            "▍"
+                        } else {
+                            " "
+                        };
                         lines.push(Line::from(vec![
                             Span::raw("  "),
                             Span::styled(cursor_char, Style::default().fg(skin.accent)),
@@ -340,7 +427,11 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                         let mut spans = vec![Span::raw("  ")];
                         spans.extend(parse_inline_spans(raw_line, &skin));
                         if is_streaming_assistant && line_i == num_raw_lines - 1 {
-                            let cursor_char = if (app.animation_frame / 8) % 2 == 0 { "▍" } else { " " };
+                            let cursor_char = if (app.animation_frame / 8) % 2 == 0 {
+                                "▍"
+                            } else {
+                                " "
+                            };
                             spans.push(Span::styled(cursor_char, Style::default().fg(skin.accent)));
                         }
                         lines.push(Line::from(spans));
@@ -358,11 +449,15 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                     ),
                     Some("RUNNING") => (
                         spin_char,
-                        Style::default().fg(skin.accent).add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(skin.accent)
+                            .add_modifier(Modifier::BOLD),
                     ),
                     _ => (
                         "✔",
-                        Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(Color::Green)
+                            .add_modifier(Modifier::BOLD),
                     ),
                 };
                 let formatted_args = format_tool_args(&tc.args);
@@ -408,7 +503,11 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                                 Span::styled("  │  └─ ", Style::default().fg(skin.muted)),
                                 Span::styled(
                                     res_line,
-                                    Style::default().fg(if is_err { Color::Red } else { skin.text }),
+                                    Style::default().fg(if is_err {
+                                        Color::Red
+                                    } else {
+                                        skin.text
+                                    }),
                                 ),
                             ]));
                         }
@@ -442,13 +541,23 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             };
 
             let elapsed_str = crate::app::fmt_elapsed(
-                app.busy_started_at.map(|t| t.elapsed()).unwrap_or_default()
+                app.busy_started_at.map(|t| t.elapsed()).unwrap_or_default(),
             );
 
             lines.push(Line::from(vec![
                 Span::styled("  ╰─ ", Style::default().fg(skin.muted)),
-                Span::styled(format!("{} ", spin_char), Style::default().fg(skin.accent).add_modifier(Modifier::BOLD)),
-                Span::styled(format!("{:<13}", display_text), Style::default().fg(skin.heading).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    format!("{} ", spin_char),
+                    Style::default()
+                        .fg(skin.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!("{:<13}", display_text),
+                    Style::default()
+                        .fg(skin.heading)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::styled("· ", Style::default().fg(skin.muted)),
                 Span::styled(elapsed_str, Style::default().fg(skin.muted)),
             ]));
@@ -502,12 +611,18 @@ fn style_splash_text(splash: &str, s: &Skin, _area_width: u16) -> Vec<Line<'stat
                 let tip = &rest[pos + 3..];
                 out.push(Line::from(vec![
                     Span::raw(prefix),
-                    Span::styled(tag.to_string(), Style::default().fg(s.category).add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        tag.to_string(),
+                        Style::default().fg(s.category).add_modifier(Modifier::BOLD),
+                    ),
                     Span::styled(" · ", Style::default().fg(s.muted)),
                     Span::styled(tip.to_string(), Style::default().fg(s.muted)),
                 ]));
             } else {
-                out.push(Line::from(Span::styled(raw_line.to_string(), Style::default().fg(s.muted))));
+                out.push(Line::from(Span::styled(
+                    raw_line.to_string(),
+                    Style::default().fg(s.muted),
+                )));
             }
             continue;
         }
@@ -527,7 +642,10 @@ fn style_splash_text(splash: &str, s: &Skin, _area_width: u16) -> Vec<Line<'stat
             let prefix = " ".repeat(lead_spaces);
             out.push(Line::from(vec![
                 Span::raw(prefix),
-                Span::styled("anv.dev", Style::default().fg(s.category).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    "anv.dev",
+                    Style::default().fg(s.category).add_modifier(Modifier::BOLD),
+                ),
             ]));
             continue;
         }
@@ -559,7 +677,8 @@ fn style_splash_text(splash: &str, s: &Skin, _area_width: u16) -> Vec<Line<'stat
         // Style right workbench details part
         let r_trimmed = right_part.trim();
         if !r_trimmed.is_empty() {
-            if r_trimmed.contains("HEX Agent") || r_trimmed.contains("HEX Autonomous AI Workbench") {
+            if r_trimmed.contains("HEX Agent") || r_trimmed.contains("HEX Autonomous AI Workbench")
+            {
                 if let Some(pos) = right_part.find("  (upstream") {
                     spans.push(Span::styled(
                         right_part[..pos].to_string(),
@@ -575,7 +694,10 @@ fn style_splash_text(splash: &str, s: &Skin, _area_width: u16) -> Vec<Line<'stat
                         Style::default().fg(s.heading).add_modifier(Modifier::BOLD),
                     ));
                 }
-            } else if r_trimmed.contains(" · ") && !r_trimmed.contains("tools") && !r_trimmed.contains("skills") {
+            } else if r_trimmed.contains(" · ")
+                && !r_trimmed.contains("tools")
+                && !r_trimmed.contains("skills")
+            {
                 if let Some(pos) = right_part.find(" · ") {
                     spans.push(Span::styled(
                         right_part[..pos].to_string(),
@@ -589,7 +711,10 @@ fn style_splash_text(splash: &str, s: &Skin, _area_width: u16) -> Vec<Line<'stat
                 } else {
                     spans.push(Span::styled(right_part, Style::default().fg(s.text)));
                 }
-            } else if r_trimmed.starts_with("Available Tools") || r_trimmed.starts_with("Available Skills") || r_trimmed.starts_with("tools") {
+            } else if r_trimmed.starts_with("Available Tools")
+                || r_trimmed.starts_with("Available Skills")
+                || r_trimmed.starts_with("tools")
+            {
                 spans.push(Span::styled(
                     right_part,
                     Style::default().fg(s.heading).add_modifier(Modifier::BOLD),
@@ -647,14 +772,24 @@ fn render_hex_intro_fallback(app: &App, width: u16) -> Vec<Line<'static>> {
             Style::default().fg(s.heading).add_modifier(Modifier::BOLD),
         )));
         out.push(Line::from(vec![
-            Span::styled(format!("{} ", app.model_label()), Style::default().fg(s.accent).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                format!("{} ", app.model_label()),
+                Style::default().fg(s.accent).add_modifier(Modifier::BOLD),
+            ),
             Span::styled("· ", Style::default().fg(s.muted)),
-            Span::styled(app.provider_label().to_string(), Style::default().fg(s.category)),
+            Span::styled(
+                app.provider_label().to_string(),
+                Style::default().fg(s.category),
+            ),
         ]));
         out.push(Line::from(Span::styled(
-            format!("{} tools · {} skills",
-            app.tools_count.map_or_else(|| "?".to_string(), |n| n.to_string()),
-            app.skills_count.map_or_else(|| "?".to_string(), |n| n.to_string())),
+            format!(
+                "{} tools · {} skills",
+                app.tools_count
+                    .map_or_else(|| "?".to_string(), |n| n.to_string()),
+                app.skills_count
+                    .map_or_else(|| "?".to_string(), |n| n.to_string())
+            ),
             Style::default().fg(s.category).add_modifier(Modifier::BOLD),
         )));
         out.push(Line::raw(""));
@@ -663,7 +798,11 @@ fn render_hex_intro_fallback(app: &App, width: u16) -> Vec<Line<'static>> {
 
     let total_w = width as usize;
     let block_w = 34 + 4 + 60; // left_w (34) + gap (4) + right_w (60) = 98
-    let margin_l = if total_w > block_w { (total_w - block_w) / 2 } else { 2 };
+    let margin_l = if total_w > block_w {
+        (total_w - block_w) / 2
+    } else {
+        2
+    };
     let margin_str = " ".repeat(margin_l);
     let gap_str = "    "; // 4 spaces
 
@@ -672,7 +811,10 @@ fn render_hex_intro_fallback(app: &App, width: u16) -> Vec<Line<'static>> {
     out.push(Line::raw(""));
     out.push(Line::from(vec![
         Span::raw(format!("{}    ", margin_str)),
-        Span::styled("did you know", Style::default().fg(s.category).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            "did you know",
+            Style::default().fg(s.category).add_modifier(Modifier::BOLD),
+        ),
         Span::styled(" · ", Style::default().fg(s.muted)),
         Span::styled(tip.to_string(), Style::default().fg(s.muted)),
     ]));
@@ -680,77 +822,157 @@ fn render_hex_intro_fallback(app: &App, width: u16) -> Vec<Line<'static>> {
 
     // 2. Banner lines (centered)
     let banner_w = 77;
-    let banner_margin = if total_w > banner_w { (total_w - banner_w) / 2 } else { 0 };
+    let banner_margin = if total_w > banner_w {
+        (total_w - banner_w) / 2
+    } else {
+        0
+    };
     let b_margin_str = " ".repeat(banner_margin);
     for (i, row) in BANNER.iter().enumerate() {
         out.push(Line::from(vec![
             Span::raw(b_margin_str.clone()),
             Span::styled(
                 (*row).to_string(),
-                Style::default().fg(s.gradient[i]).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(s.gradient[i])
+                    .add_modifier(Modifier::BOLD),
             ),
         ]));
     }
 
     // 3. anv.dev (centered)
     let anv_str = "anv.dev";
-    let anv_margin = if total_w > anv_str.len() { (total_w - anv_str.len()) / 2 } else { 0 };
+    let anv_margin = if total_w > anv_str.len() {
+        (total_w - anv_str.len()) / 2
+    } else {
+        0
+    };
     out.push(Line::from(vec![
         Span::raw(" ".repeat(anv_margin)),
-        Span::styled(anv_str, Style::default().fg(s.category).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            anv_str,
+            Style::default().fg(s.category).add_modifier(Modifier::BOLD),
+        ),
     ]));
     out.push(Line::raw(""));
 
     // 4. Two-column body
     let mut right_lines: Vec<Line<'static>> = Vec::new();
     right_lines.push(Line::from(vec![
-        Span::styled("HEX Agent  v0.20.1", Style::default().fg(s.heading).add_modifier(Modifier::BOLD)),
-        Span::styled(format!("  (upstream {})", app.git_sha), Style::default().fg(s.muted)),
+        Span::styled(
+            "HEX Agent  v0.20.1",
+            Style::default().fg(s.heading).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("  (upstream {})", app.git_sha),
+            Style::default().fg(s.muted),
+        ),
     ]));
     right_lines.push(Line::from(vec![
-        Span::styled(format!("{} ", app.model_label()), Style::default().fg(s.accent).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            format!("{} ", app.model_label()),
+            Style::default().fg(s.accent).add_modifier(Modifier::BOLD),
+        ),
         Span::styled("· ", Style::default().fg(s.muted)),
-        Span::styled(app.provider_label().to_string(), Style::default().fg(s.category)),
+        Span::styled(
+            app.provider_label().to_string(),
+            Style::default().fg(s.category),
+        ),
     ]));
-    right_lines.push(Line::from(Span::styled(app.workspace_path.clone(), Style::default().fg(s.muted))));
-    right_lines.push(Line::from(Span::styled(format!("Session: {}", app.session_id), Style::default().fg(s.muted))));
+    right_lines.push(Line::from(Span::styled(
+        app.workspace_path.clone(),
+        Style::default().fg(s.muted),
+    )));
+    right_lines.push(Line::from(Span::styled(
+        format!("Session: {}", app.session_id),
+        Style::default().fg(s.muted),
+    )));
     right_lines.push(Line::raw(""));
-    right_lines.push(Line::from(Span::styled("Available Tools", Style::default().fg(s.heading).add_modifier(Modifier::BOLD))));
+    right_lines.push(Line::from(Span::styled(
+        "Available Tools",
+        Style::default().fg(s.heading).add_modifier(Modifier::BOLD),
+    )));
     right_lines.push(Line::from(vec![
-        Span::styled("  filesystem: ", Style::default().fg(s.category).add_modifier(Modifier::BOLD)),
-        Span::styled("list_files, patch, read_file, write_file", Style::default().fg(s.text)),
+        Span::styled(
+            "  filesystem: ",
+            Style::default().fg(s.category).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "list_files, patch, read_file, write_file",
+            Style::default().fg(s.text),
+        ),
     ]));
     right_lines.push(Line::from(vec![
-        Span::styled("  code-intelligence: ", Style::default().fg(s.category).add_modifier(Modifier::BOLD)),
-        Span::styled("lsp_definition, lsp_diagnostics, lsp_hover, lsp_references", Style::default().fg(s.text)),
+        Span::styled(
+            "  code-intelligence: ",
+            Style::default().fg(s.category).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "lsp_definition, lsp_diagnostics, lsp_hover, lsp_references",
+            Style::default().fg(s.text),
+        ),
         Span::styled(", +1 more", Style::default().fg(s.muted)),
     ]));
     right_lines.push(Line::from(vec![
-        Span::styled("  execution: ", Style::default().fg(s.category).add_modifier(Modifier::BOLD)),
-        Span::styled("code_kernel, process, terminal, run_tests", Style::default().fg(s.text)),
+        Span::styled(
+            "  execution: ",
+            Style::default().fg(s.category).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "code_kernel, process, terminal, run_tests",
+            Style::default().fg(s.text),
+        ),
     ]));
     right_lines.push(Line::from(vec![
-        Span::styled("  search: ", Style::default().fg(s.category).add_modifier(Modifier::BOLD)),
-        Span::styled("search_files, web_extract, web_search", Style::default().fg(s.text)),
+        Span::styled(
+            "  search: ",
+            Style::default().fg(s.category).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "search_files, web_extract, web_search",
+            Style::default().fg(s.text),
+        ),
     ]));
     right_lines.push(Line::from(vec![
-        Span::styled("  cognition: ", Style::default().fg(s.category).add_modifier(Modifier::BOLD)),
-        Span::styled("clarify, memory, session_search, todo", Style::default().fg(s.text)),
+        Span::styled(
+            "  cognition: ",
+            Style::default().fg(s.category).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "clarify, memory, session_search, todo",
+            Style::default().fg(s.text),
+        ),
     ]));
     right_lines.push(Line::from(vec![
-        Span::styled("  governance: ", Style::default().fg(s.category).add_modifier(Modifier::BOLD)),
-        Span::styled("modify_system_policy, git_push_remote", Style::default().fg(s.text)),
+        Span::styled(
+            "  governance: ",
+            Style::default().fg(s.category).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "modify_system_policy, git_push_remote",
+            Style::default().fg(s.text),
+        ),
     ]));
-    right_lines.push(Line::from(Span::styled("  +1 more categories", Style::default().fg(s.muted))));
+    right_lines.push(Line::from(Span::styled(
+        "  +1 more categories",
+        Style::default().fg(s.muted),
+    )));
     right_lines.push(Line::raw(""));
     right_lines.push(Line::from(Span::styled(
-        format!("{} tools · {} skills",
-            app.tools_count.map_or_else(|| "?".to_string(), |n| n.to_string()),
-            app.skills_count.map_or_else(|| "?".to_string(), |n| n.to_string())),
+        format!(
+            "{} tools · {} skills",
+            app.tools_count
+                .map_or_else(|| "?".to_string(), |n| n.to_string()),
+            app.skills_count
+                .map_or_else(|| "?".to_string(), |n| n.to_string())
+        ),
         Style::default().fg(s.category).add_modifier(Modifier::BOLD),
     )));
     right_lines.push(Line::raw(""));
-    right_lines.push(Line::from(Span::styled("type a message   /help for commands", Style::default().fg(s.muted))));
+    right_lines.push(Line::from(Span::styled(
+        "type a message   /help for commands",
+        Style::default().fg(s.muted),
+    )));
 
     let max_rows = EMBLEM_ART.len().max(right_lines.len());
     for r in 0..max_rows {
@@ -799,9 +1021,14 @@ fn parse_inline_spans(input: &str, skin: &Skin) -> Vec<Span<'static>> {
     while i < len {
         // Check for **bold**
         if i + 1 < len && chars[i] == '*' && chars[i + 1] == '*' {
-            if let Some(end) = (i + 2..len).find(|&j| j + 1 < len && chars[j] == '*' && chars[j + 1] == '*') {
+            if let Some(end) =
+                (i + 2..len).find(|&j| j + 1 < len && chars[j] == '*' && chars[j + 1] == '*')
+            {
                 if !current.is_empty() {
-                    spans.push(Span::styled(std::mem::take(&mut current), Style::default().fg(skin.text)));
+                    spans.push(Span::styled(
+                        std::mem::take(&mut current),
+                        Style::default().fg(skin.text),
+                    ));
                 }
                 let bold_text: String = chars[i + 2..end].iter().collect();
                 spans.push(Span::styled(
@@ -817,13 +1044,13 @@ fn parse_inline_spans(input: &str, skin: &Skin) -> Vec<Span<'static>> {
         if chars[i] == '`' {
             if let Some(end) = (i + 1..len).find(|&j| chars[j] == '`') {
                 if !current.is_empty() {
-                    spans.push(Span::styled(std::mem::take(&mut current), Style::default().fg(skin.text)));
+                    spans.push(Span::styled(
+                        std::mem::take(&mut current),
+                        Style::default().fg(skin.text),
+                    ));
                 }
                 let code_text: String = chars[i + 1..end].iter().collect();
-                spans.push(Span::styled(
-                    code_text,
-                    Style::default().fg(skin.accent),
-                ));
+                spans.push(Span::styled(code_text, Style::default().fg(skin.accent)));
                 i = end + 1;
                 continue;
             }
@@ -833,12 +1060,17 @@ fn parse_inline_spans(input: &str, skin: &Skin) -> Vec<Span<'static>> {
         if chars[i] == '*' {
             if let Some(end) = (i + 1..len).find(|&j| chars[j] == '*') {
                 if !current.is_empty() {
-                    spans.push(Span::styled(std::mem::take(&mut current), Style::default().fg(skin.text)));
+                    spans.push(Span::styled(
+                        std::mem::take(&mut current),
+                        Style::default().fg(skin.text),
+                    ));
                 }
                 let italic_text: String = chars[i + 1..end].iter().collect();
                 spans.push(Span::styled(
                     italic_text,
-                    Style::default().fg(skin.text).add_modifier(Modifier::ITALIC),
+                    Style::default()
+                        .fg(skin.text)
+                        .add_modifier(Modifier::ITALIC),
                 ));
                 i = end + 1;
                 continue;

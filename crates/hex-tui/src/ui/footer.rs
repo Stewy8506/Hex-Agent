@@ -24,7 +24,10 @@ pub fn render_session_footer(app: &App, theme: &HexTheme, area: Rect, buf: &mut 
     let left_len = 5 + 3 + app.model_label().chars().count() + 3 + 12;
     let spaces = (area.width as usize).saturating_sub(left_len + footer_right.chars().count());
     footer_left.push(Span::raw(" ".repeat(spaces)));
-    footer_left.push(Span::styled(footer_right, Style::default().fg(theme.text_dim)));
+    footer_left.push(Span::styled(
+        footer_right,
+        Style::default().fg(theme.text_dim),
+    ));
 
     buf.set_line(area.x, area.y, &Line::from(footer_left), area.width);
 }

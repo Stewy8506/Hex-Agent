@@ -242,10 +242,16 @@ impl TranscriptStore {
                 self.metadata(id)?;
                 let raw_path = self.path.join(format!("{id}.txt"));
                 regular_file(&raw_path)?;
-                OpenOptions::new().read(true).write(true).open(raw_path)
+                OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(raw_path)
                     .and_then(|file| file.sync_all())
                     .map_err(|e| e.to_string())?;
-                OpenOptions::new().read(true).write(true).open(self.path.join(format!("{id}.json")))
+                OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(self.path.join(format!("{id}.json")))
                     .and_then(|file| file.sync_all())
                     .map_err(|e| e.to_string())?;
                 sync_directory(&self.path)?;
@@ -825,9 +831,13 @@ impl App {
             }
         }
         self.active_assistant_index = self.active_assistant_index.and_then(|index| {
-            if (start..end).contains(&index) { None }
-            else if index >= end { Some(index - count) }
-            else { Some(index) }
+            if (start..end).contains(&index) {
+                None
+            } else if index >= end {
+                Some(index - count)
+            } else {
+                Some(index)
+            }
         });
         self.dialogue_items.drain(start..end);
         self.dialogue_items.shrink_to_fit();

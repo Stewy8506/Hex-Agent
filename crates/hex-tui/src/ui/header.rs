@@ -17,9 +17,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         .border_style(Style::default().fg(s.border))
         .title(Span::styled(
             " ◈ HEX AGENT ◈ ",
-            Style::default()
-                .fg(s.accent)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(s.accent).add_modifier(Modifier::BOLD),
         ));
 
     let inner = block.inner(area);
@@ -42,17 +40,13 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         Span::raw(" "),
         Span::styled(
             "Agent",
-            Style::default()
-                .fg(s.heading)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(s.heading).add_modifier(Modifier::BOLD),
         ),
         Span::styled("  │  ", Style::default().fg(s.border)),
         Span::styled("Branch: ", Style::default().fg(s.muted)),
         Span::styled(
             format!("{} ({})", app.git_branch, app.git_sha),
-            Style::default()
-                .fg(s.accent)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(s.accent).add_modifier(Modifier::BOLD),
         ),
         Span::styled("  │  ", Style::default().fg(s.border)),
         Span::styled("Project: ", Style::default().fg(s.muted)),
@@ -74,9 +68,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         Span::styled("Model: ", Style::default().fg(s.muted)),
         Span::styled(
             format!("[{}] ", app.model_label()),
-            Style::default()
-                .fg(s.accent)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(s.accent).add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),
         Span::styled("CoW: ", Style::default().fg(s.muted)),
@@ -87,13 +79,21 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         Span::raw(" "),
         Span::styled("Tools: ", Style::default().fg(s.muted)),
         Span::styled(
-            format!("[{}] ", app.tools_count.map_or_else(|| "?".to_string(), |n| n.to_string())),
+            format!(
+                "[{}] ",
+                app.tools_count
+                    .map_or_else(|| "?".to_string(), |n| n.to_string())
+            ),
             Style::default().fg(s.category),
         ),
         Span::raw(" "),
         Span::styled("Skills: ", Style::default().fg(s.muted)),
         Span::styled(
-            format!("[{}] ", app.skills_count.map_or_else(|| "?".to_string(), |n| n.to_string())),
+            format!(
+                "[{}] ",
+                app.skills_count
+                    .map_or_else(|| "?".to_string(), |n| n.to_string())
+            ),
             Style::default().fg(s.category),
         ),
         Span::raw(" "),

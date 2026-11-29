@@ -281,7 +281,8 @@ fn inline_spans(text: &str, base: Style, theme: &HexTheme) -> Vec<Span<'static>>
                 flush_plain!();
                 spans.push(Span::styled(
                     label,
-                    base.fg(theme.accent_blue).add_modifier(Modifier::UNDERLINED),
+                    base.fg(theme.accent_blue)
+                        .add_modifier(Modifier::UNDERLINED),
                 ));
                 if !url.is_empty() {
                     spans.push(Span::styled(
@@ -331,7 +332,10 @@ fn emphasis_at(
         }
         if c == '_' {
             let before_ok = i == 0 || chars[i - 1].is_whitespace() || chars[i - 1] == '(';
-            let after_ok = chars.get(i + len).map(|n| !n.is_whitespace()).unwrap_or(false);
+            let after_ok = chars
+                .get(i + len)
+                .map(|n| !n.is_whitespace())
+                .unwrap_or(false);
             if !before_ok || !after_ok {
                 continue;
             }
@@ -396,7 +400,9 @@ pub fn settled_boundary(text: &str) -> usize {
         offset += line.len();
         let trimmed = line.trim();
         if let Some(marker) = fence {
-            if is_fence_close(trimmed, marker) { fence = None; }
+            if is_fence_close(trimmed, marker) {
+                fence = None;
+            }
         } else if let Some(marker) = fence_open(trimmed) {
             fence = Some(marker);
         } else if trimmed.is_empty() && line.ends_with('\n') {
@@ -442,7 +448,11 @@ fn wrap_chars(
     let mut cur_width = 0usize;
 
     let limit = |rows: &Vec<Vec<(char, Style)>>| {
-        let indent = if rows.is_empty() { first_indent } else { cont_indent };
+        let indent = if rows.is_empty() {
+            first_indent
+        } else {
+            cont_indent
+        };
         width.saturating_sub(indent).max(1)
     };
 
@@ -482,7 +492,10 @@ fn wrap_chars(
             }
         } else {
             cur.extend_from_slice(word);
-            cur_width += word.iter().map(|(c, _)| c.width().unwrap_or(0)).sum::<usize>();
+            cur_width += word
+                .iter()
+                .map(|(c, _)| c.width().unwrap_or(0))
+                .sum::<usize>();
         }
     }
     if !cur.is_empty() {

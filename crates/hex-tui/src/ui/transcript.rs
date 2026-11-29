@@ -167,7 +167,11 @@ impl TranscriptLayout {
     }
 
     pub fn discarded_rows(&self, items: usize) -> usize {
-        self.entries.iter().take(items).map(|entry| entry.height).sum()
+        self.entries
+            .iter()
+            .take(items)
+            .map(|entry| entry.height)
+            .sum()
     }
 
     pub fn discard_items(&mut self, start: usize, end: usize) {

@@ -71,7 +71,11 @@ fn command_and_working_directory_are_both_visible() {
     assert!(screen.iter().any(|row| row.contains("Cwd: /tmp/project")));
 
     let cmd_col = col(&screen[chip_row], "rm");
-    assert_eq!(cell(&buf, cmd_col, chip_row).bg, theme().hover_bg, "chip sits on #151515");
+    assert_eq!(
+        cell(&buf, cmd_col, chip_row).bg,
+        theme().hover_bg,
+        "chip sits on #151515"
+    );
     assert_eq!(cell(&buf, cmd_col, chip_row).fg, theme().text_bright);
 }
 
@@ -79,7 +83,9 @@ fn command_and_working_directory_are_both_visible() {
 fn reason_and_blast_radius_are_both_reviewable() {
     let app = approval_app();
     let screen = rows(&render(&app, 120, 36));
-    assert!(screen.iter().any(|r| r.contains("Deletes 214 build artifacts")));
+    assert!(screen
+        .iter()
+        .any(|r| r.contains("Deletes 214 build artifacts")));
     assert!(screen.iter().any(|r| r.contains("Reason: generic reason")));
 }
 
@@ -95,12 +101,18 @@ fn a_long_impact_sentence_wraps_without_losing_context() {
     let left = col(&screen[border_row], "╭");
     let right = col(&screen[border_row], "╮");
     let chars: Vec<char> = screen[impact_row].chars().collect();
-    assert_eq!(chars[right], '│', "the modal border must survive the impact line");
+    assert_eq!(
+        chars[right], '│',
+        "the modal border must survive the impact line"
+    );
     assert!(app.approval_can_allow.get());
     assert!(chars[left + 1..right].iter().any(|c| *c == 'x'));
-    let impact: String = screen.iter().skip(impact_row)
+    let impact: String = screen
+        .iter()
+        .skip(impact_row)
         .take_while(|row| !row.contains("Allow once"))
-        .flat_map(|row| row.chars().filter(|c| *c == 'x')).collect();
+        .flat_map(|row| row.chars().filter(|c| *c == 'x'))
+        .collect();
     assert_eq!(impact.len(), 300);
     assert!(!screen[impact_row].contains('…'));
 }
@@ -140,9 +152,17 @@ fn hotkeys_are_right_aligned_on_the_option_rows() {
     let screen = rows(&buf);
     let border_row = row_of(&screen, "Permission required") - 1;
     let right = col(&screen[border_row], "╮") - 1;
-    for (label, key) in [("Allow once", "y"), ("Allow matching calls in this task", "a"), ("Deny", "n")] {
+    for (label, key) in [
+        ("Allow once", "y"),
+        ("Allow matching calls in this task", "a"),
+        ("Deny", "n"),
+    ] {
         let y = row_of(&screen, label);
-        assert_eq!(cell(&buf, right, y).symbol(), key, "{label} hotkey must sit at the right edge");
+        assert_eq!(
+            cell(&buf, right, y).symbol(),
+            key,
+            "{label} hotkey must sit at the right edge"
+        );
         assert_eq!(cell(&buf, right, y).fg, theme().text_dim);
     }
 }
@@ -152,7 +172,10 @@ fn arrows_wrap_the_radio_and_a_new_request_starts_at_the_top() {
     let mut app = approval_app();
     assert_eq!(app.selected_permission_index, 0);
     app.move_permission_selection(-1);
-    assert_eq!(app.selected_permission_index, 2, "up from the first option wraps to Deny");
+    assert_eq!(
+        app.selected_permission_index, 2,
+        "up from the first option wraps to Deny"
+    );
     app.move_permission_selection(1);
     assert_eq!(app.selected_permission_index, 0);
     app.move_permission_selection(1);
@@ -169,14 +192,23 @@ fn arrows_wrap_the_radio_and_a_new_request_starts_at_the_top() {
         blast_radius: String::new(),
         cwd: String::new(),
     });
-    assert_eq!(app.selected_permission_index, 0, "a fresh request must not inherit the old choice");
+    assert_eq!(
+        app.selected_permission_index, 0,
+        "a fresh request must not inherit the old choice"
+    );
 }
 
 #[test]
 fn the_pending_tool_row_says_why_it_stalls() {
     let mut app = approval_app();
     app.is_busy = true;
-    app.add_tool_call("terminal_1", "terminal", "rm -rf ./dist", None, Some("RUNNING"));
+    app.add_tool_call(
+        "terminal_1",
+        "terminal",
+        "rm -rf ./dist",
+        None,
+        Some("RUNNING"),
+    );
     // Steady-state colours: let the line entrance finish before asserting them.
     app.dialogue_entrance.set((app.dialogue_items.len(), None));
 
@@ -186,7 +218,11 @@ fn the_pending_tool_row_says_why_it_stalls() {
     hex_tui::ui::screens::session::render(&app, &theme(), &AnimationState::new(), area, &mut buf);
     let screen = rows(&buf);
     let tool_y = row_of(&screen, "rm -rf ./dist");
-    assert!(screen[tool_y].contains("waiting for permission"), "{}", screen[tool_y]);
+    assert!(
+        screen[tool_y].contains("waiting for permission"),
+        "{}",
+        screen[tool_y]
+    );
     assert_eq!(
         cell(&buf, col(&screen[tool_y], "terminal"), tool_y).fg,
         theme().accent_blue,
@@ -204,13 +240,25 @@ fn rail_and_footer_name_the_blocker() {
     ui::screens::session::render(&app, &theme(), &AnimationState::new(), area, &mut buf);
     let screen = rows(&buf);
     let joined = screen.join("\n");
-    assert!(joined.contains("blocked / waiting on you"), "rail must name the blocker");
-    assert!(joined.contains("Waiting for permission"), "composer must wait, not prompt");
+    assert!(
+        joined.contains("blocked / waiting on you"),
+        "rail must name the blocker"
+    );
+    assert!(
+        joined.contains("Waiting for permission"),
+        "composer must wait, not prompt"
+    );
 
-    let footer = screen.iter().find(|r| r.contains("enter confirm")).expect("approval footer");
+    let footer = screen
+        .iter()
+        .find(|r| r.contains("enter confirm"))
+        .expect("approval footer");
     assert!(footer.contains("up/down select"));
     assert!(footer.contains("esc deny"));
-    assert!(!footer.contains("tab mode"), "session hints must not advertise keys the modal eats");
+    assert!(
+        !footer.contains("tab mode"),
+        "session hints must not advertise keys the modal eats"
+    );
 }
 
 #[test]

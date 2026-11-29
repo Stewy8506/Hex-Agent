@@ -1,7 +1,7 @@
-use ratatui::backend::TestBackend;
-use ratatui::Terminal;
 use hex_tui::app::App;
 use hex_tui::ui;
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
 
 #[test]
 fn test_render_241x68_start_screen() {
@@ -13,7 +13,10 @@ fn test_render_241x68_start_screen() {
         "apfs_clone",
         Some(std::path::Path::new("/Users/anv./Development/Harness")),
     );
-    assert!(app.plan_steps.is_empty(), "plan_steps must initialize empty on session startup");
+    assert!(
+        app.plan_steps.is_empty(),
+        "plan_steps must initialize empty on session startup"
+    );
 
     terminal.draw(|f| ui::draw(f, &app)).unwrap();
     let buf = terminal.backend().buffer().clone();
@@ -34,7 +37,10 @@ fn test_render_241x68_start_screen() {
     for x in 0..241 {
         row_22.push_str(buf[(x, 22)].symbol());
     }
-    assert!(row_22.contains("██  ██  ██████  ██  ██"), "Row 22 must contain the first row of StartWordmark");
+    assert!(
+        row_22.contains("██  ██  ██████  ██  ██"),
+        "Row 22 must contain the first row of StartWordmark"
+    );
 
     // 2. Verify authentic 4-row geometric pixel wordmark with asymmetric low crossbar on H,
     // short middle arm on E, and center-pillar X:
@@ -42,7 +48,10 @@ fn test_render_241x68_start_screen() {
     for x in 0..241 {
         row_24.push_str(buf[(x, 24)].symbol());
     }
-    assert!(row_24.contains("██████  ████      ██"), "Row 24 must contain authentic H low crossbar, E middle arm, and center pillar X");
+    assert!(
+        row_24.contains("██████  ████      ██"),
+        "Row 24 must contain authentic H low crossbar, E middle arm, and center pillar X"
+    );
 
     // 3. Verify responsive proportion width (~52% of 241 = 125 cols, centered horizontally)
     let left_margin = 58;
@@ -62,12 +71,26 @@ fn test_render_241x68_session_screen() {
         "apfs_clone",
         Some(std::path::Path::new("/Users/anv./Development/Harness")),
     );
-    assert!(app.plan_steps.is_empty(), "plan_steps must initialize empty on session startup");
+    assert!(
+        app.plan_steps.is_empty(),
+        "plan_steps must initialize empty on session startup"
+    );
 
     app.screen_state = hex_tui::app::ScreenState::Session;
-    app.add_user_message("refactor the graph builder to stream edges instead of buffering. keep the public API.");
-    app.current_thought = Some("Reading the builder first, then replacing the edge buffer with an async iterator.".to_string());
-    app.add_tool_call("tc_1", "read", "src/graph/builder.ts 212 lines", Some(120), Some("exit 0"));
+    app.add_user_message(
+        "refactor the graph builder to stream edges instead of buffering. keep the public API.",
+    );
+    app.current_thought = Some(
+        "Reading the builder first, then replacing the edge buffer with an async iterator."
+            .to_string(),
+    );
+    app.add_tool_call(
+        "tc_1",
+        "read",
+        "src/graph/builder.ts 212 lines",
+        Some(120),
+        Some("exit 0"),
+    );
 
     terminal.draw(|f| ui::draw(f, &app)).unwrap();
     let buf = terminal.backend().buffer().clone();
@@ -92,12 +115,18 @@ fn test_render_241x68_session_screen() {
             full_right.push_str(buf[(x, y)].symbol());
         }
     }
-    assert!(full_right.contains("no active plan"), "Right rail must render 'no active plan' when plan_steps is empty");
+    assert!(
+        full_right.contains("no active plan"),
+        "Right rail must render 'no active plan' when plan_steps is empty"
+    );
 
     // 2. Verify dynamic plan step extraction via add_assistant_message
     app.add_assistant_message("Plan:\n- [x] Initial setup\n- [>] Refactor streaming builder\n- [ ] Regression verification");
     assert_eq!(app.plan_steps.len(), 3);
-    assert_eq!(app.plan_steps[0].status, hex_tui::app::StepStatus::Completed);
+    assert_eq!(
+        app.plan_steps[0].status,
+        hex_tui::app::StepStatus::Completed
+    );
     assert_eq!(app.plan_steps[1].status, hex_tui::app::StepStatus::Active);
     assert_eq!(app.plan_steps[2].status, hex_tui::app::StepStatus::Pending);
 
@@ -110,7 +139,16 @@ fn test_render_241x68_session_screen() {
             full_right2.push_str(buf2[(x, y)].symbol());
         }
     }
-    assert!(full_right2.contains("[x] Initial setup"), "Right rail must display completed plan step");
-    assert!(full_right2.contains("Refactor streaming builder"), "Right rail must display active plan step");
-    assert!(full_right2.contains("[ ] Regression verification"), "Right rail must display pending plan step");
+    assert!(
+        full_right2.contains("[x] Initial setup"),
+        "Right rail must display completed plan step"
+    );
+    assert!(
+        full_right2.contains("Refactor streaming builder"),
+        "Right rail must display active plan step"
+    );
+    assert!(
+        full_right2.contains("[ ] Regression verification"),
+        "Right rail must display pending plan step"
+    );
 }

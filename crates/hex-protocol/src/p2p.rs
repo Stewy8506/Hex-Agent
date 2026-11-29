@@ -92,9 +92,7 @@ pub fn canonical_json_string(value: &Value) -> String {
                 }
                 out.push(']');
             }
-            other => out.push_str(
-                &serde_json::to_string(other).expect("value serializes"),
-            ),
+            other => out.push_str(&serde_json::to_string(other).expect("value serializes")),
         }
     }
     let mut out = String::new();
@@ -196,15 +194,16 @@ mod tests {
         assert_eq!(signed.signing_bytes(), expected.as_bytes());
         let mut hasher = Sha256::new();
         hasher.update(signed.signing_bytes());
-        assert_eq!(hex(&hasher.finalize()), "5e05bd534f83fa785ce3a89076b36b97d17de89b6c932db36cc31234f944e7de");
+        assert_eq!(
+            hex(&hasher.finalize()),
+            "5e05bd534f83fa785ce3a89076b36b97d17de89b6c932db36cc31234f944e7de"
+        );
     }
 
     #[test]
     fn canonical_json_matches_python_for_nested_values() {
-        let value: Value = serde_json::from_str(
-            r#"{"b":1,"a":{"d":[2,1],"c":true},"e":null}"#,
-        )
-        .unwrap();
+        let value: Value =
+            serde_json::from_str(r#"{"b":1,"a":{"d":[2,1],"c":true},"e":null}"#).unwrap();
         assert_eq!(
             canonical_json_string(&value),
             r#"{"a":{"c":true,"d":[2,1]},"b":1,"e":null}"#

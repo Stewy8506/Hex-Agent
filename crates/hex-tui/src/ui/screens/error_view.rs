@@ -42,7 +42,11 @@ pub fn diagnostic_header(diag: &DiagnosticFailure, theme: &HexTheme) -> Line<'st
 /// Card body as transcript lines: a rounded box holding the assertion or the
 /// raw failure output, then the diagnosis. Every row is exactly `width` chars
 /// so the wrapping paragraph never reflows the box.
-pub fn diagnostic_lines(diag: &DiagnosticFailure, theme: &HexTheme, width: usize) -> Vec<Line<'static>> {
+pub fn diagnostic_lines(
+    diag: &DiagnosticFailure,
+    theme: &HexTheme,
+    width: usize,
+) -> Vec<Line<'static>> {
     let box_width = width.saturating_sub(CARD_INDENT);
     if box_width < 12 {
         return Vec::new();
@@ -55,28 +59,52 @@ pub fn diagnostic_lines(diag: &DiagnosticFailure, theme: &HexTheme, width: usize
     let mut body: Vec<Vec<Span<'static>>> = Vec::new();
     if !diag.test_file.is_empty() {
         body.push(vec![
-            Span::styled("fail  ", Style::default().fg(theme.rose_fg).bg(theme.card_bg)),
-            Span::styled(fit(&diag.test_file, inner_width - 6), Style::default().fg(theme.text_bright).bg(theme.card_bg)),
+            Span::styled(
+                "fail  ",
+                Style::default().fg(theme.rose_fg).bg(theme.card_bg),
+            ),
+            Span::styled(
+                fit(&diag.test_file, inner_width - 6),
+                Style::default().fg(theme.text_bright).bg(theme.card_bg),
+            ),
         ]);
     }
     if !diag.test_name.is_empty() {
-        body.push(vec![Span::styled(fit(&diag.test_name, inner_width), Style::default().fg(theme.text_dim).bg(theme.card_bg))]);
+        body.push(vec![Span::styled(
+            fit(&diag.test_name, inner_width),
+            Style::default().fg(theme.text_dim).bg(theme.card_bg),
+        )]);
     }
     if !diag.expected.is_empty() {
         body.push(vec![
-            Span::styled("  expected  ", Style::default().fg(theme.text_dim).bg(theme.card_bg)),
-            Span::styled(fit(&diag.expected, inner_width - 12), Style::default().fg(theme.sage_fg).bg(theme.card_bg)),
+            Span::styled(
+                "  expected  ",
+                Style::default().fg(theme.text_dim).bg(theme.card_bg),
+            ),
+            Span::styled(
+                fit(&diag.expected, inner_width - 12),
+                Style::default().fg(theme.sage_fg).bg(theme.card_bg),
+            ),
         ]);
     }
     if !diag.received.is_empty() {
         body.push(vec![
-            Span::styled("  received  ", Style::default().fg(theme.text_dim).bg(theme.card_bg)),
-            Span::styled(fit(&diag.received, inner_width - 12), Style::default().fg(theme.rose_fg).bg(theme.card_bg)),
+            Span::styled(
+                "  received  ",
+                Style::default().fg(theme.text_dim).bg(theme.card_bg),
+            ),
+            Span::styled(
+                fit(&diag.received, inner_width - 12),
+                Style::default().fg(theme.rose_fg).bg(theme.card_bg),
+            ),
         ]);
     }
     if diag.expected.is_empty() && diag.received.is_empty() {
         for detail in diag.detail_lines.iter().take(4) {
-            body.push(vec![Span::styled(fit(detail, inner_width), Style::default().fg(theme.text_muted).bg(theme.card_bg))]);
+            body.push(vec![Span::styled(
+                fit(detail, inner_width),
+                Style::default().fg(theme.text_muted).bg(theme.card_bg),
+            )]);
         }
     }
     if !diag.stack_trace.is_empty() || diag.hidden_frames_count > 0 {
@@ -86,7 +114,10 @@ pub fn diagnostic_lines(diag: &DiagnosticFailure, theme: &HexTheme, width: usize
         )]);
     }
     if let Some(frame) = diag.stack_trace.first() {
-        body.push(vec![Span::styled(fit(frame, inner_width), Style::default().fg(theme.text_extra_dim).bg(theme.card_bg))]);
+        body.push(vec![Span::styled(
+            fit(frame, inner_width),
+            Style::default().fg(theme.text_extra_dim).bg(theme.card_bg),
+        )]);
     }
     if diag.hidden_frames_count > 0 {
         body.push(vec![Span::styled(
@@ -95,7 +126,10 @@ pub fn diagnostic_lines(diag: &DiagnosticFailure, theme: &HexTheme, width: usize
         )]);
     }
     if body.is_empty() {
-        body.push(vec![Span::styled("no failure detail reported", Style::default().fg(theme.text_extra_dim).bg(theme.card_bg))]);
+        body.push(vec![Span::styled(
+            "no failure detail reported",
+            Style::default().fg(theme.text_extra_dim).bg(theme.card_bg),
+        )]);
     }
 
     let mut out = vec![Line::from(vec![
@@ -106,7 +140,10 @@ pub fn diagnostic_lines(diag: &DiagnosticFailure, theme: &HexTheme, width: usize
     ])];
     for spans in body {
         let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
-        let mut full = vec![Span::styled(pad.clone(), surface), Span::styled("│", border)];
+        let mut full = vec![
+            Span::styled(pad.clone(), surface),
+            Span::styled("│", border),
+        ];
         full.extend(spans);
         if used < inner_width {
             full.push(Span::styled(" ".repeat(inner_width - used), surface));

@@ -4,12 +4,12 @@
 use hex_protocol::models::Role;
 use hex_tui::app::{
     delete_session_from_db, load_real_resume_sessions, load_session_dialogue_from_db,
-    load_session_plan_from_db, load_tool_result_page, App, DialogueItem, PlanStep,
-    ScreenState, StepStatus,
+    load_session_plan_from_db, load_tool_result_page, App, DialogueItem, PlanStep, ScreenState,
+    StepStatus,
 };
+use rusqlite::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
-use rusqlite::Connection;
 
 fn temp_workspace(tag: &str) -> PathBuf {
     let unique = std::time::SystemTime::now()
@@ -98,11 +98,32 @@ fn test_delete_removes_conversation_turns_and_tool_calls() {
     let db = seed_ledger(&dir, 2);
 
     assert!(delete_session_from_db(&dir, "tsk_0"));
-    assert_eq!(sqlite(&db, "SELECT COUNT(*) FROM tasks WHERE task_id='tsk_0';"), "0");
-    assert_eq!(sqlite(&db, "SELECT COUNT(*) FROM dialogue_turns WHERE task_id='tsk_0';"), "0");
-    assert_eq!(sqlite(&db, "SELECT COUNT(*) FROM tool_calls WHERE task_id='tsk_0';"), "0");
+    assert_eq!(
+        sqlite(&db, "SELECT COUNT(*) FROM tasks WHERE task_id='tsk_0';"),
+        "0"
+    );
+    assert_eq!(
+        sqlite(
+            &db,
+            "SELECT COUNT(*) FROM dialogue_turns WHERE task_id='tsk_0';"
+        ),
+        "0"
+    );
+    assert_eq!(
+        sqlite(
+            &db,
+            "SELECT COUNT(*) FROM tool_calls WHERE task_id='tsk_0';"
+        ),
+        "0"
+    );
     // Untouched neighbours keep their rows.
-    assert_eq!(sqlite(&db, "SELECT COUNT(*) FROM dialogue_turns WHERE task_id='tsk_1';"), "1");
+    assert_eq!(
+        sqlite(
+            &db,
+            "SELECT COUNT(*) FROM dialogue_turns WHERE task_id='tsk_1';"
+        ),
+        "1"
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -124,13 +145,22 @@ fn test_armed_delete_is_visible_and_cancellable() {
     app.resume_sessions[0].title =
         "An extremely long task title that cannot possibly fit in the hint line".to_string();
 
-    assert!(!app.request_delete_resume_session(0), "first press only arms");
+    assert!(
+        !app.request_delete_resume_session(0),
+        "first press only arms"
+    );
 
     // The prompt must fit the narrow hint line and keep the instruction intact.
     for width in [80u16, 100, 140] {
         let area = Rect::new(0, 0, width, 34);
         let mut buf = Buffer::empty(area);
-        start::render(&app, &HexTheme::truecolor(), &AnimationState::new(), area, &mut buf);
+        start::render(
+            &app,
+            &HexTheme::truecolor(),
+            &AnimationState::new(),
+            area,
+            &mut buf,
+        );
         let mut text = String::new();
         for y in 0..area.height {
             for x in 0..area.width {
@@ -138,7 +168,10 @@ fn test_armed_delete_is_visible_and_cancellable() {
             }
             text.push('\n');
         }
-        assert!(text.contains("esc cancel"), "instruction survives at width {width}");
+        assert!(
+            text.contains("esc cancel"),
+            "instruction survives at width {width}"
+        );
         assert!(text.contains("✕?"), "armed row is marked at width {width}");
     }
 
@@ -180,7 +213,11 @@ fn test_delete_failure_keeps_the_row_visible() {
     assert_eq!(app.resume_sessions.len(), 1);
 
     assert!(!app.delete_resume_session(0));
-    assert_eq!(app.resume_sessions.len(), 1, "row stays when the delete failed");
+    assert_eq!(
+        app.resume_sessions.len(),
+        1,
+        "row stays when the delete failed"
+    );
     assert!(app.status_message.contains("Could not delete"));
 
     let _ = fs::remove_dir_all(&dir);
@@ -202,11 +239,18 @@ fn test_multiline_and_pipe_goals_are_not_dropped() {
     );
 
     let sessions = load_real_resume_sessions(&dir).unwrap();
-    assert_eq!(sessions.len(), 3, "a goal spanning several lines must still be listed");
+    assert_eq!(
+        sessions.len(),
+        3,
+        "a goal spanning several lines must still be listed"
+    );
     assert_eq!(sessions[0].session_id, "tsk_plan");
     assert_eq!(sessions[0].title, "[MODE: PLAN] read only no writes");
     assert_eq!(sessions[1].session_id, "tsk_pipe");
-    assert_eq!(sessions[1].title, "a | b | c", "a pipe in the goal must not shift the timestamp field");
+    assert_eq!(
+        sessions[1].title, "a | b | c",
+        "a pipe in the goal must not shift the timestamp field"
+    );
     assert_eq!(sessions[2].session_id, "tsk_plain");
 
     let _ = fs::remove_dir_all(&dir);
@@ -216,12 +260,21 @@ fn test_multiline_and_pipe_goals_are_not_dropped() {
 fn embedded_ledger_works_without_sqlite_on_path() {
     if std::env::var_os("HEX_B24_NO_PATH_CHILD").is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "embedded_ledger_works_without_sqlite_on_path", "--nocapture"])
+            .args([
+                "--exact",
+                "embedded_ledger_works_without_sqlite_on_path",
+                "--nocapture",
+            ])
             .env("PATH", "")
             .env("HEX_B24_NO_PATH_CHILD", "1")
-            .output().unwrap();
-        assert!(output.status.success(), "{}\n{}",
-            String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
         return;
     }
     assert_eq!(std::env::var("PATH").unwrap(), "");
@@ -239,17 +292,44 @@ fn embedded_ledger_works_without_sqlite_on_path() {
          INSERT INTO plans VALUES('tsk_path', 1, '[{"title":"Read","status":"COMPLETED"}]');
          INSERT INTO task_search_fts VALUES('tsk_path', 'No external executable');"#
     ).unwrap();
-    assert_eq!(load_real_resume_sessions(&dir).unwrap()[0].session_id, "tsk_path");
-    assert_eq!(load_session_dialogue_from_db(&dir, "tsk_path").unwrap().len(), 3);
-    assert_eq!(load_session_plan_from_db(&dir, "tsk_path").unwrap()[0].title, "Read");
-    assert_eq!(load_tool_result_page(&dir, "tsk_path", "cal_path", 0).unwrap().content, "stored result");
+    assert_eq!(
+        load_real_resume_sessions(&dir).unwrap()[0].session_id,
+        "tsk_path"
+    );
+    assert_eq!(
+        load_session_dialogue_from_db(&dir, "tsk_path")
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        load_session_plan_from_db(&dir, "tsk_path").unwrap()[0].title,
+        "Read"
+    );
+    assert_eq!(
+        load_tool_result_page(&dir, "tsk_path", "cal_path", 0)
+            .unwrap()
+            .content,
+        "stored result"
+    );
     let mut app = App::with_workspace("test", "", "none", Some(&dir));
     assert!(app.resume_session("tsk_path"));
     assert_eq!(app.screen_state, ScreenState::Session);
     assert!(delete_session_from_db(&dir, "tsk_path"));
     assert!(load_real_resume_sessions(&dir).unwrap().is_empty());
-    for table in ["tasks", "tool_calls", "task_events", "plans", "task_search_fts"] {
-        assert_eq!(conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    for table in [
+        "tasks",
+        "tool_calls",
+        "task_events",
+        "plans",
+        "task_search_fts",
+    ] {
+        assert_eq!(
+            conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
     }
     drop(conn);
     fs::remove_dir_all(dir).unwrap();
@@ -260,7 +340,9 @@ fn missing_ledger_is_empty_and_is_never_created() {
     let dir = temp_workspace("absent_db");
     let db = dir.join(".hex/data/ledger.db");
     assert!(load_real_resume_sessions(&dir).unwrap().is_empty());
-    assert!(load_session_dialogue_from_db(&dir, "tsk_1").unwrap().is_empty());
+    assert!(load_session_dialogue_from_db(&dir, "tsk_1")
+        .unwrap()
+        .is_empty());
     assert!(load_session_plan_from_db(&dir, "tsk_1").unwrap().is_empty());
     assert!(load_tool_result_page(&dir, "tsk_1", "cal_1", 0).is_err());
     assert!(!delete_session_from_db(&dir, "tsk_1"));
@@ -277,10 +359,18 @@ fn corrupt_ledger_errors_are_visible_without_switching_sessions() {
     let dir = temp_workspace("corrupt");
     let db = dir.join(".hex/data/ledger.db");
     fs::write(&db, b"not a SQLite database").unwrap();
-    assert!(load_real_resume_sessions(&dir).unwrap_err().contains("not a database"));
-    assert!(load_session_dialogue_from_db(&dir, "tsk_1").unwrap_err().contains("not a database"));
-    assert!(load_session_plan_from_db(&dir, "tsk_1").unwrap_err().contains("not a database"));
-    assert!(load_tool_result_page(&dir, "tsk_1", "cal_1", 0).unwrap_err().contains("not a database"));
+    assert!(load_real_resume_sessions(&dir)
+        .unwrap_err()
+        .contains("not a database"));
+    assert!(load_session_dialogue_from_db(&dir, "tsk_1")
+        .unwrap_err()
+        .contains("not a database"));
+    assert!(load_session_plan_from_db(&dir, "tsk_1")
+        .unwrap_err()
+        .contains("not a database"));
+    assert!(load_tool_result_page(&dir, "tsk_1", "cal_1", 0)
+        .unwrap_err()
+        .contains("not a database"));
     let mut app = App::with_workspace("test", "", "none", Some(&dir));
     assert!(app.status_message.contains("Could not load resume history"));
     app.session_id = "ses_existing".to_string();
@@ -288,7 +378,10 @@ fn corrupt_ledger_errors_are_visible_without_switching_sessions() {
     app.input_buffer = "unsent draft".to_string();
     app.cursor_pos = 3;
     app.command_history = vec!["earlier command".to_string()];
-    app.plan_steps = vec![PlanStep { title: "Existing plan".to_string(), status: StepStatus::Active }];
+    app.plan_steps = vec![PlanStep {
+        title: "Existing plan".to_string(),
+        status: StepStatus::Active,
+    }];
     let before = app.dialogue_items.clone();
     assert!(!app.resume_session("tsk_1"));
     assert_eq!(app.session_id, "ses_existing");
@@ -297,7 +390,9 @@ fn corrupt_ledger_errors_are_visible_without_switching_sessions() {
     assert_eq!(app.cursor_pos, 3);
     assert_eq!(app.command_history, ["earlier command"]);
     assert_eq!(app.plan_steps[0].title, "Existing plan");
-    assert!(app.status_message.contains("Could not load session dialogue"));
+    assert!(app
+        .status_message
+        .contains("Could not load session dialogue"));
     assert!(!delete_session_from_db(&dir, "tsk_1"));
     assert_eq!(fs::read(db).unwrap(), b"not a SQLite database");
     fs::remove_dir_all(dir).unwrap();
@@ -309,14 +404,22 @@ fn legacy_optional_tables_are_empty_but_real_schema_errors_are_not() {
     let conn = Connection::open(dir.join(".hex/data/ledger.db")).unwrap();
     conn.execute_batch(
         "CREATE TABLE tasks(task_id TEXT PRIMARY KEY, goal TEXT, created_at TEXT);
-         INSERT INTO tasks VALUES('tsk_old', 'Legacy goal', 'now');"
-    ).unwrap();
+         INSERT INTO tasks VALUES('tsk_old', 'Legacy goal', 'now');",
+    )
+    .unwrap();
     let items = load_session_dialogue_from_db(&dir, "tsk_old").unwrap();
     assert_eq!(items.len(), 1);
-    assert!(matches!(&items[0], DialogueItem::Message(m) if m.role == Role::User && m.content == "Legacy goal"));
-    assert!(load_session_plan_from_db(&dir, "tsk_old").unwrap().is_empty());
-    conn.execute_batch("CREATE TABLE plans(task_id TEXT, revision INTEGER, dag_json TEXT);
-        INSERT INTO plans VALUES('tsk_old', 1, 'not json');").unwrap();
+    assert!(
+        matches!(&items[0], DialogueItem::Message(m) if m.role == Role::User && m.content == "Legacy goal")
+    );
+    assert!(load_session_plan_from_db(&dir, "tsk_old")
+        .unwrap()
+        .is_empty());
+    conn.execute_batch(
+        "CREATE TABLE plans(task_id TEXT, revision INTEGER, dag_json TEXT);
+        INSERT INTO plans VALUES('tsk_old', 1, 'not json');",
+    )
+    .unwrap();
     let mut app = App::with_workspace("test", "", "none", Some(&dir));
     let original_id = app.session_id.clone();
     let before = app.dialogue_items.clone();
@@ -325,7 +428,8 @@ fn legacy_optional_tables_are_empty_but_real_schema_errors_are_not() {
     assert_eq!(app.session_id, original_id);
     assert_eq!(app.dialogue_items, before);
     assert!(app.status_message.contains("Could not load session plan"));
-    conn.execute_batch("CREATE TABLE tool_calls(task_id TEXT);").unwrap();
+    conn.execute_batch("CREATE TABLE tool_calls(task_id TEXT);")
+        .unwrap();
     assert!(load_session_dialogue_from_db(&dir, "tsk_old").is_err());
     drop(conn);
     fs::remove_dir_all(dir).unwrap();
@@ -335,64 +439,131 @@ fn legacy_optional_tables_are_empty_but_real_schema_errors_are_not() {
 fn task_parameters_and_control_separators_cannot_shift_rows() {
     let dir = temp_workspace("parameters");
     let conn = Connection::open(dir.join(".hex/data/ledger.db")).unwrap();
-    conn.execute_batch("CREATE TABLE tasks(task_id TEXT PRIMARY KEY, goal TEXT, created_at TEXT);
-        CREATE TABLE plans(task_id TEXT, revision INTEGER, dag_json TEXT);").unwrap();
+    conn.execute_batch(
+        "CREATE TABLE tasks(task_id TEXT PRIMARY KEY, goal TEXT, created_at TEXT);
+        CREATE TABLE plans(task_id TEXT, revision INTEGER, dag_json TEXT);",
+    )
+    .unwrap();
     let task = "tsk_' OR 1=1 --";
     let goal = "世界😀 | first\nsecond\rthird\u{1f}last\u{1e}end";
-    conn.execute("INSERT INTO tasks VALUES(?1, ?2, '2026-11-03T10:00:00Z')", rusqlite::params![task, goal]).unwrap();
-    conn.execute("INSERT INTO tasks VALUES('tsk_neighbor', 'neighbor', '2026-11-02T10:00:00Z')", []).unwrap();
-    conn.execute("INSERT INTO plans VALUES(?1, 1, ?2)", rusqlite::params![task, "[{\"title\":\"世界😀 | one\\nsecond\\u001fend\",\"status\":\"RUNNING\"}]"]).unwrap();
+    conn.execute(
+        "INSERT INTO tasks VALUES(?1, ?2, '2026-11-03T10:00:00Z')",
+        rusqlite::params![task, goal],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO tasks VALUES('tsk_neighbor', 'neighbor', '2026-11-02T10:00:00Z')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO plans VALUES(?1, 1, ?2)",
+        rusqlite::params![
+            task,
+            "[{\"title\":\"世界😀 | one\\nsecond\\u001fend\",\"status\":\"RUNNING\"}]"
+        ],
+    )
+    .unwrap();
     let sessions = load_real_resume_sessions(&dir).unwrap();
     assert_eq!(sessions.len(), 2);
     assert_eq!(sessions[0].session_id, task);
-    assert_eq!(sessions[0].title, "世界😀 | first second third last\u{1e}end");
+    assert_eq!(
+        sessions[0].title,
+        "世界😀 | first second third last\u{1e}end"
+    );
     let dialogue = load_session_dialogue_from_db(&dir, task).unwrap();
     assert_eq!(dialogue.len(), 1);
     assert!(matches!(&dialogue[0], DialogueItem::Message(m) if m.content == goal));
     let plan = load_session_plan_from_db(&dir, task).unwrap();
     assert_eq!(plan[0].title, "世界😀 | one\nsecond\u{1f}end");
     assert_eq!(plan[0].status, StepStatus::Active);
-    assert!(load_session_dialogue_from_db(&dir, "' OR 1=1 --").unwrap().is_empty());
-    assert!(load_session_plan_from_db(&dir, "' OR 1=1 --").unwrap().is_empty());
+    assert!(load_session_dialogue_from_db(&dir, "' OR 1=1 --")
+        .unwrap()
+        .is_empty());
+    assert!(load_session_plan_from_db(&dir, "' OR 1=1 --")
+        .unwrap()
+        .is_empty());
     assert!(!delete_session_from_db(&dir, "' OR 1=1 --"));
     assert!(delete_session_from_db(&dir, task));
-    assert_eq!(load_real_resume_sessions(&dir).unwrap()[0].session_id, "tsk_neighbor");
+    assert_eq!(
+        load_real_resume_sessions(&dir).unwrap()[0].session_id,
+        "tsk_neighbor"
+    );
     drop(conn);
     fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn failed_or_ignored_delete_rolls_back_every_scoped_row_including_fts5() {
-    let tables = ["tasks", "dialogue_turns", "tool_calls", "task_events", "attempts", "plans",
-        "checkpoints", "approvals", "artifacts", "proof_bundles", "leases", "approval_leases", "task_search_fts"];
-    for (failure, blocked_table) in [("ABORT, 'blocked'", "tasks"), ("FAIL, 'blocked'", "tasks"),
-        ("IGNORE", "tasks"), ("IGNORE", "tool_calls")] {
+    let tables = [
+        "tasks",
+        "dialogue_turns",
+        "tool_calls",
+        "task_events",
+        "attempts",
+        "plans",
+        "checkpoints",
+        "approvals",
+        "artifacts",
+        "proof_bundles",
+        "leases",
+        "approval_leases",
+        "task_search_fts",
+    ];
+    for (failure, blocked_table) in [
+        ("ABORT, 'blocked'", "tasks"),
+        ("FAIL, 'blocked'", "tasks"),
+        ("IGNORE", "tasks"),
+        ("IGNORE", "tool_calls"),
+    ] {
         let dir = temp_workspace("rollback");
         let conn = Connection::open(dir.join(".hex/data/ledger.db")).unwrap();
         for table in tables {
             if table == "task_search_fts" {
-                conn.execute_batch("CREATE VIRTUAL TABLE task_search_fts USING fts5(task_id UNINDEXED, value);").unwrap();
+                conn.execute_batch(
+                    "CREATE VIRTUAL TABLE task_search_fts USING fts5(task_id UNINDEXED, value);",
+                )
+                .unwrap();
             } else {
-                conn.execute_batch(&format!("CREATE TABLE {table}(task_id TEXT, value TEXT);")).unwrap();
+                conn.execute_batch(&format!("CREATE TABLE {table}(task_id TEXT, value TEXT);"))
+                    .unwrap();
             }
             for task in ["tsk_target", "tsk_neighbor"] {
-                conn.execute(&format!("INSERT INTO {table} VALUES(?1, ?2)"), rusqlite::params![task, format!("{table}: {task} 世界😀\n\u{1f}")]).unwrap();
+                conn.execute(
+                    &format!("INSERT INTO {table} VALUES(?1, ?2)"),
+                    rusqlite::params![task, format!("{table}: {task} 世界😀\n\u{1f}")],
+                )
+                .unwrap();
             }
         }
-        conn.execute_batch("CREATE TABLE unrelated(task_id TEXT, value TEXT);
-            INSERT INTO unrelated VALUES('tsk_target', 'must stay');").unwrap();
+        conn.execute_batch(
+            "CREATE TABLE unrelated(task_id TEXT, value TEXT);
+            INSERT INTO unrelated VALUES('tsk_target', 'must stay');",
+        )
+        .unwrap();
         let snapshot = || -> Vec<Vec<(String, String)>> {
-            tables.iter().map(|table| {
-                conn.prepare(&format!("SELECT task_id, value FROM {table} ORDER BY task_id, value")).unwrap()
-                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap()
-                    .collect::<rusqlite::Result<Vec<_>>>().unwrap()
-            }).collect()
+            tables
+                .iter()
+                .map(|table| {
+                    conn.prepare(&format!(
+                        "SELECT task_id, value FROM {table} ORDER BY task_id, value"
+                    ))
+                    .unwrap()
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .unwrap()
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .unwrap()
+                })
+                .collect()
         };
         let before = snapshot();
         assert!(!delete_session_from_db(&dir, "tsk_unknown"));
         assert_eq!(snapshot(), before);
-        conn.execute_batch(&format!("CREATE TRIGGER block_delete BEFORE DELETE ON {blocked_table}
-            WHEN OLD.task_id = 'tsk_target' BEGIN SELECT RAISE({failure}); END;")).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER block_delete BEFORE DELETE ON {blocked_table}
+            WHEN OLD.task_id = 'tsk_target' BEGIN SELECT RAISE({failure}); END;"
+        ))
+        .unwrap();
         assert!(!delete_session_from_db(&dir, "tsk_target"));
         assert_eq!(snapshot(), before, "every row must survive {failure}");
         conn.execute_batch("DROP TRIGGER block_delete;").unwrap();
@@ -401,7 +572,12 @@ fn failed_or_ignored_delete_rolls_back_every_scoped_row_including_fts5() {
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].0, "tsk_neighbor");
         }
-        assert_eq!(conn.query_row("SELECT value FROM unrelated", [], |row| row.get::<_, String>(0)).unwrap(), "must stay");
+        assert_eq!(
+            conn.query_row("SELECT value FROM unrelated", [], |row| row
+                .get::<_, String>(0))
+                .unwrap(),
+            "must stay"
+        );
         drop(conn);
         fs::remove_dir_all(dir).unwrap();
     }

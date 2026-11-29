@@ -6,10 +6,10 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
 
 use hex_protocol::{
-    AcpClient, ClientInfo, DiffLineType, HEX_CONTRACT_VERSION, HEX_FEATURE_PROVIDER_CREDENTIALS_WRITE,
-    HEX_FEATURE_PROVIDERS_LIST, HEX_FEATURE_SETTINGS_READ, HEX_FEATURE_SETTINGS_WRITE,
-    InitializeResponse, JSONRPC_CONFIG_REVISION_CONFLICT, JsonRpcRequest, ProviderCredentialSource,
-    SessionNewResponse, SessionPromptResponse, UnifiedDiff,
+    AcpClient, ClientInfo, DiffLineType, InitializeResponse, JsonRpcRequest,
+    ProviderCredentialSource, SessionNewResponse, SessionPromptResponse, UnifiedDiff,
+    HEX_CONTRACT_VERSION, HEX_FEATURE_PROVIDERS_LIST, HEX_FEATURE_PROVIDER_CREDENTIALS_WRITE,
+    HEX_FEATURE_SETTINGS_READ, HEX_FEATURE_SETTINGS_WRITE, JSONRPC_CONFIG_REVISION_CONFLICT,
 };
 
 #[tokio::test]
@@ -55,7 +55,9 @@ async fn test_full_session_lifecycle() {
                         }
                     });
                     server_write
-                        .write_all(format!("{}\n", serde_json::to_string(&resp).unwrap()).as_bytes())
+                        .write_all(
+                            format!("{}\n", serde_json::to_string(&resp).unwrap()).as_bytes(),
+                        )
                         .await
                         .unwrap();
                 }
@@ -72,7 +74,9 @@ async fn test_full_session_lifecycle() {
                         }
                     });
                     server_write
-                        .write_all(format!("{}\n", serde_json::to_string(&resp).unwrap()).as_bytes())
+                        .write_all(
+                            format!("{}\n", serde_json::to_string(&resp).unwrap()).as_bytes(),
+                        )
                         .await
                         .unwrap();
                 }
@@ -93,7 +97,9 @@ async fn test_full_session_lifecycle() {
                         }
                     });
                     server_write
-                        .write_all(format!("{}\n", serde_json::to_string(&resp).unwrap()).as_bytes())
+                        .write_all(
+                            format!("{}\n", serde_json::to_string(&resp).unwrap()).as_bytes(),
+                        )
                         .await
                         .unwrap();
                 }
@@ -113,7 +119,9 @@ async fn test_full_session_lifecycle() {
                         }
                     });
                     server_write
-                        .write_all(format!("{}\n", serde_json::to_string(&resp).unwrap()).as_bytes())
+                        .write_all(
+                            format!("{}\n", serde_json::to_string(&resp).unwrap()).as_bytes(),
+                        )
                         .await
                         .unwrap();
                 }
@@ -127,7 +135,9 @@ async fn test_full_session_lifecycle() {
                         }
                     });
                     server_write
-                        .write_all(format!("{}\n", serde_json::to_string(&resp).unwrap()).as_bytes())
+                        .write_all(
+                            format!("{}\n", serde_json::to_string(&resp).unwrap()).as_bytes(),
+                        )
                         .await
                         .unwrap();
                 }
@@ -145,7 +155,10 @@ async fn test_full_session_lifecycle() {
         .await
         .unwrap();
     assert_eq!(init_res.server_info.name, "HEX");
-    assert_eq!(init_res.protocol_dialect.as_deref(), Some("hex-private-acp/1"));
+    assert_eq!(
+        init_res.protocol_dialect.as_deref(),
+        Some("hex-private-acp/1")
+    );
     assert_eq!(init_res.hex_contract_version, Some(HEX_CONTRACT_VERSION));
     assert!(init_res.supports_settings_read());
     assert!(init_res.supports_settings_write());
@@ -154,10 +167,7 @@ async fn test_full_session_lifecycle() {
     assert!(!init_res.supports_feature("settings.schema"));
     assert!(init_res.capabilities.session.streaming);
     assert!(client.supports_feature(HEX_FEATURE_SETTINGS_READ).await);
-    assert_eq!(
-        client.negotiated_contract().await.unwrap(),
-        init_res
-    );
+    assert_eq!(client.negotiated_contract().await.unwrap(), init_res);
 
     // 2. Session New
     let sess_res: SessionNewResponse = client
@@ -417,7 +427,10 @@ async fn test_provider_credentials_roundtrip_never_returns_secret_values() {
 
     let listed = client.providers_list().await.unwrap();
     assert_eq!(listed.storage.scope, "config_dir");
-    assert_eq!(listed.providers[0].credential_source, ProviderCredentialSource::None);
+    assert_eq!(
+        listed.providers[0].credential_source,
+        ProviderCredentialSource::None
+    );
     assert!(!listed.providers[0].credential_configured);
 
     let saved = client
@@ -426,9 +439,15 @@ async fn test_provider_credentials_roundtrip_never_returns_secret_values() {
         .unwrap();
     assert!(saved.changed);
     assert!(saved.provider.credential_configured);
-    assert_eq!(saved.provider.credential_source, ProviderCredentialSource::Environment);
+    assert_eq!(
+        saved.provider.credential_source,
+        ProviderCredentialSource::Environment
+    );
 
-    let deleted = client.delete_provider_credential("anthropic").await.unwrap();
+    let deleted = client
+        .delete_provider_credential("anthropic")
+        .await
+        .unwrap();
     assert!(deleted.changed);
     assert!(!deleted.provider.credential_configured);
 }
@@ -704,7 +723,8 @@ async fn test_session_load_task_paged_wire_contract() {
             let request: JsonRpcRequest = serde_json::from_str(&line).unwrap();
             assert_eq!(request.method, "session/load");
             assert_eq!(request.params, Some(params));
-            let response = serde_json::json!({"jsonrpc": "2.0", "id": request.id, "result": payload});
+            let response =
+                serde_json::json!({"jsonrpc": "2.0", "id": request.id, "result": payload});
             server_write
                 .write_all((response.to_string() + "\n").as_bytes())
                 .await
@@ -832,7 +852,8 @@ fn test_approval_decision_response_typed_outcome_and_legacy_shape() {
 
     // Older servers omit the typed fields; deserialization must still succeed.
     let legacy = r#"{"approvalId":"appr_2","status":"acknowledged","decision":"approve"}"#;
-    let resp: hex_protocol::models::ApprovalDecisionResponse = serde_json::from_str(legacy).unwrap();
+    let resp: hex_protocol::models::ApprovalDecisionResponse =
+        serde_json::from_str(legacy).unwrap();
     assert_eq!(resp.status, "acknowledged");
     assert_eq!(resp.applied, None);
     assert_eq!(resp.outcome, None);
@@ -850,7 +871,8 @@ fn test_session_mode_prompt_and_command_roundtrip() {
     assert_eq!(SessionMode::Agent.next(), SessionMode::Code);
     assert_eq!(SessionMode::Code.next(), SessionMode::Plan);
 
-    let prompt = SessionPromptParams::new_text("ses_1", "Plan this change").with_mode(SessionMode::Plan);
+    let prompt =
+        SessionPromptParams::new_text("ses_1", "Plan this change").with_mode(SessionMode::Plan);
     let prompt_json = serde_json::to_value(&prompt).unwrap();
     assert_eq!(prompt_json["mode"], "plan");
     let decoded_prompt: SessionPromptParams = serde_json::from_value(prompt_json).unwrap();
@@ -1006,7 +1028,10 @@ async fn test_client_session_set_mode_and_clarify_response_rpc() {
             .unwrap();
     });
 
-    let mode_res = client.session_set_mode("ses_1", SessionMode::Plan).await.unwrap();
+    let mode_res = client
+        .session_set_mode("ses_1", SessionMode::Plan)
+        .await
+        .unwrap();
     assert_eq!(mode_res.mode, Some(SessionMode::Plan));
 
     let clarify_res = client

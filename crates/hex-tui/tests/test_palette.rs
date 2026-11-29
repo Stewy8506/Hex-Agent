@@ -74,19 +74,34 @@ fn panel_rows(screen: &[String]) -> Vec<String> {
 
 #[test]
 fn panel_is_top_anchored_wider_and_responsive() {
-    for (width, expected) in [(45, 41), (60, 56), (120, 80), (160, 96), (241, 120), (400, 120)] {
+    for (width, expected) in [
+        (45, 41),
+        (60, 56),
+        (120, 80),
+        (160, 96),
+        (241, 120),
+        (400, 120),
+    ] {
         for state in [ScreenState::Start, ScreenState::Session] {
             let mut app = palette_app("");
             app.screen_state = state;
             let rows = rows(&render(&app, width, 68));
-            let top = rows.iter().enumerate().skip(1)
+            let top = rows
+                .iter()
+                .enumerate()
+                .skip(1)
                 .find(|(_, r)| r.contains('╭') && r.contains('╮'))
-                .map(|(y, _)| y).expect("rounded panel border");
+                .map(|(y, _)| y)
+                .expect("rounded panel border");
             assert_eq!(top, 4, "panel hangs below the header");
             let left = col_of(&rows[top], "╭");
             let right = col_of(&rows[top], "╮");
             assert_eq!(right - left + 1, expected, "terminal width {width}");
-            assert_eq!(left, (width as usize - expected) / 2, "horizontally centred");
+            assert_eq!(
+                left,
+                (width as usize - expected) / 2,
+                "horizontally centred"
+            );
         }
     }
 }
@@ -153,8 +168,16 @@ fn selected_row_is_tinted_and_the_others_are_not() {
     let left = col_of(&rows[4], "╭") + 1;
     let right = col_of(&rows[4], "╮");
     for x in left..right {
-        assert_eq!(cell(&buf, x, selected).bg, t.selection_bg, "selected row at col {x}");
-        assert_eq!(cell(&buf, x, other).bg, t.card_bg, "unselected row at col {x}");
+        assert_eq!(
+            cell(&buf, x, selected).bg,
+            t.selection_bg,
+            "selected row at col {x}"
+        );
+        assert_eq!(
+            cell(&buf, x, other).bg,
+            t.card_bg,
+            "unselected row at col {x}"
+        );
     }
 }
 
@@ -168,7 +191,14 @@ fn browsing_without_a_query_groups_entries_under_categories() {
     let right = col_of(&rows[4], "╮");
     let panel: Vec<String> = rows
         .iter()
-        .map(|r| r.chars().skip(left).take(right - left).collect::<String>().trim().to_string())
+        .map(|r| {
+            r.chars()
+                .skip(left)
+                .take(right - left)
+                .collect::<String>()
+                .trim()
+                .to_string()
+        })
         .collect();
     for category in ["modes", "agents", "session", "workspace", "knowledge"] {
         assert!(
@@ -216,7 +246,11 @@ fn long_labels_truncate_without_crossing_the_panel_border() {
         let y = row_of(&rows, &prefix);
         assert!(rows[y].contains('…'));
         let right = col_of(&rows[4], "╮");
-        assert_eq!(cell(&buf, right, y).symbol(), "│", "label must not overwrite the border");
+        assert_eq!(
+            cell(&buf, right, y).symbol(),
+            "│",
+            "label must not overwrite the border"
+        );
         assert!(right < 60);
     }
 }
@@ -230,7 +264,13 @@ fn browsing_lists_command_names_once_without_help_prose() {
         let y = row_of(&panel, label);
         let row = panel[y].trim().trim_start_matches("> ");
         assert_eq!(row, label, "rows must contain only the action label");
-        assert_eq!(panel.iter().filter(|row| row.trim().trim_start_matches("> ") == label).count(), 1);
+        assert_eq!(
+            panel
+                .iter()
+                .filter(|row| row.trim().trim_start_matches("> ") == label)
+                .count(),
+            1
+        );
     }
 }
 
@@ -238,7 +278,10 @@ fn browsing_lists_command_names_once_without_help_prose() {
 fn fuzzy_search_uses_command_names_not_help_descriptions() {
     for query in ["autonomous", "SQLite", "governed", "read-only"] {
         let app = palette_app(query);
-        assert!(app.palette_results().is_empty(), "description matched {query:?}");
+        assert!(
+            app.palette_results().is_empty(),
+            "description matched {query:?}"
+        );
     }
     for query in ["pln", "/pln", "PLN"] {
         let app = palette_app(query);
@@ -274,7 +317,9 @@ fn selection_scrolls_into_view_when_the_list_outgrows_the_panel() {
     let mut app = palette_app("");
     let results = app.palette_results();
     let first = app.palette_items[results[0].item_index].title.clone();
-    let last = app.palette_items[results[results.len() - 1].item_index].title.clone();
+    let last = app.palette_items[results[results.len() - 1].item_index]
+        .title
+        .clone();
 
     app.selected_palette_index = results.len() - 1;
     let scrolled = panel_rows(&rows(&render(&app, 120, 24)));
@@ -291,7 +336,10 @@ fn selection_scrolls_into_view_when_the_list_outgrows_the_panel() {
 
     app.selected_palette_index = 0;
     let back_at_top = panel_rows(&rows(&render(&app, 120, 24)));
-    assert!(back_at_top.iter().any(|r| r.contains(&first)), "wrapping back scrolls to the top");
+    assert!(
+        back_at_top.iter().any(|r| r.contains(&first)),
+        "wrapping back scrolls to the top"
+    );
 }
 
 #[test]

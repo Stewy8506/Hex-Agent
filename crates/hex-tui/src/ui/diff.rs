@@ -231,9 +231,10 @@ fn render_side_by_side(frame: &mut Frame, app: &App, area: Rect) {
     let mut left_lines: Vec<Line> = Vec::new();
     let mut right_lines: Vec<Line> = Vec::new();
 
-    let parsed_diff: Option<UnifiedDiff> = app.active_diff.clone().or_else(|| {
-        app.raw_diff.as_deref().map(UnifiedDiff::parse)
-    });
+    let parsed_diff: Option<UnifiedDiff> = app
+        .active_diff
+        .clone()
+        .or_else(|| app.raw_diff.as_deref().map(UnifiedDiff::parse));
 
     if let Some(diff) = &parsed_diff {
         if diff.files.is_empty() {
@@ -367,9 +368,15 @@ pub fn render_mockup_inline_diff(
     let counts_str = format!("+{} −{}", additions, deletions);
     let spaces = (area.width as usize).saturating_sub(7 + file_path.len() + counts_str.len());
     header_spans.push(Span::raw(" ".repeat(spaces)));
-    header_spans.push(Span::styled(format!("+{}", additions), Style::default().fg(theme.sage_fg)));
+    header_spans.push(Span::styled(
+        format!("+{}", additions),
+        Style::default().fg(theme.sage_fg),
+    ));
     header_spans.push(Span::raw(" "));
-    header_spans.push(Span::styled(format!("−{}", deletions), Style::default().fg(theme.rose_fg)));
+    header_spans.push(Span::styled(
+        format!("−{}", deletions),
+        Style::default().fg(theme.rose_fg),
+    ));
 
     buf.set_line(area.x, y, &Line::from(header_spans), area.width);
     y += 1;
@@ -392,13 +399,15 @@ pub fn render_mockup_inline_diff(
         let (bg, marker_col, text_col, marker_symbol) = match diff_line.line_type {
             DiffLineType::Added => (theme.sage_bg, theme.sage_fg, theme.sage_text, "+"),
             DiffLineType::Deleted => (theme.rose_bg, theme.rose_fg, theme.rose_text, "−"),
-            DiffLineType::Context => (theme.window_bg, theme.text_extra_dim, theme.text_extra_dim, " "),
-            DiffLineType::HunkHeader | DiffLineType::Meta => (
+            DiffLineType::Context => (
                 theme.window_bg,
                 theme.text_extra_dim,
-                theme.text_dim,
-                "~",
+                theme.text_extra_dim,
+                " ",
             ),
+            DiffLineType::HunkHeader | DiffLineType::Meta => {
+                (theme.window_bg, theme.text_extra_dim, theme.text_dim, "~")
+            }
         };
 
         // Fill background across entire line width for tinted diff
@@ -413,8 +422,14 @@ pub fn render_mockup_inline_diff(
         };
 
         let row_line = Line::from(vec![
-            Span::styled(line_num_str, Style::default().fg(theme.text_extra_dim).bg(bg)),
-            Span::styled(format!("{} ", marker_symbol), Style::default().fg(marker_col).bg(bg)),
+            Span::styled(
+                line_num_str,
+                Style::default().fg(theme.text_extra_dim).bg(bg),
+            ),
+            Span::styled(
+                format!("{} ", marker_symbol),
+                Style::default().fg(marker_col).bg(bg),
+            ),
             Span::styled(&diff_line.content, Style::default().fg(text_col).bg(bg)),
         ]);
 

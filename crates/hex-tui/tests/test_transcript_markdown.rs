@@ -44,9 +44,15 @@ fn test_emphasis_markers_never_reach_the_screen() {
     let buf = screen(&session_with(md), 120, 40);
     let text: String = (0..buf.area.height).map(|y| row_text(&buf, y)).collect();
 
-    assert!(!text.contains("**"), "bold markers must be consumed: {text}");
+    assert!(
+        !text.contains("**"),
+        "bold markers must be consumed: {text}"
+    );
     assert!(!text.contains("`"), "code markers must be consumed");
-    assert!(!text.contains("# Release"), "heading marker must be consumed");
+    assert!(
+        !text.contains("# Release"),
+        "heading marker must be consumed"
+    );
     assert!(text.contains("Release notes"));
     assert!(text.contains("bold"));
     assert!(text.contains("inline_code"));
@@ -55,23 +61,48 @@ fn test_emphasis_markers_never_reach_the_screen() {
 #[test]
 fn test_bold_and_headings_are_actually_styled() {
     let lines = render_markdown("# Title\n\nA **bold** claim.", 80, &theme());
-    let heading = lines.iter().find(|l| l.to_string().contains("Title")).unwrap();
-    assert!(heading.to_string().starts_with("  Title"), "headings align with prose");
-    let span = heading.spans.iter().find(|s| s.content.contains("Title")).unwrap();
+    let heading = lines
+        .iter()
+        .find(|l| l.to_string().contains("Title"))
+        .unwrap();
+    assert!(
+        heading.to_string().starts_with("  Title"),
+        "headings align with prose"
+    );
+    let span = heading
+        .spans
+        .iter()
+        .find(|s| s.content.contains("Title"))
+        .unwrap();
     assert!(span.style.add_modifier.contains(Modifier::BOLD));
     assert_eq!(span.style.fg, Some(theme().text_bright));
 
-    let body = lines.iter().find(|l| l.to_string().contains("claim")).unwrap();
-    let bold = body.spans.iter().find(|s| s.content.contains("bold")).unwrap();
+    let body = lines
+        .iter()
+        .find(|l| l.to_string().contains("claim"))
+        .unwrap();
+    let bold = body
+        .spans
+        .iter()
+        .find(|s| s.content.contains("bold"))
+        .unwrap();
     assert!(bold.style.add_modifier.contains(Modifier::BOLD));
-    let plain = body.spans.iter().find(|s| s.content.contains("claim")).unwrap();
+    let plain = body
+        .spans
+        .iter()
+        .find(|s| s.content.contains("claim"))
+        .unwrap();
     assert!(!plain.style.add_modifier.contains(Modifier::BOLD));
 }
 
 #[test]
 fn test_inline_code_and_fences_are_tinted() {
     let t = theme();
-    let lines = render_markdown("Run `cargo test` first.\n\n```rust\nfn main() {}\n```\n", 60, &t);
+    let lines = render_markdown(
+        "Run `cargo test` first.\n\n```rust\nfn main() {}\n```\n",
+        60,
+        &t,
+    );
     let text = rows(&lines).join("\n");
     assert!(!text.contains("```"), "fence markers must not be printed");
 
@@ -212,20 +243,35 @@ fn test_blank_lines_separate_blocks_without_piling_up() {
 #[test]
 fn test_structural_markers_use_the_cursor_accent_without_coloring_prose() {
     for t in [HexTheme::truecolor(), HexTheme::color_256()] {
-        let lines = render_markdown("# Heading\n\n- bullet\n  - nested\n1. numbered\n\n> quoted", 60, &t);
+        let lines = render_markdown(
+            "# Heading\n\n- bullet\n  - nested\n1. numbered\n\n> quoted",
+            60,
+            &t,
+        );
         for marker in ["•", "1.", "│ "] {
-            let matching: Vec<_> = lines.iter().flat_map(|line| &line.spans)
-                .filter(|span| span.content == marker).collect();
+            let matching: Vec<_> = lines
+                .iter()
+                .flat_map(|line| &line.spans)
+                .filter(|span| span.content == marker)
+                .collect();
             assert!(!matching.is_empty(), "missing marker {marker:?}");
-            assert!(matching.iter().all(|span| span.style.fg == Some(t.accent_blue)));
+            assert!(matching
+                .iter()
+                .all(|span| span.style.fg == Some(t.accent_blue)));
         }
         for body in ["bullet", "nested", "numbered", "quoted"] {
-            let span = lines.iter().flat_map(|line| &line.spans)
-                .find(|span| span.content.contains(body)).unwrap();
+            let span = lines
+                .iter()
+                .flat_map(|line| &line.spans)
+                .find(|span| span.content.contains(body))
+                .unwrap();
             assert_eq!(span.style.fg, Some(t.text_muted));
         }
-        let heading = lines.iter().flat_map(|line| &line.spans)
-            .find(|span| span.content.contains("Heading")).unwrap();
+        let heading = lines
+            .iter()
+            .flat_map(|line| &line.spans)
+            .find(|span| span.content.contains("Heading"))
+            .unwrap();
         assert_eq!(heading.style.fg, Some(t.text_bright));
     }
 }

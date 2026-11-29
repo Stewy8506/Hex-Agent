@@ -78,10 +78,7 @@ impl Widget for SessionWordmark {
             return;
         }
 
-        let lines = [
-            "█ █ █▀▀ ▀▄▀",
-            "█▀█ ██▄ ▄▀▄",
-        ];
+        let lines = ["█ █ █▀▀ ▀▄▀", "█▀█ ██▄ ▄▀▄"];
 
         for (i, line) in lines.iter().enumerate() {
             let y = area.y + i as u16;
