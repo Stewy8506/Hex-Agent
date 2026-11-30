@@ -94,6 +94,10 @@ class TestACPServer(unittest.TestCase):
                 "extensions.discovery",
                 "extensions.credentials.write",
                 "extensions.health",
+                "mcp.servers.read",
+                "mcp.servers.write",
+                "cloud.tasks.read",
+                "cloud.tasks.write",
             ],
         )
         self.assertEqual(res["serverInfo"]["name"], "HEX")
