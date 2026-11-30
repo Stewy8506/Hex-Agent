@@ -1690,9 +1690,27 @@ class ACPServer:
                 logger.warning("Failed to persist ACP session %s: %s", sess.session_id, exc)
                 return False
 
-    def _load_session_from_disk(self, session_id: str) -> ACPSession | None:
-        path = self._session_path(session_id)
-        if path is None or not path.is_file():
+    def _load_session_from_disk(
+        self, session_id: str, sessions_dir: Path | None = None
+    ) -> ACPSession | None:
+        if not isinstance(session_id, str) or not re.fullmatch(r"[A-Za-z0-9_\-]+", session_id):
+            return None
+        target_dir = sessions_dir or self._sessions_dir
+        path = target_dir / f"{session_id}.json"
+        if not path.is_file() and sessions_dir is None:
+            try:
+                from harness_core.storage.project_registry import ProjectRegistry
+
+                for proj in ProjectRegistry().list_projects():
+                    candidate_dir = Path(proj.path) / ".hex" / "data" / "acp_sessions"
+                    candidate_path = candidate_dir / f"{session_id}.json"
+                    if candidate_path.is_file():
+                        target_dir = candidate_dir
+                        path = candidate_path
+                        break
+            except Exception:
+                pass
+        if not path.is_file():
             return None
         with self._persist_lock:
             try:
@@ -1700,7 +1718,7 @@ class ACPServer:
                 if data["session_id"] != session_id:
                     raise ValueError("Session metadata identity does not match its path")
                 if data.get("history_store") == "sqlite":
-                    db_path = self._sessions_dir / "history.db"
+                    db_path = target_dir / "history.db"
                     if not db_path.is_file():
                         raise FileNotFoundError("Session history storage is missing")
                     history = SQLiteHistory(db_path, session_id)
@@ -1713,9 +1731,10 @@ class ACPServer:
                         raw_updated = max(created_ts, float(path.stat().st_mtime))
                     except OSError:
                         raw_updated = created_ts
+                fallback_root = target_dir.parent.parent.parent if sessions_dir is not None else self.workspace_root
                 sess = ACPSession(
                     session_id=session_id,
-                    workspace_root=Path(data.get("workspace_root") or self.workspace_root),
+                    workspace_root=Path(data.get("workspace_root") or fallback_root),
                     model=data.get("model", "default"),
                     mode="agent",
                     history=history,
@@ -1726,7 +1745,7 @@ class ACPServer:
                     archived=bool(data.get("archived")),
                     pinned=bool(data.get("pinned")),
                 )
-                if not isinstance(history, SQLiteHistory):
+                if not isinstance(history, SQLiteHistory) and target_dir == self._sessions_dir:
                     self._persist_session(sess)
                 return sess
             except Exception as exc:
@@ -2897,14 +2916,27 @@ class ACPServer:
             return item
 
         sess_list = [summary(sess) for sess in known.values()]
+        seen_ids = set(known.keys())
+        scan_dirs: list[Path] = [self._sessions_dir]
+        try:
+            from harness_core.storage.project_registry import ProjectRegistry
+
+            for proj in ProjectRegistry().list_projects():
+                proj_sessions_dir = Path(proj.path) / ".hex" / "data" / "acp_sessions"
+                if proj_sessions_dir not in scan_dirs:
+                    scan_dirs.append(proj_sessions_dir)
+        except Exception:
+            pass
         # Inactive sessions contribute only metadata, never retained transcripts.
-        if self._sessions_dir.is_dir():
-            for path in sorted(self._sessions_dir.glob("*.json")):
-                if path.stem not in known:
-                    sess = self._load_session_from_disk(path.stem)
-                    if sess is not None:
-                        sess_list.append(summary(sess))
-                    del sess
+        for sdir in scan_dirs:
+            if sdir.is_dir():
+                for path in sorted(sdir.glob("*.json")):
+                    if path.stem not in seen_ids:
+                        sess = self._load_session_from_disk(path.stem, sessions_dir=sdir)
+                        if sess is not None:
+                            seen_ids.add(path.stem)
+                            sess_list.append(summary(sess))
+                        del sess
         sess_list.sort(
             key=lambda item: (
                 bool(item.get("pinned")),
