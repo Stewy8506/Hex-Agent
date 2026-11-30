@@ -251,6 +251,28 @@ class TestMcpServersSurface(unittest.TestCase):
         self.assertFalse(saved["registered"])
         self.assertIn("offline-mcp", self.project_cfg.read_text(encoding="utf-8"))
 
+    def test_save_accepts_hyphenated_header_keys(self) -> None:
+        response = self.server.handle_request(
+            _req(
+                1,
+                "mcp/servers/save",
+                {
+                    "id": "remote",
+                    "scope": "global",
+                    "transport": "http",
+                    "url": "https://mcp.example.test",
+                    "env": {"X-Api-Key": "hunter2", "X-Custom-Trace": "t1"},
+                },
+            )
+        )
+        self.assertNotIn("error", response)
+        import yaml
+
+        entry = yaml.safe_load(self.global_cfg.read_text(encoding="utf-8"))["mcp_servers"][
+            "remote"
+        ]
+        self.assertEqual(entry["headers"]["X-Api-Key"], "hunter2")
+
     def test_remove_deletes_from_both_scopes_and_unregisters(self) -> None:
         self.gateway.mcp_servers["docs"] = {"tool_ids": ["docs__search"]}
         listing = self._call("mcp/servers/remove", {"id": "docs"})

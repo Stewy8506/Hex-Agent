@@ -733,7 +733,9 @@ EXTENSION_REVISION_CONFLICT = -32002
 # Standalone MCP servers may not use ':' so ids never collide with the
 # extension-owned `ext:<extension-id>:<name>` namespace.
 MCP_SERVER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
-MCP_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+# Header keys for HTTP servers legally contain hyphens (e.g. X-Api-Key),
+# so both separators are accepted.
+MCP_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,127}$")
 MCP_MAX_ENTRIES = 32
 MCP_MAX_COMMAND_PARTS = 32
 MCP_TEXT_MAX_LENGTH = 8192
@@ -4145,7 +4147,7 @@ class ACPServer:
         for key, item in value.items():
             if not isinstance(key, str) or not MCP_ENV_KEY_RE.match(key):
                 raise ValueError(
-                    "env keys must be 1-128 letters, digits or '_' and not start with a digit"
+                    "env keys must be 1-128 letters, digits, '_' or '-'"
                 )
             if not isinstance(item, str):
                 raise ValueError(f"env value for {key!r} must be a string")
