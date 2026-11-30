@@ -18,7 +18,8 @@ use crate::error::AcpError;
 use crate::models::{
     ApprovalDecisionParams, ApprovalDecisionResponse, ClarifyResponseParams, ClarifyResponseResult,
     CleanArtifactsParams, CleanArtifactsResponse, ClientInfo, CloudAuthStatus, CloudDevice,
-    CloudDevicesList, CloudFlags, CloudRevokeResult, CloudUpdatePlan, ConfigGetResponse,
+    CloudDevicesList, CloudFlags, CloudRevokeResult, CloudTaskCancelParams, CloudTaskResponse,
+    CloudTaskSubmitParams, CloudTasksResponse, CloudUpdatePlan, ConfigGetResponse,
     ConfigSetResponse, ExtensionCredentialDeleteParams, ExtensionCredentialDeleteResponse,
     ExtensionCredentialSetParams, ExtensionCredentialSetResponse, ExtensionDetailResponse,
     ExtensionHealthResponse, ExtensionIdParams, ExtensionInstallParams, ExtensionLockDocument,
@@ -1581,6 +1582,36 @@ impl AcpClient {
     pub async fn cloud_config_evaluate(&self) -> Result<CloudFlags, AcpError> {
         self.send_request("cloud/config/evaluate", serde_json::json!({}))
             .await
+    }
+
+    // -- Cloud tasks --------------------------------------------------------
+
+    /// List the signed-in account's cloud task queue records (`cloud/tasks/list`).
+    pub async fn cloud_tasks_list(&self) -> Result<CloudTasksResponse, AcpError> {
+        self.send_request("cloud/tasks/list", serde_json::json!({}))
+            .await
+    }
+
+    /// Submit one bounded cloud task by encrypted payload reference (`cloud/tasks/submit`).
+    pub async fn cloud_task_submit(
+        &self,
+        params: CloudTaskSubmitParams,
+    ) -> Result<CloudTaskResponse, AcpError> {
+        self.send_request("cloud/tasks/submit", params).await
+    }
+
+    /// Request cancellation of one active cloud task (`cloud/tasks/cancel`).
+    pub async fn cloud_task_cancel(
+        &self,
+        task_id: &str,
+    ) -> Result<CloudTaskResponse, AcpError> {
+        self.send_request(
+            "cloud/tasks/cancel",
+            CloudTaskCancelParams {
+                task_id: task_id.to_string(),
+            },
+        )
+        .await
     }
 
     /// Invoke a tool directly.

@@ -421,6 +421,8 @@ pub const HEX_FEATURE_EXTENSIONS_HEALTH: &str = "extensions.health";
 pub const HEX_FEATURE_EXTENSIONS_DISCOVERY: &str = "extensions.discovery";
 pub const HEX_FEATURE_MCP_SERVERS_READ: &str = "mcp.servers.read";
 pub const HEX_FEATURE_MCP_SERVERS_WRITE: &str = "mcp.servers.write";
+pub const HEX_FEATURE_CLOUD_TASKS_READ: &str = "cloud.tasks.read";
+pub const HEX_FEATURE_CLOUD_TASKS_WRITE: &str = "cloud.tasks.write";
 
 /// Client info sent in `initialize`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -545,6 +547,14 @@ impl InitializeResponse {
 
     pub fn supports_mcp_servers_write(&self) -> bool {
         self.supports_feature(HEX_FEATURE_MCP_SERVERS_WRITE)
+    }
+
+    pub fn supports_cloud_tasks_read(&self) -> bool {
+        self.supports_feature(HEX_FEATURE_CLOUD_TASKS_READ)
+    }
+
+    pub fn supports_cloud_tasks_write(&self) -> bool {
+        self.supports_feature(HEX_FEATURE_CLOUD_TASKS_WRITE)
     }
 
     pub fn supports_feature(&self, feature: &str) -> bool {
@@ -2230,6 +2240,130 @@ pub struct McpServerRemoveParams {
     pub id: String,
 }
 
+/// One cloud task queue record visible to the signed-in account.
+///
+/// Payload and result bodies never cross this boundary: only opaque encrypted
+/// object-store references (`r2://` or `s3://`) are exposed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudTaskSummary {
+    pub task_id: String,
+    pub status: String,
+    pub priority: String,
+    #[serde(default)]
+    pub attempts: u32,
+    #[serde(default)]
+    pub tokens_used: u64,
+    pub created_at: u64,
+    pub updated_at: u64,
+    #[serde(default)]
+    pub cancel_requested: bool,
+    #[serde(default)]
+    pub encrypted_payload_ref: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encrypted_result_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(default)]
+    pub max_wall_seconds: u32,
+    #[serde(default)]
+    pub max_tokens: u32,
+    #[serde(default)]
+    pub allow_network: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudTasksResponse {
+    pub tasks: Vec<CloudTaskSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudTaskResponse {
+    pub task: CloudTaskSummary,
+}
+
+/// Submit one bounded cloud task by encrypted payload reference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudTaskSubmitParams {
+    pub encrypted_payload_ref: String,
+    #[serde(default = "default_cloud_task_priority")]
+    pub priority: String,
+    #[serde(default = "default_cloud_task_wall_seconds")]
+    pub max_wall_seconds: u32,
+    #[serde(default = "default_cloud_task_tokens")]
+    pub max_tokens: u32,
+    #[serde(default = "default_cloud_task_retries")]
+    pub max_retries: u32,
+    #[serde(default = "default_cloud_task_result_ttl")]
+    pub result_ttl_seconds: u32,
+    #[serde(default = "default_cloud_task_cpu_seconds")]
+    pub max_cpu_seconds: u32,
+    #[serde(default = "default_cloud_task_memory_mb")]
+    pub max_memory_mb: u32,
+    #[serde(default = "default_cloud_task_disk_mb")]
+    pub max_disk_mb: u32,
+    #[serde(default)]
+    pub allow_network: bool,
+}
+
+impl CloudTaskSubmitParams {
+    pub fn new(encrypted_payload_ref: impl Into<String>) -> Self {
+        Self {
+            encrypted_payload_ref: encrypted_payload_ref.into(),
+            priority: default_cloud_task_priority(),
+            max_wall_seconds: default_cloud_task_wall_seconds(),
+            max_tokens: default_cloud_task_tokens(),
+            max_retries: default_cloud_task_retries(),
+            result_ttl_seconds: default_cloud_task_result_ttl(),
+            max_cpu_seconds: default_cloud_task_cpu_seconds(),
+            max_memory_mb: default_cloud_task_memory_mb(),
+            max_disk_mb: default_cloud_task_disk_mb(),
+            allow_network: false,
+        }
+    }
+}
+
+fn default_cloud_task_priority() -> String {
+    "standard".to_string()
+}
+
+fn default_cloud_task_wall_seconds() -> u32 {
+    900
+}
+
+fn default_cloud_task_tokens() -> u32 {
+    200_000
+}
+
+fn default_cloud_task_retries() -> u32 {
+    2
+}
+
+fn default_cloud_task_result_ttl() -> u32 {
+    86_400
+}
+
+fn default_cloud_task_cpu_seconds() -> u32 {
+    3600
+}
+
+fn default_cloud_task_memory_mb() -> u32 {
+    4096
+}
+
+fn default_cloud_task_disk_mb() -> u32 {
+    4096
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudTaskCancelParams {
+    pub task_id: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsListParams {
@@ -3328,6 +3462,51 @@ mod tests {
         let serialized = serde_json::to_value(&save).unwrap();
         assert_eq!(serialized["previousId"], "old");
         assert!(serialized.get("cwd").is_none());
+    }
+
+    #[test]
+    fn cloud_task_contract_round_trips() {
+        let response: CloudTasksResponse = serde_json::from_value(serde_json::json!({
+            "tasks": [{
+                "taskId": "tsk_abc123",
+                "status": "COMPLETED",
+                "priority": "standard",
+                "attempts": 1,
+                "tokensUsed": 1200,
+                "createdAt": 1_800_000_000,
+                "updatedAt": 1_800_000_060,
+                "cancelRequested": false,
+                "encryptedPayloadRef": "r2://bucket/job.enc",
+                "encryptedResultRef": "r2://bucket/result.enc",
+                "maxWallSeconds": 900,
+                "maxTokens": 200000,
+                "allowNetwork": false
+            }]
+        }))
+        .unwrap();
+        let [task] = response.tasks.as_slice() else {
+            panic!("expected one task");
+        };
+        assert_eq!(task.status, "COMPLETED");
+        assert_eq!(task.encrypted_result_ref.as_deref(), Some("r2://bucket/result.enc"));
+        let serialized = serde_json::to_value(&response).unwrap();
+        assert_eq!(serialized["tasks"][0]["tokensUsed"], 1200);
+        assert!(serialized["tasks"][0].get("errorCode").is_none());
+
+        let params = CloudTaskSubmitParams::new("r2://bucket/job.enc");
+        let value = serde_json::to_value(&params).unwrap();
+        assert_eq!(value["priority"], "standard");
+        assert_eq!(value["maxWallSeconds"], 900);
+        assert_eq!(value["resultTtlSeconds"], 86_400);
+        assert_eq!(value["allowNetwork"], false);
+        let restored: CloudTaskSubmitParams = serde_json::from_value(value).unwrap();
+        assert_eq!(restored, params);
+
+        let cancel = CloudTaskCancelParams {
+            task_id: "tsk_abc123".into(),
+        };
+        let value = serde_json::to_value(&cancel).unwrap();
+        assert_eq!(value["taskId"], "tsk_abc123");
     }
 
     #[test]

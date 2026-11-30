@@ -690,6 +690,7 @@ _SUPPORTED_METHODS = (
     "cloud/telemetry/status", "cloud/telemetry/record", "cloud/telemetry/latency",
     "cloud/support/create", "cloud/support/list",
     "cloud/notifications/set",
+    "cloud/tasks/list", "cloud/tasks/submit", "cloud/tasks/cancel",
     "cloud/vault/push", "cloud/vault/pull", "cloud/vault/status", "cloud/vault/activate",
     "team/status", "team/start", "team/stop", "team/connect", "team/handoff",
     "team/disconnect", "team/flush", "team/activity/status",
@@ -719,6 +720,8 @@ HEX_CONTRACT_FEATURES = (
     "extensions.health",
     "mcp.servers.read",
     "mcp.servers.write",
+    "cloud.tasks.read",
+    "cloud.tasks.write",
 )
 
 CONFIG_SCHEMA_VERSION = 1
@@ -1575,6 +1578,99 @@ class ACPServer:
         )
         return {"tickets": client.list_tickets()}
 
+    # -- Cloud task queue ---------------------------------------------------
+
+    def _cloud_task_client(self) -> Any:
+        from cloud.cloud_tasks import CloudTaskClient
+
+        return CloudTaskClient(
+            self.cloud_account.base_url,
+            access_token_provider=self.cloud_account.access_token,
+        )
+
+    @staticmethod
+    def _cloud_task_summary(task: dict[str, Any]) -> dict[str, Any]:
+        def as_int(value: Any, default: int = 0) -> int:
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+            return default
+
+        def as_text(value: Any, default: str = "") -> str:
+            return value if isinstance(value, str) else default
+
+        summary: dict[str, Any] = {
+            "taskId": as_text(task.get("task_id")),
+            "status": as_text(task.get("status"), "QUEUED"),
+            "priority": as_text(task.get("priority_label"), "standard"),
+            "attempts": max(0, as_int(task.get("attempts"))),
+            "tokensUsed": max(0, as_int(task.get("tokens_used"))),
+            "createdAt": max(0, as_int(task.get("created_at"))),
+            "updatedAt": max(0, as_int(task.get("updated_at"))),
+            "cancelRequested": bool(task.get("cancel_requested")),
+            "encryptedPayloadRef": as_text(task.get("encrypted_payload_ref")),
+            "maxWallSeconds": max(0, as_int(task.get("max_wall_seconds"))),
+            "maxTokens": max(0, as_int(task.get("max_tokens"))),
+            "allowNetwork": bool(task.get("allow_network")),
+        }
+        result_ref = task.get("encrypted_result_ref")
+        if isinstance(result_ref, str) and result_ref:
+            summary["encryptedResultRef"] = result_ref
+        error_code = task.get("error_code")
+        if isinstance(error_code, str) and error_code:
+            summary["errorCode"] = error_code
+        return summary
+
+    def _handle_cloud_tasks_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("cloud/tasks/list params must be an object")
+        tasks = self._cloud_task_client().list_tasks()
+        return {"tasks": [self._cloud_task_summary(task) for task in tasks]}
+
+    def _handle_cloud_task_submit(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("cloud/tasks/submit params must be an object")
+        payload_ref = params.get("encryptedPayloadRef")
+        if not isinstance(payload_ref, str) or not payload_ref.strip():
+            raise ValueError("encryptedPayloadRef is required")
+        priority = params.get("priority", "standard")
+        if priority not in ("interactive", "standard", "batch"):
+            raise ValueError("priority must be 'interactive', 'standard', or 'batch'")
+
+        def bounded(name: str, default: int, minimum: int, maximum: int) -> int:
+            value = params.get(name, default)
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise ValueError(f"{name} must be an integer")
+            if not minimum <= value <= maximum:
+                raise ValueError(f"{name} must be between {minimum} and {maximum}")
+            return value
+
+        allow_network = params.get("allowNetwork", False)
+        if not isinstance(allow_network, bool):
+            raise ValueError("allowNetwork must be a boolean")
+        task = self._cloud_task_client().submit_task(
+            payload_ref.strip(),
+            priority=priority,
+            max_wall_seconds=bounded("maxWallSeconds", 900, 1, 3600),
+            max_tokens=bounded("maxTokens", 200_000, 1, 10_000_000),
+            max_retries=bounded("maxRetries", 2, 0, 10),
+            result_ttl_seconds=bounded("resultTtlSeconds", 86_400, 60, 604_800),
+            max_cpu_seconds=bounded("maxCpuSeconds", 3600, 1, 3600),
+            max_memory_mb=bounded("maxMemoryMb", 4096, 64, 65_536),
+            max_disk_mb=bounded("maxDiskMb", 4096, 64, 65_536),
+            allow_network=allow_network,
+        )
+        return {"task": self._cloud_task_summary(task)}
+
+    def _handle_cloud_task_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("cloud/tasks/cancel params must be an object")
+        task_id = params.get("taskId")
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("taskId is required")
+        task = self._cloud_task_client().cancel_task(task_id.strip())
+        return {"task": self._cloud_task_summary(task)}
+
+
     def _cloud_notification_set(self, params: dict[str, Any]) -> dict[str, Any]:
         from cloud.notifications import NotificationClient
 
@@ -2047,6 +2143,12 @@ class ACPServer:
                 res = self._cloud_support_list()
             elif method == "cloud/notifications/set":
                 res = self._cloud_notification_set(params)
+            elif method == "cloud/tasks/list":
+                res = self._handle_cloud_tasks_list(params)
+            elif method == "cloud/tasks/submit":
+                res = self._handle_cloud_task_submit(params)
+            elif method == "cloud/tasks/cancel":
+                res = self._handle_cloud_task_cancel(params)
             elif method == "cloud/vault/push":
                 res = self._vault_push(params)
             elif method == "cloud/vault/pull":
@@ -2160,6 +2262,7 @@ class ACPServer:
                         "extensions/uninstall", "extensions/health",
                         "extensions/credentials/set", "extensions/credentials/delete",
                         "mcp/servers/list", "mcp/servers/save", "mcp/servers/remove",
+                        "cloud/tasks/list", "cloud/tasks/submit", "cloud/tasks/cancel",
                         "maintenance/gcPreview", "maintenance/gcRun",
                         "maintenance/storageBreakdown", "maintenance/cleanArtifacts",
                         "session/toolResult", "session/load", "session/history",
