@@ -678,6 +678,7 @@ _SUPPORTED_METHODS = (
     "extensions/sources/list", "extensions/sources/add", "extensions/sources/remove",
     "extensions/lock", "extensions/lock/read", "extensions/lock/sync",
     "extensions/credentials/set", "extensions/credentials/delete",
+    "mcp/servers/list", "mcp/servers/save", "mcp/servers/remove",
     "config/get", "config/set",
     "providers/list", "providers/credentials/set", "providers/credentials/delete",
     "providers/endpoint/set",
@@ -716,6 +717,8 @@ HEX_CONTRACT_FEATURES = (
     "extensions.discovery",
     "extensions.credentials.write",
     "extensions.health",
+    "mcp.servers.read",
+    "mcp.servers.write",
 )
 
 CONFIG_SCHEMA_VERSION = 1
@@ -724,6 +727,13 @@ CONFIG_REVISION_CONFLICT = -32001
 PROVIDER_CREDENTIAL_MAX_LENGTH = 8192
 EXTENSION_CREDENTIAL_MAX_LENGTH = 8192
 EXTENSION_REVISION_CONFLICT = -32002
+# Standalone MCP servers may not use ':' so ids never collide with the
+# extension-owned `ext:<extension-id>:<name>` namespace.
+MCP_SERVER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+MCP_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+MCP_MAX_ENTRIES = 32
+MCP_MAX_COMMAND_PARTS = 32
+MCP_TEXT_MAX_LENGTH = 8192
 
 
 class ConfigRevisionConflict(Exception):
@@ -1928,6 +1938,12 @@ class ACPServer:
                 res = self._handle_extension_credential_set(params)
             elif method == "extensions/credentials/delete":
                 res = self._handle_extension_credential_delete(params)
+            elif method == "mcp/servers/list":
+                res = self._handle_mcp_servers_list(params)
+            elif method == "mcp/servers/save":
+                res = self._handle_mcp_servers_save(params)
+            elif method == "mcp/servers/remove":
+                res = self._handle_mcp_servers_remove(params)
             elif method == "maintenance/gcPreview":
                 res = self._handle_gc_preview(params)
             elif method == "maintenance/gcRun":
@@ -2143,6 +2159,7 @@ class ACPServer:
                         "extensions/lock", "extensions/lock/read", "extensions/lock/sync",
                         "extensions/uninstall", "extensions/health",
                         "extensions/credentials/set", "extensions/credentials/delete",
+                        "mcp/servers/list", "mcp/servers/save", "mcp/servers/remove",
                         "maintenance/gcPreview", "maintenance/gcRun",
                         "maintenance/storageBreakdown", "maintenance/cleanArtifacts",
                         "session/toolResult", "session/load", "session/history",
@@ -3876,6 +3893,311 @@ class ACPServer:
             "provider": provider,
             "changed": previous.get(env_var) != base_url,
         }
+
+    def _handle_config_get(self, params: dict[str, Any]) -> dict[str, Any]:
+        return self._settings_view()
+
+    # --- MCP server management (mcp/servers/*) ------------------------------
+    #
+    # Standalone `mcp_servers` entries live in config.yaml (global seeds,
+    # project overrides per server via deep merge). Extension-declared servers
+    # use the `ext:<extension-id>:<name>` namespace and are managed through
+    # extensions/setEnabled instead. Values are plaintext in config.yaml, so
+    # this surface never echoes credentials back for extension-owned secrets.
+
+    def _mcp_config_paths(self) -> tuple[Path, Path]:
+        return (
+            self.config_dir / "config.yaml",
+            self.workspace_root / ".hex" / "config.yaml",
+        )
+
+    @staticmethod
+    def _read_mcp_scope(cfg_file: Path) -> dict[str, Any]:
+        if not cfg_file.is_file():
+            return {}
+        data = parse_config_yaml_text(cfg_file.read_text(encoding="utf-8"), cfg_file)
+        section = data.get("mcp_servers")
+        return dict(section) if isinstance(section, dict) else {}
+
+    @staticmethod
+    def _merge_mcp_entry(base: Any, override: Any) -> dict[str, Any]:
+        merged: dict[str, Any] = dict(base) if isinstance(base, dict) else {}
+        if isinstance(override, dict):
+            for key, value in override.items():
+                if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                    merged[key] = {**merged[key], **value}
+                else:
+                    merged[key] = value
+        return merged
+
+    def _mcp_effective_entry(self, server_id: str) -> dict[str, Any] | None:
+        global_file, project_file = self._mcp_config_paths()
+        try:
+            global_entry = self._read_mcp_scope(global_file).get(server_id)
+            project_entry = self._read_mcp_scope(project_file).get(server_id)
+        except ConfigParseError:
+            return None
+        if global_entry is None and project_entry is None:
+            return None
+        return self._merge_mcp_entry(global_entry, project_entry)
+
+    def _mcp_servers_view(self, errors: dict[str, str] | None = None) -> dict[str, Any]:
+        global_file, project_file = self._mcp_config_paths()
+        try:
+            global_servers = self._read_mcp_scope(global_file)
+            project_servers = self._read_mcp_scope(project_file)
+            revision = "sha256:" + hashlib.sha256(
+                (global_file.read_text(encoding="utf-8") if global_file.is_file() else "").encode(
+                    "utf-8"
+                )
+            ).hexdigest()
+        except ConfigParseError as exc:
+            raise OSError(f"MCP server config unreadable: {exc}") from exc
+
+        gateway = getattr(self._orchestrator, "gateway", None)
+        live: dict[str, Any] = (
+            gateway.mcp_servers
+            if gateway is not None and isinstance(getattr(gateway, "mcp_servers", None), dict)
+            else {}
+        )
+        servers: list[dict[str, Any]] = []
+        for server_id in sorted(set(global_servers) | set(project_servers)):
+            in_global = server_id in global_servers
+            in_project = server_id in project_servers
+            entry = self._merge_mcp_entry(
+                global_servers.get(server_id), project_servers.get(server_id)
+            )
+            url = entry.get("url") or entry.get("endpoint_url") or ""
+            command = entry.get("command")
+            if isinstance(command, str):
+                command = [command]
+            elif isinstance(command, list):
+                command = [str(part) for part in command]
+            else:
+                command = []
+            env_key = "headers" if url else "env"
+            raw_env = entry.get(env_key)
+            env = (
+                {str(key): str(value) for key, value in raw_env.items()}
+                if isinstance(raw_env, dict)
+                else {}
+            )
+            cwd = entry.get("cwd")
+            live_entry = live.get(server_id)
+            prefix = f"{server_id}__"
+            tool_ids = []
+            if isinstance(live_entry, dict):
+                tool_ids = [
+                    str(tool)
+                    for tool in live_entry.get("tool_ids") or []
+                    if isinstance(tool, str) and tool.startswith(prefix)
+                ]
+            error = (errors or {}).get(server_id)
+            summary: dict[str, Any] = {
+                "id": server_id,
+                "transport": "http" if url else "stdio",
+                "command": command,
+                "url": str(url),
+                "env": env,
+                "scope": "both" if in_global and in_project else ("global" if in_global else "project"),
+                "registered": isinstance(live_entry, dict),
+                "toolCount": len(tool_ids),
+                "tools": tool_ids,
+            }
+            if cwd:
+                summary["cwd"] = str(cwd)
+            if error:
+                summary["error"] = str(error)
+            servers.append(summary)
+        return {
+            "servers": servers,
+            "revision": revision,
+            "configPath": str(global_file),
+            "projectConfigPath": str(project_file),
+            "workspace": str(self.workspace_root),
+        }
+
+    def _handle_mcp_servers_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("mcp/servers/list params must be an object")
+        return self._mcp_servers_view()
+
+    @staticmethod
+    def _validate_mcp_id(value: Any, field: str) -> str:
+        if not isinstance(value, str) or not MCP_SERVER_ID_RE.match(value):
+            raise ValueError(
+                f"{field} must be 1-64 letters, digits, '-' or '_' and start with a letter or digit"
+            )
+        return value
+
+    @staticmethod
+    def _validate_mcp_env(value: Any) -> dict[str, str]:
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise ValueError("env must be a mapping of KEY to value")
+        if len(value) > MCP_MAX_ENTRIES:
+            raise ValueError(f"env must contain at most {MCP_MAX_ENTRIES} entries")
+        normalized: dict[str, str] = {}
+        for key, item in value.items():
+            if not isinstance(key, str) or not MCP_ENV_KEY_RE.match(key):
+                raise ValueError(
+                    "env keys must be 1-128 letters, digits or '_' and not start with a digit"
+                )
+            if not isinstance(item, str):
+                raise ValueError(f"env value for {key!r} must be a string")
+            if MCP_TEXT_MAX_LENGTH < len(item):
+                raise ValueError(
+                    f"env value for {key!r} must be at most {MCP_TEXT_MAX_LENGTH} characters"
+                )
+            if "\x00" in item:
+                raise ValueError(f"env value for {key!r} must not contain NUL")
+            normalized[key] = item
+        return normalized
+
+    @staticmethod
+    def _validate_mcp_url(value: Any) -> str:
+        if not isinstance(value, str):
+            raise ValueError("url must be a string")
+        url = value.strip()
+        if not url:
+            raise ValueError("url must be a non-empty http(s) URL")
+        if 2048 < len(url) or "\x00" in url:
+            raise ValueError("url must be at most 2048 characters and contain no NUL")
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            raise ValueError("url must be an absolute http(s) URL")
+        if parts.username or parts.password:
+            raise ValueError("url must not embed credentials; pass them as headers")
+        return url
+
+    def _handle_mcp_servers_save(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("mcp/servers/save params must be an object")
+        server_id = self._validate_mcp_id(params.get("id"), "id")
+        scope = str(params.get("scope") or "").strip().lower()
+        if scope not in ("global", "project"):
+            raise ValueError("scope must be 'global' or 'project'")
+        transport = str(params.get("transport") or "").strip().lower()
+        if transport not in ("stdio", "http"):
+            raise ValueError("transport must be 'stdio' or 'http'")
+        previous_id = params.get("previousId")
+        if previous_id is not None and previous_id != server_id:
+            previous_id = self._validate_mcp_id(previous_id, "previousId")
+        else:
+            previous_id = None
+        env = self._validate_mcp_env(params.get("env"))
+
+        entry: dict[str, Any] = {}
+        if transport == "stdio":
+            command = params.get("command")
+            if isinstance(command, str):
+                command = [command]
+            if not isinstance(command, list) or not command:
+                raise ValueError("command must be a non-empty list of strings for stdio servers")
+            if len(command) > MCP_MAX_COMMAND_PARTS:
+                raise ValueError(
+                    f"command must contain at most {MCP_MAX_COMMAND_PARTS} parts"
+                )
+            parts: list[str] = []
+            for part in command:
+                if not isinstance(part, str) or not part.strip():
+                    raise ValueError("command parts must be non-empty strings")
+                if "\x00" in part or 2048 < len(part):
+                    raise ValueError("command parts must be at most 2048 characters and contain no NUL")
+                parts.append(part)
+            entry["command"] = parts
+            cwd = params.get("cwd")
+            if cwd is not None and cwd != "":
+                if not isinstance(cwd, str) or "\x00" in cwd or 1024 < len(cwd):
+                    raise ValueError("cwd must be a string of at most 1024 characters")
+                entry["cwd"] = cwd
+            if env:
+                entry["env"] = env
+        else:
+            entry["url"] = self._validate_mcp_url(params.get("url"))
+            if env:
+                entry["headers"] = env
+
+        global_file, project_file = self._mcp_config_paths()
+        target_file = global_file if scope == "global" else project_file
+        with self._config_lock:
+            try:
+                data = parse_config_yaml_text(
+                    target_file.read_text(encoding="utf-8") if target_file.is_file() else "",
+                    target_file,
+                )
+            except ConfigParseError as exc:
+                raise OSError(f"Config file unreadable; refusing to write: {exc}") from exc
+            servers = data.get("mcp_servers")
+            if servers is None:
+                servers = {}
+            if not isinstance(servers, dict):
+                raise ValueError("existing mcp_servers section is not a mapping")
+            updated = dict(servers)
+            updated[server_id] = entry
+            if previous_id:
+                updated.pop(previous_id, None)
+            data["mcp_servers"] = updated
+            write_config_yaml_atomic(target_file, data)
+
+        register_error = None
+        gateway = getattr(self._orchestrator, "gateway", None)
+        if gateway is not None and hasattr(gateway, "register_mcp_server"):
+            if previous_id:
+                self._unregister_mcp_server_quietly(gateway, previous_id)
+            effective = self._mcp_effective_entry(server_id) or entry
+            try:
+                from harness_core.gateway import register_configured_mcp_servers
+
+                result = register_configured_mcp_servers(gateway, {server_id: effective})
+                register_error = (result.get("failed") or {}).get(server_id)
+            except Exception as exc:
+                register_error = f"Live registration failed: {exc}"
+                logger.warning("MCP server '%s' live registration failed: %s", server_id, exc)
+        return self._mcp_servers_view(
+            errors={server_id: register_error} if register_error else None
+        )
+
+    def _handle_mcp_servers_remove(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise ValueError("mcp/servers/remove params must be an object")
+        server_id = self._validate_mcp_id(params.get("id"), "id")
+        global_file, project_file = self._mcp_config_paths()
+        with self._config_lock:
+            for cfg_file in (global_file, project_file):
+                if not cfg_file.is_file():
+                    continue
+                try:
+                    data = parse_config_yaml_text(
+                        cfg_file.read_text(encoding="utf-8"), cfg_file
+                    )
+                except ConfigParseError as exc:
+                    raise OSError(
+                        f"Config file unreadable; refusing to write: {exc}"
+                    ) from exc
+                servers = data.get("mcp_servers")
+                if not isinstance(servers, dict) or server_id not in servers:
+                    continue
+                updated = dict(servers)
+                updated.pop(server_id, None)
+                if updated:
+                    data["mcp_servers"] = updated
+                else:
+                    data.pop("mcp_servers", None)
+                write_config_yaml_atomic(cfg_file, data)
+
+        gateway = getattr(self._orchestrator, "gateway", None)
+        if gateway is not None:
+            self._unregister_mcp_server_quietly(gateway, server_id)
+        return self._mcp_servers_view()
+
+    @staticmethod
+    def _unregister_mcp_server_quietly(gateway: Any, server_id: str) -> None:
+        try:
+            gateway.unregister_mcp_server(server_id)
+        except Exception as exc:
+            logger.warning("MCP server '%s' unregister failed: %s", server_id, exc)
 
     def _handle_config_get(self, params: dict[str, Any]) -> dict[str, Any]:
         return self._settings_view()

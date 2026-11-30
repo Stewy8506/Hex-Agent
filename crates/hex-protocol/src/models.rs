@@ -419,6 +419,8 @@ pub const HEX_FEATURE_EXTENSIONS_WRITE: &str = "extensions.write";
 pub const HEX_FEATURE_EXTENSIONS_CREDENTIALS_WRITE: &str = "extensions.credentials.write";
 pub const HEX_FEATURE_EXTENSIONS_HEALTH: &str = "extensions.health";
 pub const HEX_FEATURE_EXTENSIONS_DISCOVERY: &str = "extensions.discovery";
+pub const HEX_FEATURE_MCP_SERVERS_READ: &str = "mcp.servers.read";
+pub const HEX_FEATURE_MCP_SERVERS_WRITE: &str = "mcp.servers.write";
 
 /// Client info sent in `initialize`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -535,6 +537,14 @@ impl InitializeResponse {
 
     pub fn supports_extensions_discovery(&self) -> bool {
         self.supports_feature(HEX_FEATURE_EXTENSIONS_DISCOVERY)
+    }
+
+    pub fn supports_mcp_servers_read(&self) -> bool {
+        self.supports_feature(HEX_FEATURE_MCP_SERVERS_READ)
+    }
+
+    pub fn supports_mcp_servers_write(&self) -> bool {
+        self.supports_feature(HEX_FEATURE_MCP_SERVERS_WRITE)
     }
 
     pub fn supports_feature(&self, feature: &str) -> bool {
@@ -2153,6 +2163,73 @@ pub struct ExtensionCredentialDeleteResponse {
     pub revision: String,
 }
 
+/// One `mcp_servers` entry from config.yaml, merged across global and project scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerSummary {
+    pub id: String,
+    /// `stdio` (command) or `http` (url).
+    pub transport: String,
+    #[serde(default)]
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub url: String,
+    /// Plaintext environment/header values as stored in config.yaml.
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// `global`, `project`, or `both` when both config files define the id.
+    pub scope: String,
+    /// True when the running runtime process currently exposes this server's tools.
+    pub registered: bool,
+    pub tool_count: usize,
+    #[serde(default)]
+    pub tools: Vec<String>,
+    /// Registration failure from this process, if the server could not start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServersResponse {
+    pub servers: Vec<McpServerSummary>,
+    /// Global `~/.hex/config.yaml` revision used for display and conflict feedback.
+    pub revision: String,
+    pub config_path: String,
+    pub project_config_path: String,
+    pub workspace: String,
+}
+
+/// Upsert one stdio or HTTP server into the chosen config.yaml scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerSaveParams {
+    pub id: String,
+    /// `global` or `project`.
+    pub scope: String,
+    /// `stdio` or `http`.
+    pub transport: String,
+    #[serde(default)]
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// Previous id when renaming an existing server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerRemoveParams {
+    pub id: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsListParams {
@@ -3208,6 +3285,49 @@ mod tests {
         let value = serde_json::to_value(&enabled).unwrap();
         assert_eq!(value["expectedRevision"], "sha256:abc");
         assert_eq!(value["approve"], true);
+    }
+
+    #[test]
+    fn mcp_server_contract_round_trips() {
+        let response: McpServersResponse = serde_json::from_value(serde_json::json!({
+            "servers": [{
+                "id": "docs",
+                "transport": "stdio",
+                "command": ["npx", "-y", "docs-mcp"],
+                "url": "",
+                "env": {"DOCS_TOKEN": "plain"},
+                "scope": "global",
+                "registered": true,
+                "toolCount": 2,
+                "tools": ["docs__search", "docs__fetch"]
+            }],
+            "revision": "sha256:abc",
+            "configPath": "/home/u/.hex/config.yaml",
+            "projectConfigPath": "/ws/.hex/config.yaml",
+            "workspace": "/ws"
+        }))
+        .unwrap();
+        assert_eq!(response.servers[0].env["DOCS_TOKEN"], "plain");
+        assert_eq!(response.servers[0].tools.len(), 2);
+        let serialized = serde_json::to_value(&response).unwrap();
+        assert_eq!(serialized["servers"][0]["toolCount"], 2);
+        assert!(serialized["servers"][0].get("cwd").is_none());
+        assert!(serialized["servers"][0].get("error").is_none());
+
+        let save: McpServerSaveParams = serde_json::from_value(serde_json::json!({
+            "id": "remote",
+            "scope": "project",
+            "transport": "http",
+            "url": "https://mcp.example.test/sse",
+            "env": {"Authorization": "Bearer x"},
+            "previousId": "old"
+        }))
+        .unwrap();
+        assert_eq!(save.transport, "http");
+        assert!(save.command.is_empty());
+        let serialized = serde_json::to_value(&save).unwrap();
+        assert_eq!(serialized["previousId"], "old");
+        assert!(serialized.get("cwd").is_none());
     }
 
     #[test]

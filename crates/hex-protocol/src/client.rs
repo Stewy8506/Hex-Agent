@@ -27,7 +27,8 @@ use crate::models::{
     ExtensionSourcesResponse,
     ExtensionUninstallResponse, ExtensionUpdatesResponse, ExtensionsListResponse,
     GcPreviewResponse, InitializeParams, InitializeResponse, JsonRpcNotification, JsonRpcRequest,
-    ModelCatalog, ProjectListResponse, ProjectMutationResponse, ProjectRemoveResponse,
+    McpServerRemoveParams, McpServerSaveParams, McpServersResponse, ModelCatalog,
+    ProjectListResponse, ProjectMutationResponse, ProjectRemoveResponse,
     ProviderCredentialMutationResponse, ProviderEndpointMutationResponse, ProvidersListResponse,
     RequestId, SessionCancelParams, SessionCancelResponse, SessionCommandParams,
     SessionCommandResponse, SessionDeleteResponse, SessionFlagResponse, SessionListItem,
@@ -1129,6 +1130,32 @@ impl AcpClient {
         params: SkillsListParams,
     ) -> Result<SkillsListResponse, AcpError> {
         self.send_request("skills/list", params).await
+    }
+
+    /// List `mcp_servers` entries across global and project config, with live status.
+    pub async fn mcp_servers_list(&self) -> Result<McpServersResponse, AcpError> {
+        self.send_request("mcp/servers/list", serde_json::json!({}))
+            .await
+    }
+
+    /// Upsert one MCP server into global or project config and register it live.
+    pub async fn mcp_server_save(
+        &self,
+        params: McpServerSaveParams,
+    ) -> Result<McpServersResponse, AcpError> {
+        self.send_request("mcp/servers/save", params).await
+    }
+
+    /// Remove an MCP server from both config scopes and unregister its tools.
+    pub async fn mcp_server_remove(
+        &self,
+        id: &str,
+    ) -> Result<McpServersResponse, AcpError> {
+        self.send_request(
+            "mcp/servers/remove",
+            McpServerRemoveParams { id: id.to_string() },
+        )
+        .await
     }
 
     /// Read-only dry-run retention sweep (`maintenance/gcPreview`).
