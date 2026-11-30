@@ -1682,6 +1682,59 @@ pub struct CloudFlags {
     pub kill_switches: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
+/// Request parameters for `cloud/update/check`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct CloudUpdateCheckParams {
+    /// Installed component versions, e.g. `{"hex-desktop": "0.1.0"}`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub installed_versions: std::collections::BTreeMap<String, String>,
+    /// Release channel: `stable`, `beta`, or `nightly`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    /// Platform identifier, e.g. `darwin-arm64`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+}
+
+/// Opt-in telemetry availability from `cloud/telemetry/status`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct CloudTelemetryStatus {
+    pub enabled: bool,
+    pub base_url: String,
+}
+
+/// One operational telemetry event sent through `cloud/telemetry/record`.
+///
+/// Metrics must stay inside the backend allowlist (`latency_ms`, `duration_ms`,
+/// `count`, `attempt`, `exit_code`, `success`, `provider`, `error_code`) and
+/// must never contain prompts, responses, code, or paths.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct CloudTelemetryEvent {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub metrics: std::collections::BTreeMap<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+/// Receipt returned by `cloud/telemetry/record`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct CloudTelemetryReceipt {
+    pub accepted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
 /// One model in the live backend catalog (`session/models`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3639,5 +3692,52 @@ mod tests {
         assert!(response.supports_extensions_health());
         assert!(response.supports_extensions_discovery());
         assert_eq!(JSONRPC_EXTENSION_REVISION_CONFLICT, -32002);
+    }
+
+    #[test]
+    fn telemetry_and_update_check_models_round_trip() {
+        let mut params = CloudUpdateCheckParams {
+            channel: Some("beta".into()),
+            platform: Some("darwin-arm64".into()),
+            ..Default::default()
+        };
+        params
+            .installed_versions
+            .insert("hex-desktop".into(), "0.1.0".into());
+        let value = serde_json::to_value(&params).unwrap();
+        assert_eq!(value["installed_versions"]["hex-desktop"], "0.1.0");
+        assert_eq!(value["channel"], "beta");
+        let restored: CloudUpdateCheckParams = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(restored, params);
+        assert_eq!(serde_json::to_value(CloudUpdateCheckParams::default()).unwrap(), serde_json::json!({}));
+
+        let status: CloudTelemetryStatus =
+            serde_json::from_value(serde_json::json!({"enabled": true, "base_url": "https://api.example"}))
+                .unwrap();
+        assert!(status.enabled);
+        assert_eq!(status.base_url, "https://api.example");
+
+        let mut event = CloudTelemetryEvent {
+            kind: "cold_start".into(),
+            component: Some("hex-desktop".into()),
+            version: Some("0.1.0".into()),
+            os: Some("darwin".into()),
+            enabled: Some(true),
+            ..Default::default()
+        };
+        event
+            .metrics
+            .insert("duration_ms".into(), serde_json::json!(812.0));
+        let value = serde_json::to_value(&event).unwrap();
+        assert_eq!(value["kind"], "cold_start");
+        assert_eq!(value["metrics"]["duration_ms"], 812.0);
+        let restored: CloudTelemetryEvent = serde_json::from_value(value).unwrap();
+        assert_eq!(restored, event);
+
+        let receipt: CloudTelemetryReceipt =
+            serde_json::from_value(serde_json::json!({"accepted": false, "reason": "telemetry_disabled"}))
+                .unwrap();
+        assert!(!receipt.accepted);
+        assert_eq!(receipt.reason.as_deref(), Some("telemetry_disabled"));
     }
 }

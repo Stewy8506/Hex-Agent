@@ -19,7 +19,8 @@ use crate::models::{
     ApprovalDecisionParams, ApprovalDecisionResponse, ClarifyResponseParams, ClarifyResponseResult,
     CleanArtifactsParams, CleanArtifactsResponse, ClientInfo, CloudAuthStatus, CloudDevice,
     CloudDevicesList, CloudFlags, CloudRevokeResult, CloudTaskCancelParams, CloudTaskResponse,
-    CloudTaskSubmitParams, CloudTasksResponse, CloudUpdatePlan, ConfigGetResponse,
+    CloudTaskSubmitParams, CloudTasksResponse, CloudTelemetryEvent, CloudTelemetryReceipt,
+    CloudTelemetryStatus, CloudUpdateCheckParams, CloudUpdatePlan, ConfigGetResponse,
     ConfigSetResponse, ExtensionCredentialDeleteParams, ExtensionCredentialDeleteResponse,
     ExtensionCredentialSetParams, ExtensionCredentialSetResponse, ExtensionDetailResponse,
     ExtensionHealthResponse, ExtensionIdParams, ExtensionInstallParams, ExtensionLockDocument,
@@ -1574,8 +1575,30 @@ impl AcpClient {
 
     /// Check hex-backend for signed component updates (`cloud/update/check`).
     pub async fn cloud_update_check(&self) -> Result<CloudUpdatePlan, AcpError> {
-        self.send_request("cloud/update/check", serde_json::json!({}))
+        self.cloud_update_check_with(CloudUpdateCheckParams::default())
             .await
+    }
+
+    /// Check updates with installed versions, channel, and platform hints.
+    pub async fn cloud_update_check_with(
+        &self,
+        params: CloudUpdateCheckParams,
+    ) -> Result<CloudUpdatePlan, AcpError> {
+        self.send_request("cloud/update/check", params).await
+    }
+
+    /// Opt-in telemetry availability (`cloud/telemetry/status`).
+    pub async fn cloud_telemetry_status(&self) -> Result<CloudTelemetryStatus, AcpError> {
+        self.send_request("cloud/telemetry/status", serde_json::json!({}))
+            .await
+    }
+
+    /// Record one sanitized operational event (`cloud/telemetry/record`).
+    pub async fn cloud_telemetry_record(
+        &self,
+        event: CloudTelemetryEvent,
+    ) -> Result<CloudTelemetryReceipt, AcpError> {
+        self.send_request("cloud/telemetry/record", event).await
     }
 
     /// Fetch the verified remote-config bundle (`cloud/config/evaluate`).
