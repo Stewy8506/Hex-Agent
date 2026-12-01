@@ -186,12 +186,20 @@ PLAN_MODE_ALLOWED_TOOLS: frozenset[str] = frozenset({
 })
 
 
+CHAT_MODE_ALLOWED_TOOLS: frozenset[str] = frozenset({
+    "web_search",
+    "web_extract",
+    "memory",
+    "clarify",
+})
+
+
 def normalize_task_mode(raw: Any) -> str:
     mode = str(raw or "agent").strip().lower()
     if mode == "ask":
         mode = "plan"
-    if mode not in ("plan", "agent", "code"):
-        raise ValueError(f"Invalid mode {raw!r}: expected one of plan, agent, code")
+    if mode not in ("plan", "agent", "code", "chat"):
+        raise ValueError(f"Invalid mode {raw!r}: expected one of plan, agent, code, chat")
     return mode
 
 

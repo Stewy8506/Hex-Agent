@@ -44,6 +44,7 @@ from .lsp.manager import LSPManager
 from .mcp_client import MCPClientAdapter, MCPToolDefinition, StdioMCPTransport, HttpSSEMCPTransport
 from harness_core.cognition.memory import format_jit_memories_block, query_jit_memories_for_file
 from harness_core.core.models import (
+    CHAT_MODE_ALLOWED_TOOLS,
     PLAN_MODE_ALLOWED_TOOLS,
     PolicyDecisionType,
     RiskClass,
@@ -1342,6 +1343,12 @@ class ToolGateway(FileToolsMixin):
                         PolicyDecisionType.DENY,
                         "Plan mode delegation is limited to researcher and planner roles",
                     )
+        elif task_mode == "chat":
+            if spec.tool_id not in CHAT_MODE_ALLOWED_TOOLS:
+                return (
+                    PolicyDecisionType.DENY,
+                    f"Chat mode has no workspace attached; tool '{spec.tool_id}' is not permitted",
+                )
 
         if spec.risk_class == RiskClass.R4:
             return (PolicyDecisionType.DENY, "R4 actions (policy/secret mutation) are unconditionally denied to workers")

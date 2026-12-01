@@ -115,6 +115,12 @@ MODE_MODULATORS: Dict[str, str] = {
         "- Zero conversational preamble or postscript boilerplate; emit only surgical AST edits.\n"
         "- Prefer deletion over addition; add zero unrequested abstractions or dependencies."
     ),
+    "chat": (
+        "[Mode: CHAT]\n"
+        "- Helpful, clear conversational partner; no active code repository is assumed.\n"
+        "- Give direct, well-structured answers matched to the question.\n"
+        "- Only discuss code or workspace files when the user asks or provides them."
+    ),
 }
 
 def build_capabilities_guidance(agent_name: str) -> str:

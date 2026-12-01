@@ -613,18 +613,18 @@ class SQLiteHistory(Sequence[dict[str, Any]]):
         return result
 
 
-_SESSION_MODES = ("plan", "agent", "code")
+_SESSION_MODES = ("plan", "agent", "code", "chat")
 
 
 def _normalize_session_mode(raw: Any) -> str:
-    """Validate and normalize a session execution mode ('plan' | 'agent' | 'code')."""
+    """Validate and normalize a session execution mode ('plan' | 'agent' | 'code' | 'chat')."""
     if not isinstance(raw, str):
-        raise ValueError("Invalid mode: expected one of plan, agent, code")
+        raise ValueError("Invalid mode: expected one of plan, agent, code, chat")
     cleaned = raw.strip().lower()
     if cleaned == "ask":
         cleaned = "plan"
     if cleaned not in _SESSION_MODES:
-        raise ValueError(f"Invalid mode {raw!r}: expected one of plan, agent, code")
+        raise ValueError(f"Invalid mode {raw!r}: expected one of plan, agent, code, chat")
     return cleaned
 
 
@@ -647,6 +647,7 @@ class ACPSession:
     title: str = ""
     archived: bool = False
     pinned: bool = False
+    projectless: bool = False
 
     def __post_init__(self) -> None:
         self.cancel_ack.set()
@@ -1781,6 +1782,8 @@ class ACPServer:
                     "session_id": sess.session_id,
                     "workspace_root": str(sess.workspace_root),
                     "model": sess.model,
+                    "mode": sess.mode,
+                    "projectless": sess.projectless,
                     "created_at": sess.created_at,
                     "updated_at": sess.updated_at,
                     "last_task_id": sess.last_task_id,
@@ -1840,11 +1843,16 @@ class ACPServer:
                     except OSError:
                         raw_updated = created_ts
                 fallback_root = target_dir.parent.parent.parent if sessions_dir is not None else self.workspace_root
+                raw_mode = data.get("mode")
+                try:
+                    loaded_mode = _normalize_session_mode(raw_mode) if raw_mode is not None else "agent"
+                except ValueError:
+                    loaded_mode = "agent"
                 sess = ACPSession(
                     session_id=session_id,
                     workspace_root=Path(data.get("workspace_root") or fallback_root),
                     model=data.get("model", "default"),
-                    mode="agent",
+                    mode=loaded_mode,
                     history=history,
                     created_at=created_ts,
                     updated_at=float(raw_updated),
@@ -1852,6 +1860,7 @@ class ACPServer:
                     title=str(data.get("title") or ""),
                     archived=bool(data.get("archived")),
                     pinned=bool(data.get("pinned")),
+                    projectless=bool(data.get("projectless", False)),
                 )
                 if not isinstance(history, SQLiteHistory) and target_dir == self._sessions_dir:
                     self._persist_session(sess)
@@ -2325,7 +2334,13 @@ class ACPServer:
         }
 
     def _handle_session_new(self, params: dict[str, Any]) -> dict[str, Any]:
-        cwd_param = params.get("cwd") or params.get("rootUri") or str(self.workspace_root)
+        raw_cwd = params.get("cwd") or params.get("rootUri")
+        has_explicit_cwd = isinstance(raw_cwd, str) and bool(raw_cwd.strip())
+        raw_mode = params.get("mode")
+        mode = _normalize_session_mode(raw_mode) if raw_mode is not None else "agent"
+        projectless = (not has_explicit_cwd) and mode == "chat"
+
+        cwd_param = raw_cwd if has_explicit_cwd else str(self.workspace_root)
         if str(cwd_param).startswith("file://"):
             cwd_path = Path(str(cwd_param)[7:]).resolve()
         else:
@@ -2333,13 +2348,12 @@ class ACPServer:
 
         session_id = f"acp_sess_{uuid.uuid4().hex[:12]}"
         model = params.get("model", "default")
-        raw_mode = params.get("mode")
-        mode = _normalize_session_mode(raw_mode) if raw_mode is not None else "agent"
         sess = ACPSession(
             session_id=session_id,
             workspace_root=cwd_path,
             model=model,
             mode=mode,
+            projectless=projectless,
         )
 
         with self._lock:
@@ -2374,7 +2388,7 @@ class ACPServer:
 
         return {
             "sessionId": session_id,
-            "cwd": str(cwd_path),
+            "cwd": "" if projectless else str(cwd_path),
             "model": active_model,
             "mode": sess.mode,
             "provider": provider_label,
@@ -2508,21 +2522,22 @@ class ACPServer:
                 logger.warning(
                     "Could not withdraw pending clarifications for %s: %s", sess.session_id, exc
                 )
-        workspace = sess.workspace_root.resolve()
-        try:
-            todo_path = (workspace / ".hex" / "todo.json").resolve()
-            todo_path.relative_to(workspace)
-            stored_todos = json.loads(todo_path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError, RuntimeError) as exc:
-            logger.debug("Could not hydrate todos for %s: %s", sess.session_id, exc)
-        else:
-            if isinstance(stored_todos, list):
-                self._emit_todo_update(sess, stored_todos)
+        if not sess.projectless:
+            workspace = sess.workspace_root.resolve()
+            try:
+                todo_path = (workspace / ".hex" / "todo.json").resolve()
+                todo_path.relative_to(workspace)
+                stored_todos = json.loads(todo_path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError, RuntimeError) as exc:
+                logger.debug("Could not hydrate todos for %s: %s", sess.session_id, exc)
+            else:
+                if isinstance(stored_todos, list):
+                    self._emit_todo_update(sess, stored_todos)
         result = {
             "sessionId": sess.session_id,
-            "cwd": str(sess.workspace_root),
+            "cwd": "" if sess.projectless else str(sess.workspace_root),
             "model": sess.model,
             "mode": sess.mode,
             "pendingApprovalsWithdrawn": withdrawn,
@@ -3024,7 +3039,7 @@ class ACPServer:
         def summary(sess: ACPSession) -> dict[str, Any]:
             item = {
                 "sessionId": sess.session_id,
-                "cwd": str(sess.workspace_root),
+                "cwd": "" if sess.projectless else str(sess.workspace_root),
                 "model": sess.model,
                 "created_at": sess.created_at,
                 "updated_at": sess.updated_at,
@@ -5127,6 +5142,7 @@ class ACPServer:
             "/ask": self._cmd_plan,
             "/agent": self._cmd_agent,
             "/code": self._cmd_code,
+            "/chat": self._cmd_chat,
             "/status": self._cmd_status,
             "/doctor": self._cmd_doctor,
             "/skills": self._cmd_skills,
@@ -5347,7 +5363,7 @@ class ACPServer:
         clean = args.strip()
         if not clean:
             return {
-                "output": f"Active mode: {sess.mode} (available: plan, agent, code)",
+                "output": f"Active mode: {sess.mode} (available: plan, agent, code, chat)",
                 "mode": sess.mode,
             }
         return self._apply_session_mode(sess, clean)
@@ -5362,6 +5378,9 @@ class ACPServer:
 
     def _cmd_code(self, sess: ACPSession, args: str) -> dict[str, Any]:
         return self._apply_session_mode(sess, "code", note="Direct code synthesis enabled.")
+
+    def _cmd_chat(self, sess: ACPSession, args: str) -> dict[str, Any]:
+        return self._apply_session_mode(sess, "chat", note="General chat mode enabled.")
 
     def _cmd_model(self, sess: ACPSession, args: str) -> dict[str, Any]:
         if not args:

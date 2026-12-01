@@ -303,7 +303,7 @@ impl fmt::Display for SessionStatus {
     }
 }
 
-/// Execution mode for a session (`plan` | `agent` | `code`).
+/// Execution mode for a session (`plan` | `agent` | `code` | `chat`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionMode {
@@ -315,16 +315,24 @@ pub enum SessionMode {
     Agent,
     /// Direct surgical code synthesis (`/code`).
     Code,
+    /// General projectless conversation (`/chat`).
+    Chat,
 }
 
 impl SessionMode {
-    pub const ALL: [SessionMode; 3] = [SessionMode::Plan, SessionMode::Agent, SessionMode::Code];
+    pub const ALL: [SessionMode; 4] = [
+        SessionMode::Plan,
+        SessionMode::Agent,
+        SessionMode::Code,
+        SessionMode::Chat,
+    ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             SessionMode::Plan => "plan",
             SessionMode::Agent => "agent",
             SessionMode::Code => "code",
+            SessionMode::Chat => "chat",
         }
     }
 
@@ -333,15 +341,16 @@ impl SessionMode {
             SessionMode::Plan => "Plan",
             SessionMode::Agent => "Agent",
             SessionMode::Code => "Code",
+            SessionMode::Chat => "Chat",
         }
     }
 
-    /// Cycle to the next mode (`Plan -> Agent -> Code -> Plan`).
+    /// Cycle to the next project mode (`Plan -> Agent -> Code -> Plan`; `Chat` -> `Plan`).
     pub const fn next(self) -> Self {
         match self {
             SessionMode::Plan => SessionMode::Agent,
             SessionMode::Agent => SessionMode::Code,
-            SessionMode::Code => SessionMode::Plan,
+            SessionMode::Code | SessionMode::Chat => SessionMode::Plan,
         }
     }
 
@@ -351,6 +360,7 @@ impl SessionMode {
             "plan" | "ask" => Some(Self::Plan),
             "agent" => Some(Self::Agent),
             "code" => Some(Self::Code),
+            "chat" => Some(Self::Chat),
             _ => None,
         }
     }

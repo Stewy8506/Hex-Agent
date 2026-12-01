@@ -20,7 +20,11 @@ from typing import Any, Callable
 import uuid
 
 from harness_core.core.moa import MoACancelledError
-from harness_core.core.models import PLAN_MODE_ALLOWED_TOOLS, normalize_task_mode
+from harness_core.core.models import (
+    CHAT_MODE_ALLOWED_TOOLS,
+    PLAN_MODE_ALLOWED_TOOLS,
+    normalize_task_mode,
+)
 from harness_core.cognition.context_compressor import (
     CHARS_PER_TOKEN,
     CompactionConfig,
@@ -716,6 +720,8 @@ class ReActLoop:
         mode = normalize_task_mode(getattr(self.config, "mode", "agent"))
         if mode == "plan":
             allowed = PLAN_MODE_ALLOWED_TOOLS if allowed is None else frozenset(allowed) & PLAN_MODE_ALLOWED_TOOLS
+        elif mode == "chat":
+            allowed = CHAT_MODE_ALLOWED_TOOLS if allowed is None else frozenset(allowed) & CHAT_MODE_ALLOWED_TOOLS
         if allowed is not None:
             definitions = [
                 d for d in definitions
@@ -1067,6 +1073,8 @@ class ReActLoop:
             allowed = getattr(self.config, "allowed_tools", None)
             if mode == "plan":
                 allowed = PLAN_MODE_ALLOWED_TOOLS if allowed is None else frozenset(allowed) & PLAN_MODE_ALLOWED_TOOLS
+            elif mode == "chat":
+                allowed = CHAT_MODE_ALLOWED_TOOLS if allowed is None else frozenset(allowed) & CHAT_MODE_ALLOWED_TOOLS
             constraints: dict[str, Any] = {}
             if allowed is not None:
                 constraints["allowed_tools"] = sorted(allowed)
