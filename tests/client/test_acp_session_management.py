@@ -184,8 +184,36 @@ class TestSessionManagement(unittest.TestCase):
                 )
                 self.assertEqual(Path(switched["result"]["activeWorkspace"]).resolve(), Path(proj_b).resolve())
 
+                # Calling tools/call before and after project/switch must not fail
+                # with a stale cached _tools_call_task_id across workspace ledgers.
+                list_b = self.server.handle_request(
+                    _req(14, "tools/call", {"name": "list_processes", "arguments": {}})
+                )
+                self.assertNotIn("error", list_b)
+                self.assertFalse(list_b["result"].get("isError", False))
+
+                switched_back = self.server.handle_request(
+                    _req(15, "project/switch", {"path": proj_a})
+                )
+                self.assertEqual(Path(switched_back["result"]["activeWorkspace"]).resolve(), Path(proj_a).resolve())
+
+                # Simulate an initial tools/call in proj_a, then switch to proj_b
+                # and call tools/call again to ensure the cached task ID resets.
+                list_a = self.server.handle_request(
+                    _req(16, "tools/call", {"name": "list_processes", "arguments": {}})
+                )
+                self.assertNotIn("error", list_a)
+                self.assertFalse(list_a["result"].get("isError", False))
+
+                self.server.handle_request(_req(17, "project/switch", {"path": proj_b}))
+                list_b2 = self.server.handle_request(
+                    _req(18, "tools/call", {"name": "list_processes", "arguments": {}})
+                )
+                self.assertNotIn("error", list_b2)
+                self.assertFalse(list_b2["result"].get("isError", False))
+
                 removed = self.server.handle_request(
-                    _req(14, "project/remove", {"path": proj_a})
+                    _req(19, "project/remove", {"path": proj_a})
                 )
                 self.assertTrue(removed["result"]["removed"])
                 remaining = [p["name"] for p in removed["result"]["projects"]]

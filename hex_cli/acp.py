@@ -142,6 +142,7 @@ def _bounded_tool_preview(payload: Any, *, error: bool = False) -> str:
     max_string = 1024 if error else 256
     nodes_left = 128
     priority = ("exit_code", "stderr", "error")
+    hidden_keys = {"_replayed", "_replayed_from_call_id", "_call_id", "_duration_ms", "_result_sha256"}
 
     def quoted(value: str, budget: int, cap: int = max_string) -> tuple[str, bool]:
         prefix = value[:min(cap, budget)]
@@ -186,14 +187,19 @@ def _bounded_tool_preview(payload: Any, *, error: bool = False) -> str:
             def entries() -> Any:
                 if is_dict:
                     for key in priority:
-                        if key in value:
+                        if key in value and key not in hidden_keys:
                             yield key, value[key]
                     for key, child in value.items():
-                        if key not in priority:
+                        if key not in priority and key not in hidden_keys:
                             yield key, child
                 else:
                     yield from enumerate(value)
 
+            total_entries = (
+                sum(1 for key in value if key not in hidden_keys)
+                if is_dict
+                else len(value)
+            )
             count = 0
             for key, child in entries():
                 # Reserve closing delimiters and an explicit truncation marker.
@@ -218,7 +224,7 @@ def _bounded_tool_preview(payload: Any, *, error: bool = False) -> str:
                 used += len(label) + len(text) + (2 if len(parts) > 1 else 0)
                 truncated |= child_cut
                 count += 1
-            truncated |= count < len(value)
+            truncated |= count < total_entries
             if truncated:
                 parts.append(marker)
             opening, closing = ("{", "}") if is_dict else ("[", "]")
@@ -3168,6 +3174,8 @@ class ACPServer:
             self.pending_approvals.clear()
             self.approval_bridge = None
             self._orchestrator = None
+            self._tools_call_task_id = None
+            self._tools_call_seq = 0
 
     @staticmethod
     def _project_initialized(path: Path) -> bool:
@@ -4812,17 +4820,27 @@ class ACPServer:
             force=force,
         )
 
-    def _ensure_tools_call_task(self) -> str:
+    def _ensure_tools_call_task(self, *, force_refresh: bool = False) -> str:
         """Ledger task backing direct tools/call so gateway policy always applies."""
+        ledger = self.orchestrator.ledger
         with self._lock:
-            if self._tools_call_task_id is None:
-                record = self.orchestrator.ledger.submit_task({
+            task_id = None if force_refresh else self._tools_call_task_id
+            if task_id is not None:
+                try:
+                    if ledger.get_task(task_id) is None:
+                        task_id = None
+                except Exception:
+                    task_id = None
+            if task_id is None:
+                record = ledger.submit_task({
                     "goal": "ACP direct tools/call",
                     "execution_mode": "standard",
                     "workspace_root": str(self.workspace_root),
                 })
-                self._tools_call_task_id = record["task_id"]
-            return self._tools_call_task_id
+                task_id = record["task_id"]
+                self._tools_call_task_id = task_id
+                self._tools_call_seq = 0
+            return task_id
 
     def _handle_tools_call(self, params: dict[str, Any]) -> dict[str, Any]:
         from harness_core.gateway import ApprovalRequiredInterrupt, PolicyBlockedError
@@ -4836,15 +4854,12 @@ class ACPServer:
         if name not in gateway.tools:
             raise KeyError(f"Unknown tool: {name}")
 
-        task_id = self._ensure_tools_call_task()
-        with self._lock:
-            self._tools_call_seq += 1
-            seq = self._tools_call_seq
-
-        # Mandatory gateway boundary (B02): policy, approval, and journaling
-        # run inside invoke(); handlers are never dispatched directly here.
-        try:
-            inv_res = gateway.invoke(
+        def _invoke_with_task(force_refresh: bool = False) -> dict[str, Any]:
+            task_id = self._ensure_tools_call_task(force_refresh=force_refresh)
+            with self._lock:
+                self._tools_call_seq += 1
+                seq = self._tools_call_seq
+            return gateway.invoke(
                 task_id=task_id,
                 attempt_id="att_acp_tools",
                 step_id="acp_tools_call",
@@ -4853,6 +4868,16 @@ class ACPServer:
                 args=args,
                 workspace_dir=self.workspace_root,
             )
+
+        # Mandatory gateway boundary (B02): policy, approval, and journaling
+        # run inside invoke(); handlers are never dispatched directly here.
+        try:
+            try:
+                inv_res = _invoke_with_task()
+            except KeyError as exc:
+                if "Task not found:" not in str(exc):
+                    raise
+                inv_res = _invoke_with_task(force_refresh=True)
         except PolicyBlockedError as exc:
             return {
                 "content": [
