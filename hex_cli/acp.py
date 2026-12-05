@@ -654,6 +654,7 @@ class ACPSession:
     archived: bool = False
     pinned: bool = False
     projectless: bool = False
+    storage_dir: Path | None = None
 
     def __post_init__(self) -> None:
         self.cancel_ack.set()
@@ -1770,20 +1771,29 @@ class ACPServer:
             return None
         return self._sessions_dir / f"{session_id}.json"
 
+    def _session_dir_for(self, sess: ACPSession) -> Path:
+        if sess.storage_dir is not None:
+            return sess.storage_dir
+        if isinstance(sess.history, SQLiteHistory):
+            return sess.history.path.parent
+        return self._sessions_dir
+
     def _persist_session(self, sess: ACPSession) -> bool:
-        path = self._session_path(sess.session_id)
-        if path is None:
+        if self._session_path(sess.session_id) is None:
             return False
+        session_dir = self._session_dir_for(sess)
+        path = session_dir / f"{sess.session_id}.json"
         with self._persist_lock:
             try:
                 history = sess.history
                 if not isinstance(history, SQLiteHistory):
-                    durable = SQLiteHistory(self._sessions_dir / "history.db", sess.session_id)
+                    durable = SQLiteHistory(session_dir / "history.db", sess.session_id)
                     # Commit all legacy records first. A failed metadata replace
                     # leaves both the source JSON and its in-memory list intact.
                     durable.migrate(history)
                 else:
                     durable = history
+                session_dir.mkdir(parents=True, exist_ok=True)
                 payload = {
                     "session_id": sess.session_id,
                     "workspace_root": str(sess.workspace_root),
@@ -1867,6 +1877,7 @@ class ACPServer:
                     archived=bool(data.get("archived")),
                     pinned=bool(data.get("pinned")),
                     projectless=bool(data.get("projectless", False)),
+                    storage_dir=target_dir,
                 )
                 if not isinstance(history, SQLiteHistory) and target_dir == self._sessions_dir:
                     self._persist_session(sess)
@@ -3118,7 +3129,11 @@ class ACPServer:
                 )
         with self._lock:
             self.sessions.pop(session_id, None)
-        path = self._session_path(session_id)
+        path = (
+            (sess.storage_dir / f"{session_id}.json")
+            if sess.storage_dir is not None
+            else self._session_path(session_id)
+        )
         errors: list[str] = []
         if isinstance(sess.history, SQLiteHistory):
             try:

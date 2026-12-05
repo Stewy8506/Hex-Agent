@@ -384,6 +384,44 @@ class TaskBudgetTracker:
                 self.max_requests = int(budget.max_tool_calls)
 
 
+def _estimate_request_input_chars(
+    clean_prompt: str,
+    clean_messages: list[dict[str, Any]] | None,
+    clean_system_prompt: str | None,
+    clean_prefix: str | None,
+) -> int:
+    """Estimate outbound character count across system prompt and structured messages."""
+    if clean_messages is not None:
+        total = 0
+        has_system = False
+        for msg in clean_messages:
+            if not isinstance(msg, dict):
+                continue
+            if str(msg.get("role", "")).lower() == "system":
+                has_system = True
+            content = msg.get("content")
+            if isinstance(content, list):
+                for part in content:
+                    if isinstance(part, dict):
+                        total += len(str(part.get("text") or part.get("content") or ""))
+                    else:
+                        total += len(str(part))
+            elif content is not None:
+                total += len(str(content))
+            tcs = msg.get("tool_calls")
+            if isinstance(tcs, list) and tcs:
+                total += len(json.dumps(tcs, ensure_ascii=False, default=str))
+        if clean_system_prompt and not has_system:
+            total += len(clean_system_prompt)
+        return total
+    total = len(clean_prompt or "")
+    if clean_system_prompt:
+        total += len(clean_system_prompt)
+    if clean_prefix:
+        total += len(clean_prefix)
+    return total
+
+
 class CloudModelProvider(ModelProvider):
     """Governed Cloud Frontier Model Provider with multi-backend dispatch,
 
@@ -624,7 +662,16 @@ class CloudModelProvider(ModelProvider):
                 f"Failed to parse JSON response from '{self.provider_type.value}': {e}"
             ) from e
 
-        text, in_tokens, out_tokens, cached_tokens, finish_reason = self._parse_response(data, clean_prompt)
+        text, in_tokens, out_tokens, cached_tokens, finish_reason = self._parse_response(
+            data,
+            clean_prompt,
+            fallback_input_chars=_estimate_request_input_chars(
+                clean_prompt,
+                clean_messages,
+                clean_system_prompt,
+                clean_prefix,
+            ),
+        )
         extracted_tool_calls = self._extract_tool_calls(data)
         cost_usd = calculate_cost_usd(
             self.model_id,
@@ -1527,7 +1574,11 @@ class CloudModelProvider(ModelProvider):
         return calls
 
     def _parse_response(
-        self, data: dict[str, Any], prompt: str
+        self,
+        data: dict[str, Any],
+        prompt: str,
+        *,
+        fallback_input_chars: int | None = None,
     ) -> tuple[str, int, int, int, str]:
         text = ""
         in_tokens = 0
@@ -1607,7 +1658,8 @@ class CloudModelProvider(ModelProvider):
 
         # Fallback heuristic token count if provider didn't return usage
         if in_tokens <= 0:
-            in_tokens = max(1, len(prompt) // 4)
+            chars = fallback_input_chars if fallback_input_chars is not None else len(prompt)
+            in_tokens = max(1, chars // 4)
         if out_tokens <= 0:
             out_tokens = max(1, len(text) // 4)
 

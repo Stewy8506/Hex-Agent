@@ -209,6 +209,48 @@ class TerminalTaskReentryError(RuntimeError):
     """Raised when execution is requested for a task that already reached a terminal state (B44)."""
 
 
+def _slice_recent_turns(conv_history: list[Any], limit: int) -> list[dict[str, Any]]:
+    """Return the trailing ``limit`` logical turns rather than raw list entries.
+
+    ``build_conversation_history`` emits a variable number of flat entries per
+    turn (user + up to 20 tool rows + reasoning + assistant), so slicing
+    ``conv_history[-limit:]`` directly truncates earlier turns—and even the
+    most recent turn's user prompt—once tool calls accumulate.
+    """
+    if limit <= 0:
+        return []
+    turns: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    prev_was_plain_assistant = False
+    for entry in conv_history:
+        if not isinstance(entry, dict):
+            continue
+        if "role" not in entry:
+            if current:
+                turns.append(current)
+                current = []
+            turns.append([entry])
+            prev_was_plain_assistant = False
+            continue
+        role = str(entry.get("role") or "user").strip().lower()
+        has_tool_calls = (
+            role == "assistant"
+            and isinstance(entry.get("tool_calls"), list)
+            and len(entry["tool_calls"]) > 0
+        )
+        if current and (role == "user" or prev_was_plain_assistant):
+            turns.append(current)
+            current = []
+        current.append(entry)
+        prev_was_plain_assistant = role == "assistant" and not has_tool_calls
+    if current:
+        turns.append(current)
+    selected: list[dict[str, Any]] = []
+    for grp in turns[-limit:]:
+        selected.extend(grp)
+    return selected
+
+
 def format_conversation_history(conv_history: list[Any], limit: int = 10) -> str:
     """Render prior turns, including structured tool rows, for the model prompt (B41).
 
@@ -216,7 +258,7 @@ def format_conversation_history(conv_history: list[Any], limit: int = 10) -> str
     reasoning; tool rows are rendered explicitly instead.
     """
     turns: list[str] = []
-    for turn in conv_history[-limit:]:
+    for turn in _slice_recent_turns(conv_history, limit):
         if not isinstance(turn, dict):
             continue
         role = str(turn.get("role") or "user").strip().lower()
@@ -267,7 +309,7 @@ def _conversation_history_to_initial_messages(
         header = f"Tool {tool_name} ({status})" if status else f"Tool {tool_name}"
         return f"- {header}: {content[:1200]}"
 
-    for entry in conv_history[-limit:]:
+    for entry in _slice_recent_turns(conv_history, limit):
         if not isinstance(entry, dict):
             continue
         if "role" in entry:

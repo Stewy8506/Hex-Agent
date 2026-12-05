@@ -104,6 +104,70 @@ class TestConversationHistoryRebuild(unittest.TestCase):
         self.assertIn("Reasoning: write first, then test", msgs[1]["content"])
         self.assertIn("Parser added.", msgs[1]["content"])
 
+    def test_multi_tool_turns_are_not_truncated_by_entry_count(self) -> None:
+        from harness_core.core.orchestrator import _conversation_history_to_initial_messages
+
+        def _tools(count: int, prefix: str) -> list[dict[str, object]]:
+            return [
+                {
+                    "tool": "read_file",
+                    "event": "complete",
+                    "payload": {"ok": True, "path": f"{prefix}_{i}.py"},
+                }
+                for i in range(count)
+            ]
+
+        records = [
+            {
+                "prompt": "Original task: compare harness vs hermes",
+                "tool_calls": _tools(30, "t0"),
+                "response": "Error: HTTP 429 first attempt",
+            },
+            {
+                "prompt": "Continue",
+                "tool_calls": _tools(25, "t1"),
+                "response": "Error: HTTP 429 second attempt",
+            },
+        ]
+        history = build_conversation_history(records)
+        self.assertEqual(len(history), 44)
+
+        msgs = _conversation_history_to_initial_messages(history, limit=10)
+        self.assertEqual([m["role"] for m in msgs], ["user", "assistant", "user", "assistant"])
+        self.assertEqual(msgs[0]["content"], "Original task: compare harness vs hermes")
+        self.assertIn("Error: HTTP 429 first attempt", msgs[1]["content"])
+        self.assertEqual(msgs[2]["content"], "Continue")
+        self.assertIn("Error: HTTP 429 second attempt", msgs[3]["content"])
+
+        rendered = format_conversation_history(history, limit=10)
+        self.assertIn("Original task: compare harness vs hermes", rendered)
+        self.assertIn("User: Continue", rendered)
+
+    def test_turn_slicing_caps_to_last_ten_turns_not_entries(self) -> None:
+        from harness_core.core.orchestrator import _conversation_history_to_initial_messages
+
+        records = [
+            {
+                "prompt": f"turn_{idx}_prompt",
+                "tool_calls": [
+                    {
+                        "tool": "read_file",
+                        "event": "complete",
+                        "payload": {"ok": True, "path": f"file_{idx}_{t}.py"},
+                    }
+                    for t in range(15)
+                ],
+                "response": f"turn_{idx}_response",
+            }
+            for idx in range(12)
+        ]
+        # 12 turns -> 10 kept by build_conversation_history -> 170 flat rows -> all 10 kept.
+        history = build_conversation_history(records, limit=12)
+        self.assertEqual(len(history), 12 * 17)
+        msgs = _conversation_history_to_initial_messages(history, limit=10)
+        user_prompts = [m["content"] for m in msgs if m["role"] == "user"]
+        self.assertEqual(user_prompts, [f"turn_{i}_prompt" for i in range(2, 12)])
+
 
 class TestPendingApprovalWithdrawal(unittest.TestCase):
     def test_reloaded_session_withdraws_its_pending_approval(self) -> None:
@@ -287,6 +351,43 @@ class TestTaskSessionReload(unittest.TestCase):
                 self.assertEqual(response["id"], 22)
         self.assertEqual(self.server.sessions, {})
         self.assertFalse(self.server._sessions_dir.exists())
+
+    def test_cross_project_session_persists_back_to_source_project_store(self) -> None:
+        project_a = self.workspace / "proj_a"
+        project_b = self.workspace / "proj_b"
+        project_a.mkdir()
+        project_b.mkdir()
+
+        server_a = ACPServer(workspace_root=project_a)
+        sid = "cross_proj_sess"
+        sess_a = ACPSession(
+            sid,
+            project_a,
+            model="saved-model",
+            history=[{"task_id": "t1", "prompt": "from project A", "response": "reply A", "status": "completed"}],
+            last_task_id="t1",
+        )
+        self.assertTrue(server_a._persist_session(sess_a))
+
+        fake_registry = SimpleNamespace(list_projects=lambda: [SimpleNamespace(path=str(project_a))])
+        with patch("harness_core.storage.project_registry.ProjectRegistry", return_value=fake_registry):
+            server_b = ACPServer(workspace_root=project_b)
+            loaded = self._load(server_b, {"sessionId": sid})
+            self.assertIn("result", loaded)
+            self.assertEqual(loaded["result"]["history"][0]["prompt"], "from project A")
+
+            sess_b = server_b.sessions[sid]
+            server_b._append_history(
+                sess_b,
+                {"task_id": "t2", "prompt": "follow up from B", "response": "reply B", "status": "completed"},
+            )
+
+            self.assertFalse(server_b._session_path(sid).exists())
+            self.assertFalse((server_b._sessions_dir / "history.db").exists())
+
+            restarted_b = ACPServer(workspace_root=project_b)
+            reloaded = self._load(restarted_b, {"sessionId": sid})["result"]
+            self.assertEqual([t["prompt"] for t in reloaded["history"]], ["from project A", "follow up from B"])
 
 
 if __name__ == "__main__":

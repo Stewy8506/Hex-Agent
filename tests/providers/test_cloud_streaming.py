@@ -126,3 +126,37 @@ def test_openai_sse_falls_back_gracefully_for_non_streaming_json_proxy() -> None
 
     assert emitted == []
     assert resp.text == "Buffered reply"
+
+
+def test_openai_sse_without_usage_estimates_input_tokens_from_messages_and_system() -> None:
+    provider = CloudModelProvider(
+        provider_type=CloudProviderType.CUSTOM,
+        model_id="gpt-6-luna",
+        api_key="test-key",
+        base_url="https://example.invalid/v1",
+    )
+    sse_lines = [
+        b'data: {"choices":[{"delta":{"content":"Picked up the prior task."}}]}\n',
+        b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n',
+        b"data: [DONE]\n",
+    ]
+    fake_resp = _FakeSSEResp(sse_lines)
+    long_system = "System instructions " * 40
+    prior_user = "Original complex task description " * 20
+    prior_assistant = "Earlier detailed analysis " * 20
+
+    with patch("urllib.request.urlopen", return_value=fake_resp):
+        resp = provider.generate(
+            prompt="Try again?",
+            system_prompt=long_system,
+            messages=[
+                {"role": "user", "content": prior_user},
+                {"role": "assistant", "content": prior_assistant},
+                {"role": "user", "content": "Try again?"},
+            ],
+            stream_callback=lambda _chunk: None,
+        )
+
+    expected_chars = len(long_system) + len(prior_user) + len(prior_assistant) + len("Try again?")
+    assert resp.usage.input_tokens == expected_chars // 4
+    assert resp.usage.input_tokens > 400
