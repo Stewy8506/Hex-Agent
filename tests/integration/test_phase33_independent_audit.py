@@ -597,6 +597,10 @@ class TestF06IdleReflectionWorker(BaseAuditTestCase):
         """Verify idle worker drains queued reflection candidates and records lessons."""
         if tmp_path is None:
             tmp_path = self.tmp_path
+        config_path = tmp_path / ".hex" / "config.yaml"
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text("learning:\n  auto_reflect: idle\n", encoding="utf-8")
+
         reflections_dir = tmp_path / ".hex" / "reflections"
         reflections_dir.mkdir(parents=True, exist_ok=True)
         pending_file = reflections_dir / "pending_reflections.json"

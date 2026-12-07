@@ -1,18 +1,14 @@
 {
   "file_caps": {
-    "agent/orchestrator.py": 4377,
     "agent/react_loop.py": 2062,
     "cognition/memory.py": 3315,
     "harness_core/gateway.py": 2906,
     "harness_core/graphify.py": 2137,
     "hex_cli/acp.py": 5879,
     "hex_cli/cli.py": 2626,
-    "hex_cli/tui.py": 3657,
-    "storage/db.py": 5356
+    "hex_cli/tui.py": 3657
   },
   "func_caps": {
-    "agent/orchestrator.py::_execute_standard_dag": 855,
-    "agent/orchestrator.py::run_agent_loop": 672,
     "agent/react_loop.py::run": 432,
     "hex_cli/acp.py::_execute_prompt_turn": 314,
     "hex_cli/acp.py::handle_request": 352,
@@ -26,7 +22,7 @@
   "max_func_lines": 300,
   "silent_pass_caps": {
     "agent/approval_lease.py": 6,
-    "agent/orchestrator.py": 32,
+    "agent/orchestrator.py": 10,
     "agent/react_loop.py": 23,
     "agent/router.py": 6,
     "capabilities/browser.py": 1,
@@ -113,7 +109,7 @@
     "skills/builtin/research/grounded-citations/scripts/sources.py": 2,
     "storage/backup.py": 2,
     "storage/cow.py": 5,
-    "storage/db.py": 21,
+    "storage/db.py": 14,
     "storage/gc.py": 1,
     "storage/maintenance.py": 1,
     "storage/project_init.py": 1,

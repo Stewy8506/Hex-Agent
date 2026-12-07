@@ -3377,9 +3377,9 @@ class HexConsole:
                 "goal": prompt,
                 "workspace_root": self.workspace_root,
             }
-            if getattr(self, "session_id", None):
-                loop_kwargs["conversation_id"] = self.session_id
             if prior_msgs:
+                if getattr(self, "session_id", None):
+                    loop_kwargs["conversation_id"] = self.session_id
                 loop_kwargs["conversation_history"] = prior_msgs[-20:]
             if getattr(self, "mode", "agent") != "agent":
                 loop_kwargs["mode"] = self.mode
