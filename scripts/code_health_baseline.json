@@ -4,14 +4,10 @@
     "cognition/memory.py": 3315,
     "harness_core/gateway.py": 2906,
     "harness_core/graphify.py": 2137,
-    "hex_cli/acp.py": 5879,
-    "hex_cli/cli.py": 2626,
-    "hex_cli/tui.py": 3657
+    "hex_cli/cli.py": 2626
   },
   "func_caps": {
     "agent/react_loop.py::run": 432,
-    "hex_cli/acp.py::_execute_prompt_turn": 314,
-    "hex_cli/acp.py::handle_request": 352,
     "hex_cli/cli.py::_main_impl": 1674,
     "hex_cli/cli.py::build_parser": 746,
     "hex_cli/onboard.py::run_onboard_wizard": 1121,
@@ -55,7 +51,6 @@
     "harness_core/graphify.py": 6,
     "harness_core/harness2_adapter.py": 4,
     "harness_core/mcp_client.py": 7,
-    "hex_cli/acp.py": 10,
     "hex_cli/asgi.py": 1,
     "hex_cli/auto_setup.py": 4,
     "hex_cli/cli.py": 7,
@@ -63,7 +58,6 @@
     "hex_cli/doctor.py": 3,
     "hex_cli/onboard.py": 8,
     "hex_cli/server.py": 5,
-    "hex_cli/tui.py": 26,
     "hex_cli/tui_launcher.py": 1,
     "hex_cli/ui_selector.py": 1,
     "hex_platform/hardware.py": 2,

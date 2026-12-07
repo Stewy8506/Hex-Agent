@@ -42,6 +42,13 @@
       "tui_local": true
     },
     {
+      "name": "/chat",
+      "aliases": [],
+      "usage": "/chat",
+      "description": "Switch to general chat mode",
+      "surfaces": {"console": "unavailable", "tui": "unavailable", "acp": "supported"}
+    },
+    {
       "name": "/rename",
       "aliases": ["/identity"],
       "usage": "/rename <name>",
