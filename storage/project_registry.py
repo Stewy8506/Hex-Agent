@@ -77,7 +77,14 @@ class ProjectRegistry:
             or bool(os.environ.get("PYTEST_CURRENT_TEST"))
         ):
             # Isolate tests to a temporary registry file so test runs never pollute ~/.hex/projects.json
-            test_reg = Path(tempfile.gettempdir()) / f"hex_test_projects_{os.getpid()}.json"
+            # or leak registrations between separate pytest test cases in the same process.
+            current_test = os.environ.get("PYTEST_CURRENT_TEST", "")
+            test_suffix = (
+                "_" + hashlib.sha256(current_test.encode("utf-8")).hexdigest()[:10]
+                if current_test
+                else ""
+            )
+            test_reg = Path(tempfile.gettempdir()) / f"hex_test_projects_{os.getpid()}{test_suffix}.json"
             self.registry_file = test_reg
         else:
             cand = Path.home() / ".hex" / "projects.json"
