@@ -221,6 +221,87 @@ class TestDurableCompactionCheckpoint(unittest.TestCase):
             int(resumed_prompt["turn_index"]), window["next_turn_index"]
         )
 
+    def test_preflight_checkpoint_does_not_mask_subsequent_turn_and_preserves_final_answer(self) -> None:
+        task_id = "tsk_preflight_turn_order"
+        old_turns = [
+            {"role": "user", "content": "earlier question " * 400},
+            {"role": "assistant", "content": "earlier answer " * 400},
+        ]
+        loop = ReActLoop(
+            model_caller=lambda messages: "<finish>Completed after preflight</finish>",
+            ledger=self.ledger,
+            config=ReActConfig(max_turns=2, budget_tokens=1500),
+            context_compactor=_compactor(1500),
+        )
+        res = loop.run("Follow-up question", task_id=task_id, initial_messages=old_turns)
+        self.assertTrue(res.success)
+
+        window = self.ledger.reconstruct_active_dialogue(task_id)
+        self.assertIsNotNone(window["checkpoint"])
+        contents = [m["content"] for m in window["messages"]]
+        self.assertIn("Completed after preflight", contents)
+        rows = self.ledger.get_active_dialogue(task_id)
+        final_rows = [r for r in rows if r["content"] == "Completed after preflight"]
+        self.assertEqual(len(final_rows), 1)
+        self.assertGreater(int(final_rows[0]["turn_index"]), 0)
+
+    def test_resume_run_agent_loop_folds_reconstructed_tool_rows(self) -> None:
+        task_id = "tsk_recon_tool_fold"
+        self.ledger.record_dialogue_turn(task_id, 0, "user", "Inspect README")
+        self.ledger.record_dialogue_turn(
+            task_id,
+            1,
+            "tool",
+            "README contents ok",
+            metadata={"tool": "read_file", "call_id": "c1"},
+        )
+        self.ledger.record_dialogue_turn(
+            task_id, 1, "assistant", "Still checking", metadata={"final": False}
+        )
+
+        window = self.ledger.reconstruct_active_dialogue(task_id)
+        self.assertEqual(window["messages"][1].get("tool"), "read_file")
+
+        tmp_ws = Path(tempfile.mkdtemp(prefix="hex_resume_fold_"))
+        try:
+            orch = HarnessOrchestrator(tmp_ws / "data", default_workspace=tmp_ws)
+            try:
+                seen_messages: list[list[dict[str, Any]]] = []
+
+                class _FakeProvider:
+                    def is_available(self) -> bool:
+                        return True
+
+                class _FakeRouter:
+                    cloud_provider = _FakeProvider()
+
+                    def execute_routed_request(self, **kwargs):
+                        seen_messages.append(list(kwargs.get("messages") or []))
+                        return (
+                            MagicMock(tier="tier2_cloud_reasoner", provider="custom", model_id="m"),
+                            MagicMock(text="<finish>Done with context</finish>", tool_calls=None),
+                        )
+
+                orch.router = _FakeRouter()
+                orch.ledger = self.ledger
+                orch.run_agent_loop(
+                    goal="Continue",
+                    workspace_root=tmp_ws,
+                    task_id=task_id,
+                    resume_from_task_id=task_id,
+                )
+                self.assertTrue(seen_messages)
+                roles = [m.get("role") for m in seen_messages[0]]
+                self.assertNotIn("tool", roles)
+                joined = "\n".join(str(m.get("content", "")) for m in seen_messages[0])
+                self.assertIn("Inspect README", joined)
+                self.assertIn("read_file", joined)
+                self.assertIn("README contents ok", joined)
+            finally:
+                orch.shutdown()
+        finally:
+            shutil.rmtree(tmp_ws, ignore_errors=True)
+
 
 class TestResumeTaskReactRouting(unittest.TestCase):
     def setUp(self) -> None:

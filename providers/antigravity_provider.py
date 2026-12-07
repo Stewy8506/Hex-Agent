@@ -49,6 +49,7 @@ from .base import (
     ProviderCapabilities,
     ProviderUnavailableError,
     build_gemini_contents_and_system,
+    estimate_request_input_chars,
     extract_gemini_tool_calls,
     format_gemini_tools_and_config,
     normalize_tool_definitions,
@@ -1353,9 +1354,15 @@ class AntigravityModelProvider(ModelProvider):
                 f"Google Antigravity returned HTTP {status_code}: {err_msg}"
             )
 
-        token_prompt_ref = clean_prompt or (json.dumps(clean_messages, ensure_ascii=False) if clean_messages else "")
         text, in_tokens, out_tokens, cached_tokens, finish_reason, raw_meta = self._parse_response(
-            resp_bytes, token_prompt_ref
+            resp_bytes,
+            clean_prompt,
+            fallback_input_chars=estimate_request_input_chars(
+                clean_prompt,
+                clean_messages,
+                clean_system,
+                clean_prefix,
+            ),
         )
         extracted_tool_calls = raw_meta.pop("_extracted_tool_calls", [])
 
@@ -1554,7 +1561,11 @@ class AntigravityModelProvider(ModelProvider):
             return resp_bytes.decode("utf-8", errors="replace")[:300].strip()
 
     def _parse_response(
-        self, resp_bytes: bytes, prompt: str
+        self,
+        resp_bytes: bytes,
+        prompt: str,
+        *,
+        fallback_input_chars: int | None = None,
     ) -> tuple[str, int, int, int, str, dict[str, Any]]:
         raw_str = resp_bytes.decode("utf-8", errors="replace").strip()
         text_chunks: list[str] = []
@@ -1621,7 +1632,8 @@ class AntigravityModelProvider(ModelProvider):
         if extracted_tool_calls:
             last_obj["_extracted_tool_calls"] = extracted_tool_calls
         if in_tokens <= 0:
-            in_tokens = max(1, len(prompt) // 4)
+            chars = fallback_input_chars if fallback_input_chars is not None else len(prompt)
+            in_tokens = max(1, chars // 4)
         if out_tokens <= 0:
             out_tokens = max(1, len(full_text) // 4)
 

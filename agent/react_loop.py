@@ -1571,6 +1571,7 @@ class ReActLoop:
                 self.last_compaction_result = comp_res
                 if task_id:
                     self._persist_compaction_checkpoint(task_id, comp_res, 1)
+                    self._dialogue_turn_base += 1
 
         # 4. If still exceeding 85% of budget, pre-compact oversized messages
         current_tokens = estimate_messages_tokens(self.messages)
@@ -1690,7 +1691,13 @@ class ReActLoop:
                     if comp_res.compacted_tokens < comp_res.original_tokens:
                         self.messages = comp_res.compacted_messages
                         self.last_compaction_result = comp_res
-                        self._persist_compaction_checkpoint(task_id, comp_res, turn_index)
+                        self._persist_compaction_checkpoint(
+                            task_id,
+                            comp_res,
+                            max(turn_index - 1, 1) if turn_index >= 2 else turn_index,
+                        )
+                        if turn_index < 2:
+                            self._dialogue_turn_base += 1
 
             # 1. Call model
             turn_moa_res = None
@@ -2022,9 +2029,10 @@ class ReActLoop:
         }
 
         if final_answer:
+            final_turn_idx = getattr(self.turns[-1], "turn_index", len(self.turns)) if self.turns else 1
             self._record_dialogue(
                 task_id,
-                max(len(self.turns) - 1, 0),
+                max(int(final_turn_idx), 1),
                 "assistant",
                 final_answer,
                 {"final": True},

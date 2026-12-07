@@ -30,7 +30,7 @@ from harness_core.storage.db import LedgerStore, canonical_json, utcnow_iso
 from harness_core.gateway import redact_secrets
 from harness_core.core.models import TaskBudget
 from harness_core.providers.antigravity_provider import AntigravityModelProvider
-from harness_core.providers.base import ModelProvider, ModelResponse, PolicyBlockedError, ProviderUnavailableError
+from harness_core.providers.base import ModelProvider, ModelResponse, estimate_request_input_chars, PolicyBlockedError, ProviderUnavailableError
 from harness_core.providers.cloud_provider import CloudModelProvider
 from harness_core.providers.local_provider import LocalModelProvider, Tier1LogCompressor
 from harness_core.providers.mlx_provider import LocalMLXModelProvider
@@ -588,6 +588,8 @@ class TwoTierModelRouter:
         raw_context: str = "",
         cloud_available: bool = True,
         compress_logs: bool | None = None,
+        messages: list[dict[str, Any]] | None = None,
+        system_prompt: str | None = None,
     ) -> RouteDecision:
         """FR-045..FR-047: Selects local M4 vs. cloud tier based on privacy, risk, and availability."""
         should_compress_logs = (
@@ -595,13 +597,17 @@ class TwoTierModelRouter:
             if compress_logs is not None
             else str(task_class).strip().lower() in self._LOG_COMPRESSION_TASK_CLASSES
         )
+        est_tokens = max(
+            1,
+            estimate_request_input_chars(raw_context, messages, system_prompt, None) // 4,
+        )
         comp = (
             self.compress_verbose_log(raw_context, data_classification=data_classification)
             if should_compress_logs and len(raw_context) > 1200
             else {
                 "compressed_text": str(redact_secrets(raw_context)),
-                "raw_tokens": max(1, len(raw_context) // 4),
-                "compressed_tokens": max(1, len(raw_context) // 4),
+                "raw_tokens": est_tokens,
+                "compressed_tokens": est_tokens,
                 "token_savings_pct": 0.0,
             }
         )
@@ -677,6 +683,8 @@ class TwoTierModelRouter:
             raw_context=prompt,
             cloud_available=cloud_available,
             compress_logs=compress_logs,
+            messages=kwargs.get("messages") if isinstance(kwargs.get("messages"), list) else None,
+            system_prompt=kwargs.get("system_prompt") if isinstance(kwargs.get("system_prompt"), str) else None,
         )
 
         effective_prompt = decision.compressed_context if decision.compressed_context else prompt

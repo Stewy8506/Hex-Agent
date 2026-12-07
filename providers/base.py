@@ -116,6 +116,44 @@ def parse_tool_args_dict(raw_args: Any) -> dict[str, Any]:
     return {}
 
 
+def estimate_request_input_chars(
+    clean_prompt: str,
+    clean_messages: list[dict[str, Any]] | None,
+    clean_system_prompt: str | None = None,
+    clean_prefix: str | None = None,
+) -> int:
+    """Estimate outbound character count across system prompt and structured messages."""
+    if clean_messages is not None:
+        total = 0
+        has_system = False
+        for msg in clean_messages:
+            if not isinstance(msg, dict):
+                continue
+            if str(msg.get("role", "")).lower() == "system":
+                has_system = True
+            content = msg.get("content")
+            if isinstance(content, list):
+                for part in content:
+                    if isinstance(part, dict):
+                        total += len(str(part.get("text") or part.get("content") or ""))
+                    else:
+                        total += len(str(part))
+            elif content is not None:
+                total += len(str(content))
+            tcs = msg.get("tool_calls")
+            if isinstance(tcs, list) and tcs:
+                total += len(json.dumps(tcs, ensure_ascii=False, default=str))
+        if clean_system_prompt and not has_system:
+            total += len(clean_system_prompt)
+        return total
+    total = len(clean_prompt or "")
+    if clean_system_prompt:
+        total += len(clean_system_prompt)
+    if clean_prefix:
+        total += len(clean_prefix)
+    return total
+
+
 def build_gemini_contents_and_system(
     messages: list[dict[str, Any]] | None,
     clean_prompt: str,
@@ -126,6 +164,13 @@ def build_gemini_contents_and_system(
     if messages is not None:
         contents: list[dict[str, Any]] = []
         extracted_sys: list[str] = []
+
+        def _append_content(role: str, parts: list[dict[str, Any]]) -> None:
+            if contents and contents[-1].get("role") == role:
+                contents[-1]["parts"].extend(parts)
+            else:
+                contents.append({"role": role, "parts": list(parts)})
+
         for msg in messages:
             if not isinstance(msg, dict):
                 continue
@@ -136,16 +181,16 @@ def build_gemini_contents_and_system(
                     extracted_sys.append(sys_txt)
                 continue
             if raw_role == "tool":
-                tool_name = str(msg.get("name") or msg.get("tool_name") or "tool")
-                contents.append({
-                    "role": "user",
-                    "parts": [{
+                tool_name = str(msg.get("name") or msg.get("tool_name") or msg.get("tool") or "tool")
+                _append_content(
+                    "user",
+                    [{
                         "functionResponse": {
                             "name": tool_name,
                             "response": {"result": str(msg.get("content", ""))},
                         }
                     }],
-                })
+                )
                 continue
             m_role = "model" if raw_role == "assistant" else "user"
             m_parts: list[dict[str, Any]] = []
@@ -163,9 +208,12 @@ def build_gemini_contents_and_system(
                         m_parts.append({"functionCall": {"name": tc_name, "args": tc_args}})
             if not m_parts:
                 m_parts.append({"text": ""})
-            contents.append({"role": m_role, "parts": m_parts})
+            _append_content(m_role, m_parts)
         if cacheable_prefix:
-            contents.insert(0, {"role": "user", "parts": [{"text": cacheable_prefix}]})
+            if contents and contents[0].get("role") == "user":
+                contents[0]["parts"].insert(0, {"text": cacheable_prefix})
+            else:
+                contents.insert(0, {"role": "user", "parts": [{"text": cacheable_prefix}]})
         eff_system = system_prompt or ("\n\n".join(extracted_sys) if extracted_sys else None)
         return contents, eff_system
 

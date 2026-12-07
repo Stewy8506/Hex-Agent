@@ -597,6 +597,60 @@ class TestExtendedCloudProviders(unittest.TestCase):
         self.assertIn("README content", joined)
         self.assertIn("Checking structure", joined)
 
+    def test_anthropic_and_gemini_merge_adjacent_same_role_messages(self) -> None:
+        """Adjacent same-role turns (e.g. failed empty-reply turns) merge cleanly."""
+        from harness_core.providers.base import build_gemini_contents_and_system
+
+        msgs = [
+            {"role": "user", "content": "First user attempt"},
+            {"role": "user", "content": "Second user attempt"},
+            {"role": "assistant", "content": "Partial reply"},
+            {"role": "assistant", "content": "Follow-up reply"},
+            {"role": "user", "content": "Try again"},
+        ]
+
+        anthropic_prov = CloudModelProvider(
+            provider_type="anthropic",
+            model_id="claude-3-5-sonnet-20241022",
+            api_key="sk-ant-test",
+        )
+        _, _, raw_body = anthropic_prov._build_request(messages=msgs)
+        ant_msgs = json.loads(raw_body.decode("utf-8"))["messages"]
+        self.assertEqual([m["role"] for m in ant_msgs], ["user", "assistant", "user"])
+
+        gem_contents, _ = build_gemini_contents_and_system(msgs, "")
+        self.assertEqual([c["role"] for c in gem_contents], ["user", "model", "user"])
+
+    def test_router_estimates_tokens_from_messages_when_supplied(self) -> None:
+        """TwoTierModelRouter.execute_routed_request counts messages rather than only last_user."""
+        from harness_core.core.router import TwoTierModelRouter
+
+        def ok_transport(url: str, headers: dict[str, str], body: bytes) -> tuple[int, bytes]:
+            return 200, json.dumps({
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 500, "completion_tokens": 10},
+            }).encode("utf-8")
+
+        prov = CloudModelProvider(
+            provider_type="custom",
+            model_id="gpt-6-luna",
+            base_url="http://localhost:8000/v1",
+            http_transport=ok_transport,
+        )
+        router = TwoTierModelRouter(cloud_provider=prov)
+        long_history = [
+            {"role": "user", "content": "Original task details " * 40},
+            {"role": "assistant", "content": "Detailed analysis " * 40},
+            {"role": "user", "content": "Try again?"},
+        ]
+        decision, _ = router.execute_routed_request(
+            prompt="Try again?",
+            task_class="agent_loop",
+            system_prompt="System directives " * 20,
+            messages=long_history,
+        )
+        self.assertGreater(decision.raw_tokens_estimated, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2365,12 +2365,16 @@ class ACPServer:
 
         session_id = f"acp_sess_{uuid.uuid4().hex[:12]}"
         model = params.get("model", "default")
+        explicit_storage_dir: Path | None = None
+        if not projectless and cwd_path != self.workspace_root and (cwd_path / ".hex").is_dir():
+            explicit_storage_dir = cwd_path / ".hex" / "data" / "acp_sessions"
         sess = ACPSession(
             session_id=session_id,
             workspace_root=cwd_path,
             model=model,
             mode=mode,
             projectless=projectless,
+            storage_dir=explicit_storage_dir,
         )
 
         with self._lock:
@@ -2448,17 +2452,28 @@ class ACPServer:
 
     def _session_id_for_task(self, task_id: str) -> str:
         matches: set[str] = set()
-        db_path = self._sessions_dir / "history.db"
-        if db_path.is_file():
-            # Read-only lookup cannot create storage when a resume entry is stale.
-            conn = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
-            try:
-                matches.update(row[0] for row in conn.execute(
-                    "SELECT DISTINCT session_id FROM history WHERE task_id = ? LIMIT 2",
-                    (task_id,),
-                ))
-            finally:
-                conn.close()
+        scan_dirs: list[Path] = [self._sessions_dir]
+        try:
+            from harness_core.storage.project_registry import ProjectRegistry
+
+            for proj in ProjectRegistry().list_projects():
+                proj_sessions_dir = Path(proj.path) / ".hex" / "data" / "acp_sessions"
+                if proj_sessions_dir not in scan_dirs:
+                    scan_dirs.append(proj_sessions_dir)
+        except Exception:
+            pass
+        for sdir in scan_dirs:
+            db_path = sdir / "history.db"
+            if db_path.is_file():
+                # Read-only lookup cannot create storage when a resume entry is stale.
+                conn = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+                try:
+                    matches.update(row[0] for row in conn.execute(
+                        "SELECT DISTINCT session_id FROM history WHERE task_id = ? LIMIT 2",
+                        (task_id,),
+                    ))
+                finally:
+                    conn.close()
         with self._lock:
             matches.update(sess.session_id for sess in self.sessions.values()
                            if not isinstance(sess.history, SQLiteHistory) and sess.has_task(task_id))

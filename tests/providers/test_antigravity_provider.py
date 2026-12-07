@@ -502,6 +502,36 @@ class TestAntigravityOAuthAndProvider(unittest.TestCase):
         self.assertTrue(stale_resolved.is_expired())
         self.assertIn("Could not determine client ID", mgr_no_ide.last_refresh_error or "")
 
+    def test_missing_usage_metadata_estimates_input_tokens_from_messages(self) -> None:
+        """When Antigravity omits usageMetadata, fallback must count messages + system prompt."""
+        def no_usage_transport(url: str, headers: dict[str, str], body: bytes) -> tuple[int, bytes]:
+            return 200, json.dumps({
+                "response": {
+                    "candidates": [{"content": {"parts": [{"text": "Recovered context OK"}]}}]
+                }
+            }).encode("utf-8")
+
+        provider = AntigravityModelProvider(
+            model_id="gemini-2.5-pro",
+            access_token="ya29.test",
+            project_id="proj-1",
+            http_transport=no_usage_transport,
+        )
+        long_sys = "System rules " * 40
+        long_prior = "Prior task context " * 25
+        resp = provider.generate(
+            prompt="Try again?",
+            system_prompt=long_sys,
+            messages=[
+                {"role": "user", "content": long_prior},
+                {"role": "assistant", "content": "Prior failure"},
+                {"role": "user", "content": "Try again?"},
+            ],
+        )
+        expected_chars = len(long_sys) + len(long_prior) + len("Prior failure") + len("Try again?")
+        self.assertEqual(resp.usage.input_tokens, expected_chars // 4)
+        self.assertGreater(resp.usage.input_tokens, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

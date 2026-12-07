@@ -3368,10 +3368,19 @@ class HexConsole:
         spinner = ActivitySpinner(self.skin, enabled=not self.quiet)
         spinner.start()
         try:
+            existing_msgs = list(getattr(self, "messages", []) or [])
+            if existing_msgs and existing_msgs[-1] == {"role": "user", "content": prompt}:
+                prior_msgs = existing_msgs[:-1]
+            else:
+                prior_msgs = existing_msgs
             loop_kwargs: dict[str, Any] = {
                 "goal": prompt,
                 "workspace_root": self.workspace_root,
             }
+            if getattr(self, "session_id", None):
+                loop_kwargs["conversation_id"] = self.session_id
+            if prior_msgs:
+                loop_kwargs["conversation_history"] = prior_msgs[-20:]
             if getattr(self, "mode", "agent") != "agent":
                 loop_kwargs["mode"] = self.mode
             loop_result = self.orchestrator.run_agent_loop(**loop_kwargs)
@@ -3434,7 +3443,8 @@ class HexConsole:
             print(f"{ANSI_YELLOW}⚠ ReAct Loop stopped: {term_reason} ({turns_count} turns){compaction_badge}{ANSI_RESET}")
 
         if hasattr(self, "messages"):
-            self.messages.append({"role": "user", "content": prompt})
+            if not (self.messages and self.messages[-1] == {"role": "user", "content": prompt}):
+                self.messages.append({"role": "user", "content": prompt})
             if final_answer:
                 try:
                     from harness_core.cognition.repetition_sentry import strip_thinking_tags
@@ -3477,11 +3487,20 @@ class HexConsole:
         elif mode_val == "code":
             effective_prompt = f"[MODE: CODE - DIRECT CODE SYNTHESIS & TARGETED FILE EDITS]\n{prompt}"
 
+        prior_tui_history = list(self.messages[:-1]) if getattr(self, "messages", None) else []
+        tui_constraints: dict[str, Any] = {
+            "surface": "tui",
+            "conversation_id": getattr(self, "session_id", None),
+        }
+        if prior_tui_history:
+            tui_constraints["conversation_history"] = prior_tui_history[-20:]
+
         req = TaskSubmitRequest(
             goal=effective_prompt,
             project_id=self.project_id,
             workspace_root=str(self.workspace_root) if self.workspace_root else None,
             execution_mode="fast_path" if mode_val in ("plan", "ask") else "auto",
+            constraints=tui_constraints,
         )
 
         spinner = ActivitySpinner(self.skin, enabled=not self.quiet)
@@ -3607,6 +3626,8 @@ class HexConsole:
                 print(f"\n{ANSI_BOLD}HEX Assistant{ANSI_RESET} ({active_model}):\n")
                 print(format_terminal_markdown(clean_res.strip(), skin=self.skin))
                 print()
+                if hasattr(self, "messages") and str(clean_res).strip():
+                    self.messages.append({"role": "assistant", "content": str(clean_res).strip()})
             if hasattr(self, "voice_engine") and self.voice_engine.config.tts_enabled and not self.voice_engine.is_muted():
                 raw_summary = (
                     task.get("summary")

@@ -527,6 +527,53 @@ class TestDockedInputFrameAndGhostSuggestions(unittest.TestCase):
         self.assertEqual(s2, DEFAULT_PROMPT_SUGGESTIONS[1])
         self.assertNotEqual(s1, s2)
 
+    def test_tui_carries_multi_turn_history_in_react_and_standard_modes(self):
+        from harness_core.client.tui import HexConsole
+
+        orch = MagicMock()
+        orch.default_workspace = Path.cwd()
+        orch.run_agent_loop.side_effect = [
+            {"success": True, "final_answer": "First react answer", "turns": [], "task_id": "t1"},
+            {"success": True, "final_answer": "Second react answer", "turns": [], "task_id": "t2"},
+        ]
+        react_console = HexConsole(orch, quiet=True, react_mode=True)
+        with patch("sys.stdout", StringIO()):
+            react_console.handle_user_prompt("First question")
+            react_console.handle_user_prompt("Follow up")
+
+        self.assertEqual(orch.run_agent_loop.call_count, 2)
+        second_kwargs = orch.run_agent_loop.call_args_list[1].kwargs
+        self.assertEqual(second_kwargs["conversation_id"], react_console.session_id)
+        self.assertEqual(
+            second_kwargs["conversation_history"],
+            [
+                {"role": "user", "content": "First question"},
+                {"role": "assistant", "content": "First react answer"},
+            ],
+        )
+
+        std_orch = MagicMock()
+        std_orch.default_workspace = Path.cwd()
+        std_orch.submit_and_run.side_effect = [
+            {"task_id": "s1", "status": "SUCCEEDED", "result": "First standard reply"},
+            {"task_id": "s2", "status": "SUCCEEDED", "result": "Second standard reply"},
+        ]
+        std_console = HexConsole(std_orch, quiet=True, react_mode=False)
+        with patch("sys.stdout", StringIO()):
+            std_console.handle_user_prompt("Initial task")
+            std_console.handle_user_prompt("Next task")
+
+        self.assertEqual(std_orch.submit_and_run.call_count, 2)
+        second_req = std_orch.submit_and_run.call_args_list[1].args[0]
+        self.assertEqual(second_req.constraints["conversation_id"], std_console.session_id)
+        self.assertEqual(
+            second_req.constraints["conversation_history"],
+            [
+                {"role": "user", "content": "Initial task"},
+                {"role": "assistant", "content": "First standard reply"},
+            ],
+        )
+
 
 class TestCLIChatSubcommand(unittest.TestCase):
     """Verifies CLI argument parsing and `hex chat` / `hex tui` execution."""

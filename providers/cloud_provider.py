@@ -36,6 +36,7 @@ from .base import (
     ProviderCapabilities,
     ProviderUnavailableError,
     build_gemini_contents_and_system,
+    estimate_request_input_chars,
     extract_gemini_tool_calls,
     format_gemini_tools_and_config,
     normalize_tool_definitions,
@@ -384,44 +385,6 @@ class TaskBudgetTracker:
                 self.max_requests = int(budget.max_tool_calls)
 
 
-def _estimate_request_input_chars(
-    clean_prompt: str,
-    clean_messages: list[dict[str, Any]] | None,
-    clean_system_prompt: str | None,
-    clean_prefix: str | None,
-) -> int:
-    """Estimate outbound character count across system prompt and structured messages."""
-    if clean_messages is not None:
-        total = 0
-        has_system = False
-        for msg in clean_messages:
-            if not isinstance(msg, dict):
-                continue
-            if str(msg.get("role", "")).lower() == "system":
-                has_system = True
-            content = msg.get("content")
-            if isinstance(content, list):
-                for part in content:
-                    if isinstance(part, dict):
-                        total += len(str(part.get("text") or part.get("content") or ""))
-                    else:
-                        total += len(str(part))
-            elif content is not None:
-                total += len(str(content))
-            tcs = msg.get("tool_calls")
-            if isinstance(tcs, list) and tcs:
-                total += len(json.dumps(tcs, ensure_ascii=False, default=str))
-        if clean_system_prompt and not has_system:
-            total += len(clean_system_prompt)
-        return total
-    total = len(clean_prompt or "")
-    if clean_system_prompt:
-        total += len(clean_system_prompt)
-    if clean_prefix:
-        total += len(clean_prefix)
-    return total
-
-
 class CloudModelProvider(ModelProvider):
     """Governed Cloud Frontier Model Provider with multi-backend dispatch,
 
@@ -665,7 +628,7 @@ class CloudModelProvider(ModelProvider):
         text, in_tokens, out_tokens, cached_tokens, finish_reason = self._parse_response(
             data,
             clean_prompt,
-            fallback_input_chars=_estimate_request_input_chars(
+            fallback_input_chars=estimate_request_input_chars(
                 clean_prompt,
                 clean_messages,
                 clean_system_prompt,
@@ -1327,11 +1290,46 @@ class CloudModelProvider(ModelProvider):
                                     "content": str(raw_content or ""),
                                 })
                     else:
-                        # User message
-                        formatted_messages.append({
-                            "role": "user",
-                            "content": msg.get("content", ""),
-                        })
+                        # User message — merge consecutive user turns (including after tool_result)
+                        user_val = msg.get("content", "")
+                        if formatted_messages and formatted_messages[-1].get("role") == "user":
+                            prev_content = formatted_messages[-1].get("content")
+                            if not isinstance(prev_content, list):
+                                prev_content = [{"type": "text", "text": str(prev_content or "")}]
+                            if isinstance(user_val, list):
+                                prev_content.extend(user_val)
+                            elif str(user_val):
+                                prev_content.append({"type": "text", "text": str(user_val)})
+                            formatted_messages[-1]["content"] = prev_content
+                        else:
+                            formatted_messages.append({
+                                "role": "user",
+                                "content": user_val,
+                            })
+
+                    if (
+                        len(formatted_messages) >= 2
+                        and formatted_messages[-1].get("role") == "assistant"
+                        and formatted_messages[-2].get("role") == "assistant"
+                    ):
+                        tail_msg = formatted_messages.pop()
+                        prev_msg = formatted_messages[-1]
+                        prev_c = prev_msg.get("content")
+                        tail_c = tail_msg.get("content")
+                        if isinstance(prev_c, list) or isinstance(tail_c, list):
+                            merged_blocks = (
+                                list(prev_c)
+                                if isinstance(prev_c, list)
+                                else ([{"type": "text", "text": str(prev_c)}] if str(prev_c) else [])
+                            )
+                            if isinstance(tail_c, list):
+                                merged_blocks.extend(tail_c)
+                            elif str(tail_c):
+                                merged_blocks.append({"type": "text", "text": str(tail_c)})
+                            prev_msg["content"] = merged_blocks or ""
+                        else:
+                            parts = [str(p) for p in (prev_c, tail_c) if str(p or "").strip()]
+                            prev_msg["content"] = "\n\n".join(parts)
 
                 eff_system = system_prompt or ("\n\n".join(extracted_system) if extracted_system else None)
                 payload: dict[str, Any] = {

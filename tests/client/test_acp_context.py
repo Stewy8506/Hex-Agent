@@ -389,6 +389,25 @@ class TestTaskSessionReload(unittest.TestCase):
             reloaded = self._load(restarted_b, {"sessionId": sid})["result"]
             self.assertEqual([t["prompt"] for t in reloaded["history"]], ["from project A", "follow up from B"])
 
+            by_task = self._load(restarted_b, {"taskId": "t2"})["result"]
+            self.assertEqual(by_task["sessionId"], sid)
+            self.assertEqual([t["prompt"] for t in by_task["history"]], ["from project A", "follow up from B"])
+
+    def test_session_new_with_other_initialized_cwd_persists_in_target_project(self) -> None:
+        project_a = self.workspace / "active_proj"
+        project_b = self.workspace / "target_proj"
+        project_a.mkdir()
+        (project_b / ".hex").mkdir(parents=True)
+
+        server_a = ACPServer(workspace_root=project_a)
+        created = server_a.handle_request(
+            {"id": 1, "method": "session/new", "params": {"cwd": str(project_b)}}
+        )["result"]
+        sid = created["sessionId"]
+
+        self.assertTrue((project_b / ".hex" / "data" / "acp_sessions" / f"{sid}.json").is_file())
+        self.assertFalse(server_a._session_path(sid).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

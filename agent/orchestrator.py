@@ -1193,7 +1193,11 @@ class HarnessOrchestrator:
         if resume_from_task_id and ledger_ref is not None:
             try:
                 window = ledger_ref.reconstruct_active_dialogue(resume_from_task_id)
-                initial_messages = list(window.get("messages") or [])
+                raw_window = list(window.get("messages") or [])
+                if raw_window:
+                    initial_messages = _conversation_history_to_initial_messages(
+                        raw_window, limit=len(raw_window)
+                    )
                 dialogue_turn_base = int(window.get("next_turn_index") or 0)
             except Exception as exc:
                 logger.debug(

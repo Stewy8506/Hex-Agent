@@ -4761,18 +4761,30 @@ class LedgerStore(LedgerSyncMixin):
         """
         rows = [r for r in self.get_active_dialogue(task_id) if r.get("content")]
         checkpoint = self.load_compaction_checkpoint(task_id)
+        def _row_msg(r: dict[str, Any]) -> dict[str, Any]:
+            msg: dict[str, Any] = {
+                "role": r["role"],
+                "content": r["content"],
+                "turn_index": r.get("turn_index"),
+            }
+            meta = r.get("metadata") or {}
+            if isinstance(meta, dict):
+                if meta.get("tool"):
+                    msg["tool"] = meta["tool"]
+                    msg["name"] = meta["tool"]
+                if meta.get("call_id"):
+                    msg["call_id"] = meta["call_id"]
+            return msg
+
         if checkpoint is None:
-            messages = [
-                {"role": r["role"], "content": r["content"], "turn_index": r.get("turn_index")}
-                for r in rows
-            ]
+            messages = [_row_msg(r) for r in rows]
             next_index = max((int(r.get("turn_index") or 0) for r in rows), default=-1) + 1
             return {"messages": messages, "next_turn_index": next_index, "checkpoint": None}
 
         cut = int((checkpoint.get("metadata") or {}).get("cut_turn_index", checkpoint.get("turn_index") or 0))
         messages: list[dict[str, Any]] = [{"role": checkpoint["role"], "content": checkpoint["content"]}]
         messages.extend(
-            {"role": r["role"], "content": r["content"], "turn_index": r.get("turn_index")}
+            _row_msg(r)
             for r in rows
             if int(r.get("turn_index") or 0) > cut
             and (r.get("metadata") or {}).get("type") != "compaction_checkpoint"
