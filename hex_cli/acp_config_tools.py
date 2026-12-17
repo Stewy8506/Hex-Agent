@@ -14,12 +14,14 @@ from urllib.parse import urlsplit
 
 from harness_core.client.acp_history import (
     _SECRET_TEXT_NAMES,
-    ACPSession,
     CONFIG_TEXT_MAX_LENGTH,
+    ACPSession,
     _redact_sensitive_text,
     _sanitize_provider_endpoint,
     _validate_provider_endpoint,
 )
+from harness_core.core.reasoning_effort import EFFORT_LADDER
+
 from harness_core.config_loader import (
     ConfigParseError,
     parse_config_yaml_text,
@@ -27,7 +29,6 @@ from harness_core.config_loader import (
     update_env_file_atomic,
     write_config_yaml_atomic,
 )
-from harness_core.core.reasoning_effort import EFFORT_LADDER
 from harness_core.tool_policy import (
     ToolPolicy,
     normalize_tool_policy_mode,
@@ -534,8 +535,8 @@ class ACPConfigToolsMixin:
             })
         if extension_id is None and status in (None, "active"):
             try:
-                from harness_core.resources import bundled_skills_dir
                 from harness_core.cognition.skillspector import parse_skill_frontmatter
+                from harness_core.resources import bundled_skills_dir
 
                 builtin_dir = bundled_skills_dir()
                 if builtin_dir.is_dir():
@@ -1136,7 +1137,7 @@ class ACPConfigToolsMixin:
                 )
             if not isinstance(item, str):
                 raise ValueError(f"env value for {key!r} must be a string")
-            if MCP_TEXT_MAX_LENGTH < len(item):
+            if len(item) > MCP_TEXT_MAX_LENGTH:
                 raise ValueError(
                     f"env value for {key!r} must be at most {MCP_TEXT_MAX_LENGTH} characters"
                 )
@@ -1152,7 +1153,7 @@ class ACPConfigToolsMixin:
         url = value.strip()
         if not url:
             raise ValueError("url must be a non-empty http(s) URL")
-        if 2048 < len(url) or "\x00" in url:
+        if len(url) > 2048 or "\x00" in url:
             raise ValueError("url must be at most 2048 characters and contain no NUL")
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.netloc:
@@ -1193,13 +1194,13 @@ class ACPConfigToolsMixin:
             for part in command:
                 if not isinstance(part, str) or not part.strip():
                     raise ValueError("command parts must be non-empty strings")
-                if "\x00" in part or 2048 < len(part):
+                if "\x00" in part or len(part) > 2048:
                     raise ValueError("command parts must be at most 2048 characters and contain no NUL")
                 parts.append(part)
             entry["command"] = parts
             cwd = params.get("cwd")
             if cwd is not None and cwd != "":
-                if not isinstance(cwd, str) or "\x00" in cwd or 1024 < len(cwd):
+                if not isinstance(cwd, str) or "\x00" in cwd or len(cwd) > 1024:
                     raise ValueError("cwd must be a string of at most 1024 characters")
                 entry["cwd"] = cwd
             if env:

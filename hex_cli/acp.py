@@ -58,6 +58,7 @@ from harness_core.client.acp_history import (
     build_conversation_history,
 )
 from harness_core.client.acp_sessions import ACPSessionsMixin
+
 from harness_core.extensions.errors import ExtensionRevisionConflict
 
 logger = logging.getLogger(__name__)
@@ -203,6 +204,7 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
         if getattr(gateway, "approval_bridge", None) is None:
             from harness_core.client.acp_approval import AcpApprovalBridge
             from harness_core.core.approval_lease import ApprovalLeaseManager
+
             from cloud.team_approval import TeamApprovalBridge
 
             if getattr(gateway, "approval_lease_manager", None) is None:

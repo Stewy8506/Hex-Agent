@@ -15,14 +15,15 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
 from harness_core.extensions.manifest import (
-    ExtensionManifestError,
     MANIFEST_NAME,
+    ExtensionManifestError,
     load_manifest,
 )
 
@@ -559,7 +560,7 @@ def _run_git(args: list[str], timeout: int = 90) -> str:
     try:
         result = subprocess.run(
             [git, "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never", *args],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL, capture_output=True,
             text=True, timeout=timeout, env=env, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:

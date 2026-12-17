@@ -7,9 +7,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness_core.storage.db import LedgerStore
-from harness_core.gateway import ToolGateway
-from harness_core.graphify import ActiveGraphifyAdapter
 from harness_core.cognition.memory import (
     ASTNodeMemoryStore,
     GuardrailsManager,
@@ -19,6 +16,10 @@ from harness_core.cognition.memory import (
     query_jit_memories_for_file,
 )
 from harness_core.core.react_loop import ReActConfig, ReActLoop
+from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import ToolGateway
+from harness_core.graphify import ActiveGraphifyAdapter
 
 
 class TestASTNodeMemoryStore(unittest.TestCase):

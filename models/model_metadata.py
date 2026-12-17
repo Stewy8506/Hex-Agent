@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any, Optional
 
 import httpx
-
 from harness_core.models.credential_pool import (
     _endpoint_blackholed,
     _is_connect_timeout,
@@ -382,7 +381,7 @@ def _normalize_server_url(base_url: str) -> str:
     return f"{parsed.scheme}://{parsed.hostname}{port_part}"
 
 
-def _ollama_show_context(data: dict[str, Any], gguf_first: bool = False) -> Optional[int]:
+def _ollama_show_context(data: dict[str, Any], gguf_first: bool = False) -> int | None:
     """Context length from Ollama /api/show response.
 
     parameters.num_ctx is runtime context (Modelfile); model_info.*.context_length is GGUF max.
@@ -423,10 +422,10 @@ def _ollama_show_context(data: dict[str, Any], gguf_first: bool = False) -> Opti
     return None
 
 
-def _probe_ollama(client: httpx.Client, server_url: str, model: Optional[str] = None) -> Optional[dict[str, Any]]:
+def _probe_ollama(client: httpx.Client, server_url: str, model: str | None = None) -> dict[str, Any] | None:
     """Probe Ollama server for models and context window length."""
-    ctx_length: Optional[int] = None
-    show_data: Optional[dict[str, Any]] = None
+    ctx_length: int | None = None
+    show_data: dict[str, Any] | None = None
 
     # Fast path: if model is provided, check /api/show directly
     if model:
@@ -512,7 +511,7 @@ def _probe_ollama(client: httpx.Client, server_url: str, model: Optional[str] = 
     return None
 
 
-def _probe_lmstudio(client: httpx.Client, server_url: str, model: Optional[str] = None) -> Optional[dict[str, Any]]:
+def _probe_lmstudio(client: httpx.Client, server_url: str, model: str | None = None) -> dict[str, Any] | None:
     """Probe LM Studio /api/v0/models and /api/v1/models."""
     for path in ("/api/v0/models", "/api/v1/models", "/v1/models"):
         try:
@@ -554,7 +553,7 @@ def _probe_lmstudio(client: httpx.Client, server_url: str, model: Optional[str] 
                     if not matched and isinstance(models_list[0], dict):
                         matched = models_list[0]
 
-                ctx: Optional[int] = None
+                ctx: int | None = None
                 if matched:
                     for key in ("loaded_context_length", "context_length", "max_context_length"):
                         val = matched.get(key)
@@ -587,7 +586,7 @@ def _probe_lmstudio(client: httpx.Client, server_url: str, model: Optional[str] 
     return None
 
 
-def _probe_llamacpp(client: httpx.Client, server_url: str, model: Optional[str] = None) -> Optional[dict[str, Any]]:
+def _probe_llamacpp(client: httpx.Client, server_url: str, model: str | None = None) -> dict[str, Any] | None:
     """Probe llama.cpp /props and /v1/props for default_generation_settings.n_ctx."""
     for path in ("/props", "/v1/props"):
         try:
@@ -598,7 +597,7 @@ def _probe_llamacpp(client: httpx.Client, server_url: str, model: Optional[str] 
                     continue
                 gen_settings = data.get("default_generation_settings") or {}
                 n_ctx = gen_settings.get("n_ctx") or data.get("n_ctx")
-                ctx: Optional[int] = int(n_ctx) if isinstance(n_ctx, (int, float)) and n_ctx > 0 else None
+                ctx: int | None = int(n_ctx) if isinstance(n_ctx, (int, float)) and n_ctx > 0 else None
                 model_name = data.get("model_alias") or data.get("model") or model or "llama.cpp"
                 return {
                     "server_type": "llamacpp",
@@ -614,7 +613,7 @@ def _probe_llamacpp(client: httpx.Client, server_url: str, model: Optional[str] 
     return None
 
 
-def _probe_vllm(client: httpx.Client, server_url: str, model: Optional[str] = None) -> Optional[dict[str, Any]]:
+def _probe_vllm(client: httpx.Client, server_url: str, model: str | None = None) -> dict[str, Any] | None:
     """Probe vLLM /v1/models and /version for max_model_len."""
     try:
         resp = client.get(f"{server_url}/v1/models")
@@ -649,7 +648,7 @@ def _probe_vllm(client: httpx.Client, server_url: str, model: Optional[str] = No
     return None
 
 
-def probe_local_server(base_url: str, model: Optional[str] = None) -> Optional[dict[str, Any]]:
+def probe_local_server(base_url: str, model: str | None = None) -> dict[str, Any] | None:
     """Probe live local server for model context length and metadata.
 
     Supports:

@@ -37,7 +37,7 @@ class SyncEnvelope:
         }
 
     @classmethod
-    def from_dict(cls, value: dict[str, Any]) -> "SyncEnvelope":
+    def from_dict(cls, value: dict[str, Any]) -> SyncEnvelope:
         if not isinstance(value, dict):
             raise ValueError("Sync envelope must be an object.")
         try:

@@ -12,20 +12,21 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from harness_core import __version__
 from harness_core.client.acp_history import (
     HEX_CONTRACT_FEATURES,
     HEX_CONTRACT_VERSION,
     ACPSession,
     SQLiteHistory,
-    _ThinkSplitter,
     _bounded_tool_preview,
     _extract_tool_diff,
     _normalize_session_mode,
     _render_attachments,
     _sqlite3_module,
+    _ThinkSplitter,
     build_conversation_history,
 )
+
+from harness_core import __version__
 
 logger = logging.getLogger(__name__)
 

@@ -488,7 +488,7 @@ class HttpSSEMCPTransport(MCPTransport):
             except (json.JSONDecodeError, TypeError):
                 pass
             raise RuntimeError(f"HTTP request failed with status {exc.code}: {err_body}") from exc
-        except (socket.timeout, TimeoutError) as exc:
+        except TimeoutError as exc:
             raise TimeoutError(f"HTTP request for '{method}' timed out after {timeout}s") from exc
         except OSError as exc:
             raise ConnectionError(f"HTTP request connection failed: {exc}") from exc

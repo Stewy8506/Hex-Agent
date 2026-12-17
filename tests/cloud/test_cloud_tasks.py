@@ -18,7 +18,6 @@ from cloud.cloud_tasks import (
 )
 from cloud.session import MemorySecretStore
 
-
 WORKER_SECRET = "worker-key-that-must-never-be-printed-123456"
 
 

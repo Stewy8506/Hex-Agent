@@ -12,9 +12,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
 import sqlite3
 import sys
+from pathlib import Path
 from typing import Any
 
 _repo_root = Path(__file__).resolve().parents[1]
@@ -68,10 +68,10 @@ def check_alembic_migration_status(
     heads: list[str] = []
 
     try:
-        from alembic.config import Config
-        from alembic.script import ScriptDirectory
-        from alembic.runtime.migration import MigrationContext
         from alembic import command
+        from alembic.config import Config
+        from alembic.runtime.migration import MigrationContext
+        from alembic.script import ScriptDirectory
         from sqlalchemy import create_engine
     except ImportError as e:
         return True, "unknown (alembic optional dependency not installed)", [], []
@@ -209,7 +209,7 @@ def run_verification(
     print("----------------------------------------------------------------------")
 
     # Step 1: Chain Integrity
-    print(f"[1/2] Verifying cryptographic hash chain integrity...")
+    print("[1/2] Verifying cryptographic hash chain integrity...")
     if chain_report.valid:
         print(
             f"      {c_green}✓ Chain intact:{c_reset} {chain_report.verified_events} event(s) "
@@ -221,7 +221,7 @@ def run_verification(
             print(f"        {c_red}↳ {err}{c_reset}")
 
     # Step 2: Alembic Migrations
-    print(f"[2/2] Checking Alembic migration parity...")
+    print("[2/2] Checking Alembic migration parity...")
     if alembic_ok:
         head_str = ", ".join(heads) if heads else "none"
         print(f"      {c_green}✓ Schema parity verified:{c_reset} revision '{cur_rev}' aligned with head ({head_str}).")

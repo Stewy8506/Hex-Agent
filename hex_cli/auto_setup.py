@@ -16,9 +16,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from harness_core.config_loader import parse_config_yaml, parse_env_file
 from harness_core.platform.hardware import HardwareProfile
 from harness_core.providers.antigravity_provider import AntigravityCredential, AntigravityOAuthManager
+
+from harness_core.config_loader import parse_config_yaml, parse_env_file
 
 
 @dataclass

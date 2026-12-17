@@ -11,8 +11,9 @@ import json
 import os
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from harness_core.capabilities.gateways.reaction_listener import ApprovalDecision, ApprovalRequest
 from harness_core.core.approval_lease import ApprovalLeaseManager

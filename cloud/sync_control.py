@@ -47,7 +47,7 @@ class SyncControl:
         if self._owns_ledger and self._ledger is not None:
             self._ledger.close()
 
-    def __enter__(self) -> "SyncControl":
+    def __enter__(self) -> SyncControl:
         return self
 
     def __exit__(self, *_args: Any) -> None:

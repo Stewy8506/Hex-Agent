@@ -23,9 +23,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from harness_core.storage.db import LedgerStore
-from harness_core.gateway import PolicyBlockedError, ToolGateway
 from harness_core.core.models import TaskSubmitRequest
+from harness_core.storage.db import LedgerStore
 from harness_core.storage.sandbox import (
     BubblewrapSandbox,
     DockerPodmanSandbox,
@@ -35,6 +34,8 @@ from harness_core.storage.sandbox import (
     get_default_sandbox,
     sanitize_environment,
 )
+
+from harness_core.gateway import PolicyBlockedError, ToolGateway
 
 
 class TestRestrictedSubprocessSandboxIsolation(unittest.TestCase):

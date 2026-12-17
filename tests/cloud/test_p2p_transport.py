@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
+from cloud.auth_client import generate_device_identity
 from cloud.p2p_transport import (
     MAX_FRAME_BYTES,
     P2P_SUBPROTOCOL,
@@ -34,7 +35,6 @@ from cloud.p2p_transport import (
     connect_quic_peer,
     connect_websocket_peer,
 )
-from cloud.auth_client import generate_device_identity
 from cloud.sync_contract import SyncEnvelope, SyncStream, canonical_json_bytes, ledger_scope
 
 
@@ -552,8 +552,8 @@ class WebSocketTransportTests(unittest.IsolatedAsyncioTestCase):
             from websockets.asyncio.client import connect as raw_connect
             from websockets.exceptions import InvalidStatus
         except ImportError:
-            from websockets.legacy.client import connect as raw_connect
             from websockets.exceptions import InvalidStatusCode as InvalidStatus
+            from websockets.legacy.client import connect as raw_connect
 
         identity = PeerIdentity.generate("dev_alice")
         server = WebSocketPeerServer(identity)

@@ -8,23 +8,18 @@ termination conditions.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
 import inspect
 import json
-from pathlib import Path
 import random
 import re
 import socket
 import time
-from typing import Any, Callable
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
-from harness_core.core.moa import MoACancelledError
-from harness_core.core.models import (
-    CHAT_MODE_ALLOWED_TOOLS,
-    PLAN_MODE_ALLOWED_TOOLS,
-    normalize_task_mode,
-)
 from harness_core.cognition.context_compressor import (
     CHARS_PER_TOKEN,
     CompactionConfig,
@@ -34,6 +29,12 @@ from harness_core.cognition.context_compressor import (
     estimate_message_tokens,
     estimate_messages_tokens,
     sanitize_tool_pairs,
+)
+from harness_core.core.moa import MoACancelledError
+from harness_core.core.models import (
+    CHAT_MODE_ALLOWED_TOOLS,
+    PLAN_MODE_ALLOWED_TOOLS,
+    normalize_task_mode,
 )
 
 
@@ -270,7 +271,7 @@ class ReActLoop:
         if approval_lease_manager is not None:
             self.approval_lease_manager = approval_lease_manager
         elif hasattr(self.gateway, "approval_lease_manager") and getattr(self.gateway, "approval_lease_manager", None):
-            self.approval_lease_manager = getattr(self.gateway, "approval_lease_manager")
+            self.approval_lease_manager = self.gateway.approval_lease_manager
         else:
             try:
                 from harness_core.core.approval_lease import ApprovalLeaseManager
@@ -872,7 +873,7 @@ class ReActLoop:
                     call.name, call.arguments, task_id=tid, session_id=self.session_id
                 )
                 if has_lease:
-                    setattr(call, "policy_decision", "LEASE_APPROVED")
+                    call.policy_decision = "LEASE_APPROVED"
             except Exception:
                 pass
         if not self.gateway:
@@ -936,13 +937,7 @@ class ReActLoop:
                     duration_ms = (time.perf_counter() - start_t) * 1000
                     is_error = False
                     if isinstance(result, dict):
-                        if result.get("ok") is False:
-                            is_error = True
-                        elif "error" in result and bool(result["error"]):
-                            is_error = True
-                        elif result.get("status") in ("error", "DENIED"):
-                            is_error = True
-                        elif result.get("status") == "failed" and call.name not in (
+                        if result.get("ok") is False or "error" in result and bool(result["error"]) or result.get("status") in ("error", "DENIED") or result.get("status") == "failed" and call.name not in (
                             "read_terminal", "start_process", "kill_process", "list_processes"
                         ):
                             is_error = True
@@ -979,13 +974,7 @@ class ReActLoop:
                 duration_ms = (time.perf_counter() - start_t) * 1000
                 is_error = False
                 if isinstance(result, dict):
-                    if result.get("ok") is False:
-                        is_error = True
-                    elif "error" in result and bool(result["error"]):
-                        is_error = True
-                    elif result.get("status") in ("error", "DENIED"):
-                        is_error = True
-                    elif result.get("status") == "failed" and call.name not in (
+                    if result.get("ok") is False or "error" in result and bool(result["error"]) or result.get("status") in ("error", "DENIED") or result.get("status") == "failed" and call.name not in (
                         "read_terminal", "start_process", "kill_process", "list_processes"
                     ):
                         is_error = True
@@ -1020,13 +1009,7 @@ class ReActLoop:
                 duration_ms = (time.perf_counter() - start_t) * 1000
                 is_error = False
                 if isinstance(result, dict):
-                    if result.get("ok") is False:
-                        is_error = True
-                    elif "error" in result and bool(result["error"]):
-                        is_error = True
-                    elif result.get("status") in ("error", "DENIED"):
-                        is_error = True
-                    elif result.get("status") == "failed" and call.name not in (
+                    if result.get("ok") is False or "error" in result and bool(result["error"]) or result.get("status") in ("error", "DENIED") or result.get("status") == "failed" and call.name not in (
                         "read_terminal", "start_process", "kill_process", "list_processes"
                     ):
                         is_error = True
@@ -1137,13 +1120,7 @@ class ReActLoop:
 
         is_error = False
         if isinstance(result, dict):
-            if result.get("ok") is False:
-                is_error = True
-            elif "error" in result and bool(result["error"]):
-                is_error = True
-            elif result.get("status") in ("error", "DENIED"):
-                is_error = True
-            elif result.get("status") == "failed" and call.name not in (
+            if result.get("ok") is False or "error" in result and bool(result["error"]) or result.get("status") in ("error", "DENIED") or result.get("status") == "failed" and call.name not in (
                 "read_terminal", "start_process", "kill_process", "list_processes"
             ):
                 is_error = True

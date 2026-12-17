@@ -14,6 +14,7 @@ from typing import Any
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from .p2p_transport import (
+    _MODERN_WEBSOCKETS,
     MAX_FRAME_BYTES,
     P2P_SUBPROTOCOL,
     P2PConnectionClosed,
@@ -23,16 +24,15 @@ from .p2p_transport import (
     PeerAddress,
     PeerIdentity,
     SecurePeerSession,
-    _MODERN_WEBSOCKETS,
-    _NoRedirectWebSocketConnect,
-    _WebSocketChannel,
     _initiate_handshake,
     _is_loopback_host,
+    _NoRedirectWebSocketConnect,
     _respond_handshake,
     _validate_client_ssl_context,
     _validate_network_timeout,
     _validate_websocket_uri,
     _websocket_serve,
+    _WebSocketChannel,
 )
 
 _RELAY_PATH = "/hex/relay/v1"
@@ -185,7 +185,7 @@ class RelayPeerServer:
             "persisted_bytes": 0,
         }
 
-    async def start(self) -> "RelayPeerServer":
+    async def start(self) -> RelayPeerServer:
         async with self._lifecycle_lock:
             if self.running:
                 return self
@@ -324,7 +324,7 @@ class RelayPeerServer:
                 raise P2PConnectionClosed("Relay partner disconnected.") from exc
             self._bytes_forwarded += len(raw)
 
-    async def __aenter__(self) -> "RelayPeerServer":
+    async def __aenter__(self) -> RelayPeerServer:
         return await self.start()
 
     async def __aexit__(self, *_args: Any) -> None:

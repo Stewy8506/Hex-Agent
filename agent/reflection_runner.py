@@ -12,13 +12,15 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-from harness_core.core.models import TaskSubmitRequest, normalize_task_mode
-from harness_core.skills.executor import SecurityError, SkillExecutionEngine
-from harness_core.vendor_paths import get_harness2_dir
-
 from harness2.core.library import Library, domain_dir, has_experience  # type: ignore[import-not-found]
 from harness2.substrate.opencode import OPENCODE_SURFACE  # type: ignore[import-not-found]
+from harness_core.core.models import TaskSubmitRequest, normalize_task_mode
+from harness_core.skills.executor import SecurityError, SkillExecutionEngine
+
+from harness_core.vendor_paths import get_harness2_dir
+
 from .history_window import _promotion_target_for
+
 
 class ReflectionMixin:
     def get_domain_library(self, domain: str = "general") -> Library:
@@ -605,7 +607,7 @@ class ReflectionMixin:
                 "cache_hits": outcome.cache_hits,
             },
         )
-        setattr(outcome, "meta_task_id", meta_task_id)
+        outcome.meta_task_id = meta_task_id
         return outcome
 
     def run_lifecycle_maintenance(
@@ -660,9 +662,10 @@ def process_pending_reflections(
     ledger: Any = None,
 ) -> dict[str, Any]:
     """Drain queued reflection candidates from .hex/reflections/pending_reflections.json during idle periods."""
-    from harness_core.config_loader import get_auto_reflect_policy, should_execute_background_reflection
     from harness_core.cognition.memory import GuardrailsManager, MemoryLifecycleManager, _file_lock
     from harness_core.cognition.reflection import ReflectionSynthesizer
+
+    from harness_core.config_loader import get_auto_reflect_policy, should_execute_background_reflection
 
     ws = Path(workspace_root).resolve()
     reflections_dir = ws / ".hex" / "reflections"

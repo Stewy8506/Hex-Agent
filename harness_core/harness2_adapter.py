@@ -25,11 +25,13 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any
 
 from harness_core.core.models import TaskSubmitRequest
+
 from .vendor_paths import get_harness2_dir
 
 if TYPE_CHECKING:

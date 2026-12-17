@@ -13,6 +13,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from harness_core.capabilities.proof import SignedProofArtifact, sign_proof_artifact
+from harness_core.core.models import TaskSubmitRequest
+from harness_core.storage.cow import PublicationConflictError, compute_tree_sha, export_delta_archive
+from harness_core.storage.db import LedgerStore
+
 from cloud.cognition_sync import CognitionSyncStore
 from cloud.p2p_transport import PeerIdentity
 from cloud.team_mesh import (
@@ -22,10 +27,6 @@ from cloud.team_mesh import (
 )
 from cloud.team_replication import TeamReplicationService
 from cloud.updater import canonical_json_bytes
-from harness_core.capabilities.proof import SignedProofArtifact, sign_proof_artifact
-from harness_core.core.models import TaskSubmitRequest
-from harness_core.storage.cow import PublicationConflictError, compute_tree_sha, export_delta_archive
-from harness_core.storage.db import LedgerStore
 
 
 class _ServerKey:

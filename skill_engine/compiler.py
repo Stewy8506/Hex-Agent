@@ -26,13 +26,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
-from harness_core.storage.db import LedgerStore
 from harness_core.cognition.skillspector import (
     SkillScanReport,
     SkillSpectorScanner,
     parse_skill_frontmatter,
 )
 from harness_core.cognition.soul import get_hex_home
+from harness_core.storage.db import LedgerStore
 
 _MARKETING_WORDS_RE = re.compile(
     r"\b(powerful|comprehensive|seamless|advanced|robust)\b",
@@ -56,8 +56,8 @@ class SkillSecurityViolationError(PermissionError):
     def __init__(
         self,
         message: str,
-        scan_report: Optional[SkillScanReport] = None,
-        quarantine_path: Optional[Path] = None,
+        scan_report: SkillScanReport | None = None,
+        quarantine_path: Path | None = None,
     ):
         super().__init__(message)
         self.scan_report = scan_report
@@ -76,7 +76,7 @@ class SkillCompileResult:
     bundle_sha256: str
     scan_report: SkillScanReport
     quarantined: bool = False
-    quarantine_path: Optional[Path] = None
+    quarantine_path: Path | None = None
     references: list[str] = field(default_factory=list)
     scripts: list[str] = field(default_factory=list)
 
@@ -213,11 +213,11 @@ class SkillCompiler:
 
     def __init__(
         self,
-        scanner: Optional[SkillSpectorScanner] = None,
-        ledger: Optional[LedgerStore] = None,
-        global_skills_dir: Optional[Path | str] = None,
-        default_workspace_root: Optional[Path | str] = None,
-        quarantine_dir: Optional[Path | str] = None,
+        scanner: SkillSpectorScanner | None = None,
+        ledger: LedgerStore | None = None,
+        global_skills_dir: Path | str | None = None,
+        default_workspace_root: Path | str | None = None,
+        quarantine_dir: Path | str | None = None,
     ):
         self.ledger = ledger
         self.scanner = scanner or SkillSpectorScanner(ledger=ledger)
@@ -235,7 +235,7 @@ class SkillCompiler:
 
     def _normalize_verify_hook(
         self, hook: Any
-    ) -> Optional[dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """Normalize verify hook into structured dictionary."""
         if not hook:
             return None
@@ -277,17 +277,17 @@ class SkillCompiler:
     def compile_skill(
         self,
         source_input: str | Path | dict[str, Any],
-        name: Optional[str] = None,
-        description: Optional[str] = None,
-        verify_hook: Optional[str | dict[str, Any]] = None,
+        name: str | None = None,
+        description: str | None = None,
+        verify_hook: str | dict[str, Any] | None = None,
         is_global: bool = False,
-        workspace_root: Optional[Path | str] = None,
-        references: Optional[dict[str, str]] = None,
-        scripts: Optional[dict[str, str]] = None,
-        platforms: Optional[list[str]] = None,
-        metadata: Optional[dict[str, Any]] = None,
-        allowed_tools: Optional[list[str]] = None,
-        risk_class: Optional[str] = None,
+        workspace_root: Path | str | None = None,
+        references: dict[str, str] | None = None,
+        scripts: dict[str, str] | None = None,
+        platforms: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+        allowed_tools: list[str] | None = None,
+        risk_class: str | None = None,
         dry_run: bool = False,
     ) -> SkillCompileResult:
         """Synthesize and validate a reusable SKILL.md bundle.
@@ -303,8 +303,8 @@ class SkillCompiler:
         - Knowledge-base layout for reference docs and scripts.
         - Mandatory SkillSpector AST and security gate check before disk persistence.
         """
-        extracted_name: Optional[str] = None
-        extracted_desc: Optional[str] = None
+        extracted_name: str | None = None
+        extracted_desc: str | None = None
         extracted_verify: Any = None
         extracted_body: str = ""
         aux_references: dict[str, str] = dict(references or {})

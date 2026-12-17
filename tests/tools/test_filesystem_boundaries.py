@@ -9,11 +9,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from harness_core import gateway as gateway_module
 from harness_core.core.models import TaskSubmitRequest
-from harness_core.gateway import PolicyBlockedError, ToolGateway
 from harness_core.storage.db import LedgerStore, sha256_hex
 from harness_core.tools.filesystem import FileToolsMixin
+
+from harness_core import gateway as gateway_module
+from harness_core.gateway import PolicyBlockedError, ToolGateway
 
 
 class TestFilesystemBoundaries(unittest.TestCase):

@@ -37,6 +37,7 @@ from harness_core.client.terminal.review import (
     render_side_by_side_diff,
     render_unified_diff,
 )
+
 from harness_core.gateway import redact_secrets
 
 if HAS_RICH:
@@ -626,8 +627,8 @@ class HexConsoleCommandsMixin:
     def _cmd_reasoning(self, arg: str = "") -> None:
         """Inspect or dynamically update the active model reasoning effort level."""
         from harness_core.core.reasoning_effort import (
-            EFFORT_LADDER,
             EFFORT_ALIASES,
+            EFFORT_LADDER,
             clamp_effort,
             get_provider_supported_efforts,
             model_supports_reasoning,
@@ -692,7 +693,11 @@ class HexConsoleCommandsMixin:
         This does NOT shrink the live model context: agent loops build their context
         per run and compact it automatically during long runs.
         """
-        from harness_core.cognition.context_compressor import CompactionConfig, ContextCompactor, estimate_messages_tokens
+        from harness_core.cognition.context_compressor import (
+            CompactionConfig,
+            ContextCompactor,
+            estimate_messages_tokens,
+        )
 
         messages = getattr(self, "messages", [])
         if not messages:
@@ -867,7 +872,7 @@ class HexConsoleCommandsMixin:
         cred = mgr.resolve_credential(auto_refresh=False)
         if not cred or not (cred.access_token or cred.refresh_token):
             print(f"  Status:           {ANSI_YELLOW}Unauthenticated{ANSI_RESET}")
-            print(f"  Action:           Run `hex auth antigravity --auth-url` or sign in to Antigravity IDE")
+            print("  Action:           Run `hex auth antigravity --auth-url` or sign in to Antigravity IDE")
             print()
             return
 
@@ -885,7 +890,7 @@ class HexConsoleCommandsMixin:
             if snap.available_prompt_credits is not None:
                 print(f"  Prompt Credits:   {snap.available_prompt_credits:,}")
             if snap.models:
-                print(f"  Model Quotas:")
+                print("  Model Quotas:")
                 for m in snap.models:
                     rem_pct = round(m.remaining_fraction * 100.0, 1)
                     col = ANSI_GREEN if rem_pct > 30 else (ANSI_YELLOW if rem_pct > 0 else ANSI_RED)
@@ -951,11 +956,11 @@ class HexConsoleCommandsMixin:
 
     def _cmd_memory(self, arg: str = "") -> None:
         from harness_core.cognition.memory import (
-            CuratedMemoryStore,
             AMEMController,
-            MemoryLifecycleManager,
-            HistorySnapshotManager,
+            CuratedMemoryStore,
             GuardrailsManager,
+            HistorySnapshotManager,
+            MemoryLifecycleManager,
         )
         ws = getattr(self, "workspace_root", None) or Path.cwd()
         store = CuratedMemoryStore(workspace_root=ws)

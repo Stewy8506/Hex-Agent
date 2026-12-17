@@ -11,9 +11,9 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from harness_core.client.onboard import _probe_antigravity_token, run_onboard_wizard
+from harness_core.client.tui import HexConsole
 from harness_core.providers.antigravity_provider import AntigravityCredential, AntigravityModelProvider
 from harness_core.providers.base import ProviderUnavailableError
-from harness_core.client.tui import HexConsole
 
 
 class TestAntigravityOAuthAndTuiResilience(unittest.TestCase):

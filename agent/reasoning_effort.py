@@ -10,7 +10,8 @@ Provides full parity with Hermes Agent reasoning controls:
 from __future__ import annotations
 
 import os
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 # Canonical reasoning effort ladder across HEX
 EFFORT_LADDER: tuple[str, ...] = (

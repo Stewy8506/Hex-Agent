@@ -8,6 +8,7 @@ token rotation → revocation.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import socket
@@ -16,7 +17,6 @@ import tempfile
 import threading
 import time
 import unittest
-import importlib.util
 import urllib.request
 import uuid
 from pathlib import Path
@@ -26,8 +26,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT))
 
 from cloud.session import (
-    SESSION_ACCOUNT,
     KEYCHAIN_SERVICE,
+    SESSION_ACCOUNT,
     CloudAccountManager,
     MemorySecretStore,
 )
@@ -171,10 +171,8 @@ class BackendIntegrationTests(unittest.TestCase):
         self.assertFalse(self.manager.status()["device_enrolled"])
 
     def test_integrations_catalogue_connect_rotate_and_disconnect(self) -> None:
-        from cloud.integrations_client import (
-            IntegrationError as ClientIntegrationError,
-            IntegrationsClient,
-        )
+        from cloud.integrations_client import IntegrationError as ClientIntegrationError
+        from cloud.integrations_client import IntegrationsClient
 
         self.manager.register(self.email, self.password)
         self.manager.login(self.email, self.password)

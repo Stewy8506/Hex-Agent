@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from cloud.notifications import NotificationClient, NotificationError
+from cloud.session import CloudAccountError, CloudAccountManager, resolve_base_url
 from cloud.support_client import SupportClient, SupportError
 from cloud.telemetry import TelemetryClient, TelemetryError
-from cloud.session import CloudAccountError, CloudAccountManager, resolve_base_url
 
 
 def _metric(value: str) -> tuple[str, Any]:

@@ -12,7 +12,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from harness_core.client.cli import main as cli_main
 from harness_core.capabilities.git_autopilot import (
     GitAutopilot,
     GitAutopilotConfig,
@@ -20,6 +19,7 @@ from harness_core.capabilities.git_autopilot import (
     MockGitHubTransport,
     SubprocessGitHubTransport,
 )
+from harness_core.client.cli import main as cli_main
 
 
 class TestGitAutopilotConfig(unittest.TestCase):

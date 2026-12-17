@@ -48,13 +48,13 @@ MEMORY_CHAR_LIMIT = 2200
 GUARDRAIL_CHAR_LIMIT = 2000
 
 # Mapping of targets to default limits and descriptions
-TARGET_LIMITS: Dict[str, int] = {
+TARGET_LIMITS: dict[str, int] = {
     "user": USER_CHAR_LIMIT,
     "memory": MEMORY_CHAR_LIMIT,
     "guardrails": GUARDRAIL_CHAR_LIMIT,
 }
 
-TARGET_HEADERS: Dict[str, str] = {
+TARGET_HEADERS: dict[str, str] = {
     "user": "## User Profile (who the user is)",
     "memory": "## Memory (project notes & conventions)",
     "guardrails": "## Guardrails & Negative Constraints ([AVOID] invariants)",
@@ -81,7 +81,7 @@ def _span_occurrences(text: str, span: str) -> int:
     return sum(text.startswith(span, i) for i in range(len(text) - len(span) + 1))
 
 
-def _find_unique_match(entries: List[str], old_text: str) -> Tuple[Optional[int], bool]:
+def _find_unique_match(entries: list[str], old_text: str) -> tuple[int | None, bool]:
     """Find unique matching entry for old_text.
 
     Returns (index, is_ambiguous).
@@ -330,23 +330,23 @@ class CuratedMemoryStore:
 
     def __init__(
         self,
-        workspace_root: Optional[Path | str] = None,
-        global_home: Optional[Path | str] = None,
+        workspace_root: Path | str | None = None,
+        global_home: Path | str | None = None,
         user_char_limit: int = USER_CHAR_LIMIT,
         memory_char_limit: int = MEMORY_CHAR_LIMIT,
         guardrail_char_limit: int = GUARDRAIL_CHAR_LIMIT,
-        history_manager: Optional[Any] = None,
+        history_manager: Any | None = None,
     ) -> None:
         self.workspace_root = (
             Path(workspace_root).resolve() if workspace_root else Path.cwd().resolve()
         )
         self.global_home = Path(global_home).resolve() if global_home else get_hex_home()
-        self.limits: Dict[str, int] = {
+        self.limits: dict[str, int] = {
             "user": user_char_limit,
             "memory": memory_char_limit,
             "guardrails": guardrail_char_limit,
         }
-        self._frozen_snapshot: Optional[str] = None
+        self._frozen_snapshot: str | None = None
         self._history_manager = history_manager
 
     @property
@@ -396,13 +396,13 @@ class CuratedMemoryStore:
         return self.limits.get(clean, MEMORY_CHAR_LIMIT)
 
     @staticmethod
-    def parse_entries(raw: str) -> List[str]:
+    def parse_entries(raw: str) -> list[str]:
         """Parse clean non-empty entries split by ENTRY_DELIMITER."""
         if not raw:
             return []
         return [e.strip() for e in raw.split(ENTRY_DELIMITER) if e.strip()]
 
-    def read_entries(self, target: str) -> List[str]:
+    def read_entries(self, target: str) -> list[str]:
         """Read current entries from disk for target."""
         path = self.get_path_for_target(target)
         if not path.is_file():
@@ -414,7 +414,7 @@ class CuratedMemoryStore:
             logger.warning("Failed to read memory file %s: %s", path, e)
             return []
 
-    def _check_drift_and_backup(self, target: str, path: Path) -> Optional[dict[str, Any]]:
+    def _check_drift_and_backup(self, target: str, path: Path) -> dict[str, Any] | None:
         """Detect if an external un-delimited modification caused an oversized entry.
 
         If so, backs up to .bak.<timestamp> and returns an error dict.
@@ -692,7 +692,7 @@ class CuratedMemoryStore:
         return {"ok": True, "success": True, "action": "list", "targets": res}
 
     def execute_operations(
-        self, target: str, operations: List[Dict[str, Any]]
+        self, target: str, operations: list[dict[str, Any]]
     ) -> dict[str, Any]:
         """Execute a batch list of operations transactionally with full validation and rollback."""
         if not operations:
@@ -981,7 +981,7 @@ class CuratedMemoryStore:
 
             return {"ok": True, "success": True, "action": "batch", "results": simulated_results}
 
-    def build_frozen_snapshot(self, session_id: Optional[str] = None) -> str:
+    def build_frozen_snapshot(self, session_id: str | None = None) -> str:
         """Build and cache the Turn-0 frozen snapshot of all memory stores."""
         if session_id is None and self._frozen_snapshot is not None:
             return self._frozen_snapshot
@@ -993,7 +993,7 @@ class CuratedMemoryStore:
             self._frozen_snapshot = snap
         return snap
 
-    def get_frozen_turn0_snapshot(self, session_id: Optional[str] = None) -> str:
+    def get_frozen_turn0_snapshot(self, session_id: str | None = None) -> str:
         """Convenience method to retrieve the session-scoped Turn-0 memory snapshot."""
         return self.build_frozen_snapshot(session_id=session_id)
 
@@ -1001,7 +1001,7 @@ class CuratedMemoryStore:
 class MemorySnapshot:
     """Manages frozen Turn-0 memory context assembly for Slot #4."""
 
-    _cached_snapshots: Dict[str, str] = {}
+    _cached_snapshots: dict[str, str] = {}
     # Bound the snapshot cache: one entry per workspace×session conversation.
     # Eviction is oldest-inserted; an evicted session re-hydrates on next use.
     MAX_CACHED_SNAPSHOTS: int = 64
@@ -1016,9 +1016,9 @@ class MemorySnapshot:
     @classmethod
     def build_frozen_snapshot(
         cls,
-        workspace_root: Optional[Path | str] = None,
-        global_home: Optional[Path | str] = None,
-        session_id: Optional[str] = None,
+        workspace_root: Path | str | None = None,
+        global_home: Path | str | None = None,
+        session_id: str | None = None,
     ) -> str:
         """Read USER.md, MEMORY.md, and GUARDRAILS.md at session start and wrap in <memory-context>.
 
@@ -1035,8 +1035,8 @@ class MemorySnapshot:
             return cls._cached_snapshots[cache_key]
 
         store = CuratedMemoryStore(workspace_root=ws, global_home=gh)
-        sections: List[str] = []
-        surfaced_entries: List[str] = []
+        sections: list[str] = []
+        surfaced_entries: list[str] = []
 
         for target in ("user", "memory", "guardrails"):
             entries = store.read_entries(target)
@@ -1122,7 +1122,7 @@ class GuardrailsManager:
 
     def __init__(
         self,
-        workspace_root: Optional[Path | str] = None,
+        workspace_root: Path | str | None = None,
         char_limit: int = GUARDRAIL_CHAR_LIMIT,
     ) -> None:
         self.workspace_root = (
@@ -1184,7 +1184,7 @@ class GuardrailsManager:
             self.store._write_with_history("guardrails", path, ENTRY_DELIMITER.join(entries))
             return True
 
-    def list_guardrails(self) -> List[str]:
+    def list_guardrails(self) -> list[str]:
         """List all current [AVOID] invariants."""
         return self.store.read_entries("guardrails")
 
@@ -1428,7 +1428,7 @@ def is_fingerprint_stale(
 class ASTNodeMemoryStore:
     """Persistent SQLite storage for AST node-bound memories, gotchas, and invariants with FTS5 search."""
 
-    def __init__(self, workspace_root: Optional[Path | str] = None) -> None:
+    def __init__(self, workspace_root: Path | str | None = None) -> None:
         self.workspace_root = (
             Path(workspace_root).resolve() if workspace_root else Path.cwd().resolve()
         )
@@ -1493,7 +1493,7 @@ class ASTNodeMemoryStore:
                 if count > 0:
                     return
 
-                with open(self.legacy_storage_file, "r", encoding="utf-8") as f:
+                with open(self.legacy_storage_file, encoding="utf-8") as f:
                     data = json.load(f)
 
                 items = data.get("memories", [])
@@ -1567,11 +1567,11 @@ class ASTNodeMemoryStore:
         rel_path: str,
         note: str,
         category: str = "gotcha",
-        code_fingerprint: Optional[str] = None,
-        memory_id: Optional[str] = None,
-        qualified_symbol: Optional[str] = None,
-        provenance: Optional[str] = None,
-        graphify_adapter: Optional[Any] = None,
+        code_fingerprint: str | None = None,
+        memory_id: str | None = None,
+        qualified_symbol: str | None = None,
+        provenance: str | None = None,
+        graphify_adapter: Any | None = None,
     ) -> ASTNodeMemory:
         """Record an AST node-bound memory (gotcha, invariant, or post_mortem)."""
         rel_path = rel_path.replace("\\", "/").lstrip("./")
@@ -1792,12 +1792,12 @@ class ASTNodeMemoryStore:
 
 
 def query_jit_memories_for_file(
-    workspace_dir: Optional[Path | str] = None,
+    workspace_dir: Path | str | None = None,
     rel_path: str = "",
-    graphify_adapter: Optional[Any] = None,
+    graphify_adapter: Any | None = None,
     include_stale: bool = False,
     *,
-    workspace_root: Optional[Path | str] = None,
+    workspace_root: Path | str | None = None,
 ) -> list[dict[str, Any]]:
     """Resolve AST symbols, 1-hop callers, 1-hop callees, and guardrails for JIT observation injection."""
     target_dir = workspace_root if workspace_root is not None else workspace_dir
@@ -2200,9 +2200,9 @@ class AMEMController:
 
     def __init__(
         self,
-        workspace_root: Optional[Path | str] = None,
-        global_home: Optional[Path | str] = None,
-        store: Optional[CuratedMemoryStore] = None,
+        workspace_root: Path | str | None = None,
+        global_home: Path | str | None = None,
+        store: CuratedMemoryStore | None = None,
     ) -> None:
         self.workspace_root = (
             Path(workspace_root).resolve() if workspace_root else Path.cwd().resolve()
@@ -2290,7 +2290,7 @@ class AMEMController:
                     except OSError:
                         pass
 
-    def get_memory(self, entry_id: str) -> Optional[MemoryItem]:
+    def get_memory(self, entry_id: str) -> MemoryItem | None:
         """Retrieve memory item by unique id."""
         return self._items.get(entry_id)
 
@@ -2316,7 +2316,7 @@ class AMEMController:
 
     def detect_contradiction(
         self, new_text: str, target: str = "memory"
-    ) -> Tuple[Optional[MemoryItem], str, str]:
+    ) -> tuple[MemoryItem | None, str, str]:
         """Detect if incoming new_text contradicts or duplicates existing entries in target.
 
         Returns: (conflicting_item, suggested_action, reason)
@@ -2628,10 +2628,10 @@ class MemoryLifecycleManager:
 
     def __init__(
         self,
-        workspace_root: Optional[Path | str] = None,
-        global_home: Optional[Path | str] = None,
-        controller: Optional[AMEMController] = None,
-        archive_db_path: Optional[Path | str] = None,
+        workspace_root: Path | str | None = None,
+        global_home: Path | str | None = None,
+        controller: AMEMController | None = None,
+        archive_db_path: Path | str | None = None,
     ) -> None:
         self.workspace_root = (
             Path(workspace_root).resolve() if workspace_root else Path.cwd().resolve()
@@ -2757,7 +2757,7 @@ class MemoryLifecycleManager:
                         pass
 
     def record_reflection(
-        self, content: str, source: str = "LESSONS.md", tags: Optional[list[str]] = None
+        self, content: str, source: str = "LESSONS.md", tags: list[str] | None = None
     ) -> dict[str, Any]:
         """Record or register a reflection entry for lifecycle tracking."""
         clean = str(content or "").strip()
@@ -2780,7 +2780,7 @@ class MemoryLifecycleManager:
         self._save_reflections()
         return self._reflections[ref_id]
 
-    def record_reference(self, entry_id: str) -> Optional[dict[str, Any]]:
+    def record_reference(self, entry_id: str) -> dict[str, Any] | None:
         """Increment hit counter and update last_referenced_at timestamp for a memory or reflection."""
         # 1. Check in AMEM controller active items
         item = self.controller.get_memory(entry_id)
@@ -2800,7 +2800,7 @@ class MemoryLifecycleManager:
 
         return None
 
-    def record_reference_for_content(self, content: str) -> Optional[dict[str, Any]]:
+    def record_reference_for_content(self, content: str) -> dict[str, Any] | None:
         """Bump usage counters for a tracked note surfaced to the model, matched by content (B61).
 
         Resolution is deterministic: a reflection id is ``ref_md5(content)`` and AMEM
@@ -2872,8 +2872,8 @@ class MemoryLifecycleManager:
     def promote_to_skill(
         self,
         entry_id: str,
-        name: Optional[str] = None,
-        compiler: Optional[Any] = None,
+        name: str | None = None,
+        compiler: Any | None = None,
     ) -> Any:
         """Promote a high-confidence reflection or memory entry into a reusable SKILL.md bundle."""
         target_content = ""
@@ -3154,9 +3154,9 @@ class HistorySnapshotManager:
 
     def __init__(
         self,
-        workspace_root: Optional[Path | str] = None,
-        global_home: Optional[Path | str] = None,
-        history_dir: Optional[Path | str] = None,
+        workspace_root: Path | str | None = None,
+        global_home: Path | str | None = None,
+        history_dir: Path | str | None = None,
         max_snapshots: int = 20,
     ) -> None:
         self.workspace_root = (
@@ -3179,7 +3179,7 @@ class HistorySnapshotManager:
         else:
             return self.workspace_root / ".hex" / "memories" / "MEMORY.md"
 
-    def create_snapshot(self, target: str, source_path: Optional[Path] = None) -> Optional[Path]:
+    def create_snapshot(self, target: str, source_path: Path | None = None) -> Path | None:
         """Atomically save <filename>.<timestamp>.bak and prune snapshots to max_snapshots."""
         src = Path(source_path).resolve() if source_path else self._get_target_path(target)
         if not src.is_file():
@@ -3268,7 +3268,7 @@ class HistorySnapshotManager:
         """Rollback target file to the snapshot matching timestamp."""
         src = self._get_target_path(target)
         snaps = self.list_history(target)
-        matching_snap: Optional[dict[str, Any]] = None
+        matching_snap: dict[str, Any] | None = None
 
         clean_ts = timestamp.strip()
         # 1. Exact timestamp match

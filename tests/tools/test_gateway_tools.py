@@ -7,12 +7,13 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
-from harness_core.storage.db import LedgerStore
-from harness_core.gateway import PolicyBlockedError, ToolGateway
 from harness_core.core.models import RiskClass, TaskSubmitRequest
 from harness_core.core.subagent import SubagentManager
+from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import PolicyBlockedError, ToolGateway
 
 
 class TestGatewayTools(unittest.TestCase):

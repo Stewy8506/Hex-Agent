@@ -16,12 +16,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
-from cloud.cognition_sync import CognitionSyncStore
-from cloud.p2p_transport import PeerIdentity
-from cloud.team_mesh import TeamMeshCoordinator
-from cloud.team_outbox import TeamTurnOutbox, VerifiedTeamTurn
-from cloud.team_replication import TeamReplicationService
-from cloud.updater import canonical_json_bytes
 from harness_core.capabilities.proof import sign_proof_artifact
 from harness_core.core.models import TaskSubmitRequest
 from harness_core.storage.cow import (
@@ -29,6 +23,13 @@ from harness_core.storage.cow import (
     compute_tree_sha,
 )
 from harness_core.storage.db import LedgerStore
+
+from cloud.cognition_sync import CognitionSyncStore
+from cloud.p2p_transport import PeerIdentity
+from cloud.team_mesh import TeamMeshCoordinator
+from cloud.team_outbox import TeamTurnOutbox, VerifiedTeamTurn
+from cloud.team_replication import TeamReplicationService
+from cloud.updater import canonical_json_bytes
 
 
 class _ServerKey:

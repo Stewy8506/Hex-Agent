@@ -31,9 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-
 from harness_core.platform.diagnostics import DoctorCheckResult, SystemDiagnostics
-
 
 _SECRET_NAME_RE = re.compile(r"(?:api[_-]?key|token|password|passwd|secret|credential|private[_-]?key)", re.I)
 _SECRET_ASSIGNMENT_RE = re.compile(

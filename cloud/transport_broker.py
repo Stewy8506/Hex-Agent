@@ -210,7 +210,7 @@ class TransportBroker:
         self.signaling.remove_p2p_signal_handler(self._on_signal)
         self.signaling.remove_security_event_handler(self._on_security_event)
 
-    def __enter__(self) -> "TransportBroker":
+    def __enter__(self) -> TransportBroker:
         self.start()
         return self
 

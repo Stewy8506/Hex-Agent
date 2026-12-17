@@ -24,13 +24,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-
+from harness_core.core.models import TaskState, TaskSubmitRequest
 from harness_core.storage.db import (
     ConcurrencyFenceError,
     LedgerStore,
     compute_event_hash,
 )
-from harness_core.core.models import TaskState, TaskSubmitRequest
 
 
 class TestConcurrentWorkerClaims(unittest.TestCase):

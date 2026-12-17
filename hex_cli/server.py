@@ -25,9 +25,9 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from harness_core.client.dashboard import DASHBOARD_HTML
-from harness_core.storage.db import ClaimTransactionError, ConcurrencyFenceError
 from harness_core.core.models import TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
+from harness_core.storage.db import ClaimTransactionError, ConcurrencyFenceError
 
 logger = logging.getLogger(__name__)
 
@@ -816,7 +816,7 @@ def run_http_server(
                 self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
                 data_str = json.dumps(payload, default=str)
-                self.wfile.write(f"event: task_events\ndata: {data_str}\n\n".encode("utf-8"))
+                self.wfile.write(f"event: task_events\ndata: {data_str}\n\n".encode())
                 return
 
             status, payload, res_type = app.handle_request(method, self.path, body, hdrs)

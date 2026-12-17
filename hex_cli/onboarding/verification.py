@@ -122,7 +122,7 @@ def run_first_task_verification(
     cas_dir.mkdir(parents=True, exist_ok=True)
     cas_art_dir = data_dir / "cas_artifacts"
     cas_art_dir.mkdir(parents=True, exist_ok=True)
-    probe_payload = f"hex-cas-probe {now_iso}".encode("utf-8")
+    probe_payload = f"hex-cas-probe {now_iso}".encode()
     probe_sha = hashlib.sha256(probe_payload).hexdigest()
     try:
         (cas_dir / probe_sha).write_bytes(probe_payload)

@@ -4,18 +4,19 @@ from __future__ import annotations
 
 import io
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 
-from harness_core.storage.db import LedgerStore
 from harness_core.core.models import TaskSubmitRequest
+from harness_core.storage.db import LedgerStore
 
 # Import script runner directly
 from tests import REPO_ROOT as _repo_root
+
 _scripts_dir = _repo_root / "scripts"
 if str(_scripts_dir) not in sys.path:
     sys.path.insert(0, str(_scripts_dir))

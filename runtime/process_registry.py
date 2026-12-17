@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import atexit
 import codecs
-from dataclasses import dataclass, field
 import enum
 import logging
 import os
@@ -22,8 +21,9 @@ import signal
 import subprocess
 import threading
 import time
-from typing import Any
 import uuid
+from dataclasses import dataclass, field
+from typing import Any
 
 from harness_core.runtime.windows_job import close_windows_job, close_windows_process, spawn_windows_process
 

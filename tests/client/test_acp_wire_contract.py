@@ -20,9 +20,10 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from harness_core.client.acp import ACPSession, ACPServer
+from harness_core.client.acp import ACPServer, ACPSession
 
 from tests import REPO_ROOT
+
 FIXTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "acp_wire"
 
 

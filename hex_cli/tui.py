@@ -10,8 +10,9 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from harness_core.capabilities.voice import (
     VoiceConfig,
@@ -67,6 +68,7 @@ from harness_core.client.terminal.review import (
     render_side_by_side_diff,
     render_unified_diff,
 )
+
 from harness_core.gateway import ApprovalRequiredInterrupt, redact_secrets
 
 if HAS_RICH:
@@ -256,10 +258,10 @@ class HexConsole(HexConsoleCommandsMixin):
             return input(prompt)
 
         try:
-            import termios
-            import tty
             import select
             import shutil
+            import termios
+            import tty
         except ImportError:
             return input(prompt)
 
@@ -844,7 +846,7 @@ class HexConsole(HexConsoleCommandsMixin):
         spinner.start()
         def _on_sub(submitted: dict[str, Any]) -> None:
             tid = submitted.get("task_id")
-            setattr(self, "active_task_id", tid)
+            self.active_task_id = tid
             if tid and getattr(self, "title_synthesizer", None):
                 self.title_synthesizer.ensure_instant_title(tid, prompt)
 

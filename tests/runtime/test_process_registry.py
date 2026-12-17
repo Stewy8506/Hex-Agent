@@ -1,19 +1,17 @@
 """Unit and integration tests for PTY ProcessRegistry and CircularOutputBuffer."""
 
 import ctypes
-from ctypes import wintypes
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+from ctypes import wintypes
+from pathlib import Path
 from unittest.mock import patch
-
-from harness_core.runtime.windows_job import WindowsJob, _WindowsProcess, spawn_windows_process
 
 from harness_core.runtime.process_registry import (
     CircularOutputBuffer,
@@ -24,6 +22,7 @@ from harness_core.runtime.process_registry import (
     reset_process_registry,
     strip_ansi,
 )
+from harness_core.runtime.windows_job import WindowsJob, _WindowsProcess, spawn_windows_process
 
 
 class TestCircularOutputBuffer(unittest.TestCase):

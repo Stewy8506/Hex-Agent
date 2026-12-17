@@ -32,7 +32,8 @@ def test_home_write_guard_blocks_real_home() -> None:
     # the guard were absent, so a RuntimeError proves the audit hook fired
     # without ever risking a real file write.
     with pytest.raises(RuntimeError, match="real home directory"):
-        open(REAL_HOME, "w", encoding="utf-8")
+        with open(REAL_HOME, "w", encoding="utf-8"):
+            pass
 
 
 def test_tempdir_is_pinned() -> None:

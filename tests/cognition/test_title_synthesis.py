@@ -13,16 +13,16 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-import pytest
 
-from harness_core.storage.db import LedgerStore
+import pytest
 from harness_core.cognition.title_synthesizer import (
+    SessionTitleSynthesizer,
     TitleProvenance,
     derive_instant_title,
     validate_synthesized_title,
-    SessionTitleSynthesizer,
 )
-from harness_core.core.react_loop import ReActLoop, ReActConfig
+from harness_core.core.react_loop import ReActConfig, ReActLoop
+from harness_core.storage.db import LedgerStore
 
 
 @pytest.fixture

@@ -17,21 +17,22 @@ import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, call, patch
 
 from harness_core.client.onboard import run_onboard_wizard
+from harness_core.client.tui import HexConsole
 from harness_core.providers.antigravity_provider import (
     AntigravityModelProvider,
     AntigravityOAuthManager,
-    fetch_available_models as ag_fetch_available_models,
 )
+from harness_core.providers.antigravity_provider import fetch_available_models as ag_fetch_available_models
 from harness_core.providers.base import ProviderUnavailableError
 from harness_core.providers.cloud_provider import (
     CloudModelProvider,
     CloudProviderType,
     fetch_available_models,
 )
-from harness_core.client.tui import HexConsole
 
 
 class MockHTTPResponse:
@@ -102,6 +103,7 @@ class TestAntigravityLiveModelDiscovery(unittest.TestCase):
     @patch("urllib.request.urlopen")
     def test_antigravity_401_triggers_auto_refresh_retry(self, mock_urlopen: MagicMock) -> None:
         import time
+
         from harness_core.providers.antigravity_provider import AntigravityCredential
         payload = {
             "models": {

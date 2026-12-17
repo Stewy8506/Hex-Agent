@@ -14,6 +14,9 @@ from typing import Any
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from harness_core.core.models import TaskSubmitRequest
+from harness_core.storage.cow import compute_tree_sha
+from harness_core.storage.db import LedgerStore
 
 from cloud.p2p_transport import InMemoryNetwork, PeerAddress, PeerIdentity
 from cloud.team_mesh import SignedTurnCommitBundle
@@ -26,9 +29,6 @@ from cloud.team_presence import (
 from cloud.team_runtime import TeamRuntime, TeamRuntimeError
 from cloud.team_transport import TeamTransportError
 from cloud.updater import canonical_json_bytes, verify_signed_envelope
-from harness_core.core.models import TaskSubmitRequest
-from harness_core.storage.cow import compute_tree_sha
-from harness_core.storage.db import LedgerStore
 
 
 class _ControlPlane:

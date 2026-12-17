@@ -10,7 +10,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-
 from harness_core.client.acp import ACPServer, ACPSession
 from harness_core.providers import cloud_provider as cp_mod
 from harness_core.providers.cloud_provider import ProviderUnavailableError

@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from harness_core.client.tui_launcher import build_tui_cmd_args
 from harness_core.models.model_metadata import (
     DEFAULT_CONTEXT_LENGTHS,
     fetch_models_dev,
@@ -14,7 +15,6 @@ from harness_core.models.model_metadata import (
     get_model_context_length,
     lookup_models_dev_context,
 )
-from harness_core.client.tui_launcher import build_tui_cmd_args
 
 
 class TestModelMetadata(unittest.TestCase):

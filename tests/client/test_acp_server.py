@@ -20,8 +20,8 @@ from unittest.mock import patch
 
 from harness_core.client.acp import ACPServer, ACPSession
 from harness_core.client.cli import main as cli_main
-from harness_core.storage.db import LedgerStore
 from harness_core.core.orchestrator import HarnessOrchestrator
+from harness_core.storage.db import LedgerStore
 
 
 class TestACPServer(unittest.TestCase):
@@ -275,6 +275,7 @@ class TestACPServer(unittest.TestCase):
     def test_acp_session_prompt_execution(self) -> None:
         """Verify session/prompt executes task through orchestrator and returns text."""
         from unittest.mock import patch
+
         from harness_core.core.router import RouteDecision
         from harness_core.providers.base import ModelResponse, ModelUsage
 

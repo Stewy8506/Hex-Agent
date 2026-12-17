@@ -10,15 +10,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from harness_core.config_loader import has_active_credentials, parse_env_file
 from harness_core.client.onboard import HardwareProfile, run_onboard_wizard
+from harness_core.client.tui import render_hex_splash
 from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.providers.cloud_provider import (
     CloudModelProvider,
     CloudProviderType,
     ProviderUnavailableError,
 )
-from harness_core.client.tui import render_hex_splash, render_hex_splash
+
+from harness_core.config_loader import has_active_credentials, parse_env_file
 
 
 class TestAutoSetupAndPolish(unittest.TestCase):

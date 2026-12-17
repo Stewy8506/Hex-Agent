@@ -13,12 +13,13 @@ Maintains strict provenance hierarchy: USER > LLM > DERIVED.
 
 from __future__ import annotations
 
-from enum import Enum
 import json
 import logging
 import re
 import threading
-from typing import Any, Callable, TYPE_CHECKING
+from collections.abc import Callable
+from enum import Enum
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from harness_core.storage.db import LedgerStore

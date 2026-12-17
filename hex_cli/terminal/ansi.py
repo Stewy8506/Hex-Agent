@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 
-
 # Standard ANSI terminal escape sequences
 ANSI_RESET = "\033[0m"
 ANSI_BOLD = "\033[1m"

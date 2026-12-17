@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from harness_core.core.models import RiskClass
 
 from harness_core.mcp_client import (
     HttpSSEMCPTransport,
@@ -34,8 +35,6 @@ from harness_core.mcp_client import (
     StdioMCPTransport,
     classify_mcp_tool_risk,
 )
-from harness_core.core.models import RiskClass
-
 
 MOCK_SERVER_CODE = """
 import sys

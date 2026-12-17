@@ -10,15 +10,17 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import Any
 from unittest import mock
+
+from harness_core.client.acp import ACPServer
+from harness_core.client.cli import build_parser
+from harness_core.client.commands.sync import run_sync_command
 
 from cloud.p2p_transport import PeerIdentity
 from cloud.session import CloudAccountError
 from cloud.sync_control import SyncControl
 from cloud.sync_engine import SyncResult
-from harness_core.client.acp import ACPServer
-from harness_core.client.cli import build_parser
-from harness_core.client.commands.sync import run_sync_command
 
 
 class FakeAccount:

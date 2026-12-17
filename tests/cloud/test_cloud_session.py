@@ -32,7 +32,7 @@ def _fake_jwt(exp: int) -> str:
 
 
 class FakeAuthClient:
-    instances: list["FakeAuthClient"] = []
+    instances: list[FakeAuthClient] = []
     refresh_fails = False
 
     def __init__(self, base_url: str) -> None:

@@ -358,7 +358,7 @@ class ACPCommandsMixin:
         if tracker is None:
             raise ValueError("Budget telemetry unavailable: no active provider budget tracker.")
         spent = getattr(tracker, "total_usd_spent", 0.0)
-        lines = [f"Provider budget telemetry:", f"  Lifetime spend: ${spent:.4f} USD"]
+        lines = ["Provider budget telemetry:", f"  Lifetime spend: ${spent:.4f} USD"]
         for attr, label in (("total_tokens_in", "Input tokens"), ("total_tokens_out", "Output tokens")):
             val = getattr(tracker, attr, None)
             if val is not None:

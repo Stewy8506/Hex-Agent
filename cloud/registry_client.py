@@ -13,12 +13,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable
+from typing import Any
+
+from storage.cow import is_sensitive_workspace_path
 
 from .auth_client import HexAuthClient
 from .updater import ServerKeyring, verify_signed_envelope
-from storage.cow import is_sensitive_workspace_path
 
 
 class RegistryError(RuntimeError):

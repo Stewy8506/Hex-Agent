@@ -6,9 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness_core.config_loader import parse_config_yaml, parse_env_file
-from harness_core.storage.db import LedgerStore
 from harness_core.client.onboard import run_first_task_verification, run_onboard_wizard
+from harness_core.storage.db import LedgerStore
+
+from harness_core.config_loader import parse_config_yaml, parse_env_file
 
 
 class TestOnboardingErgonomics(unittest.TestCase):
@@ -411,6 +412,7 @@ model:
     def test_prompt_custom_base_url_validates_scheme_and_offers_v1(self) -> None:
         """_prompt_custom_base_url rejects missing schemes and appends /v1 on local URLs when confirmed."""
         from unittest.mock import patch
+
         from harness_core.client.onboard import _prompt_custom_base_url
 
         answers = iter(["localhost:8000", "http://localhost:8000", "y"])

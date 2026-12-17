@@ -19,19 +19,20 @@ import shutil
 import subprocess
 import sys
 import uuid
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
+from harness_core.cognition.skillspector import SkillSpectorScanner
 from harness_core.storage.cow import IGNORE_DIRS, WorkspaceSnapshotProvider, is_sensitive_workspace_path
 from harness_core.storage.db import LedgerStore, canonical_json, sha256_hex, utcnow_iso
+
 from harness_core.gateway import ToolGateway, redact_secrets
 from harness_core.graphify import ActiveGraphifyAdapter
-from harness_core.cognition.skillspector import SkillSpectorScanner
 from harness_core.vendor_paths import get_harness2_dir
 
 PROOF_VERSION = 1
@@ -180,7 +181,7 @@ class SignedProofArtifact:
         return {**self.signing_payload, "signature": self.signature}
 
     @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> "SignedProofArtifact":
+    def from_dict(cls, payload: Mapping[str, Any]) -> SignedProofArtifact:
         if not isinstance(payload, Mapping) or set(payload) != {
             "version", "author_device_record_id", "project_session_id", "host_epoch",
             "turn_seq", "proof", "proof_merkle_root", "signature",

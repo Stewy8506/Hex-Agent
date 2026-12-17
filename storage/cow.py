@@ -21,11 +21,11 @@ import subprocess
 import tarfile
 import tempfile
 import uuid
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Protocol
-
+from typing import Protocol
 
 IGNORE_DIRS = frozenset({
     ".git",
@@ -130,10 +130,10 @@ def compute_tree_sha(directory: Path | str) -> str:
             target = os.readlink(fpath)
             if is_sensitive_workspace_path(target):
                 continue
-            hasher.update(f"L:{rel_path}->{target}\n".encode("utf-8"))
+            hasher.update(f"L:{rel_path}->{target}\n".encode())
         elif fpath.is_file():
             content_sha = hashlib.sha256(fpath.read_bytes()).hexdigest()
-            hasher.update(f"F:{rel_path}:{content_sha}\n".encode("utf-8"))
+            hasher.update(f"F:{rel_path}:{content_sha}\n".encode())
     return hasher.hexdigest()
 
 

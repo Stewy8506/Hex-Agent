@@ -9,13 +9,13 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-
 from harness_core.cognition.plan_prompt import PLAN_WORKFLOW_INSTRUCTIONS, build_plan_turn_directive
 from harness_core.core.models import PLAN_MODE_ALLOWED_TOOLS, TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.core.react_loop import ReActConfig, ReActLoop
-from harness_core.gateway import PolicyBlockedError, PolicyDecisionType, ToolGateway
 from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import PolicyBlockedError, PolicyDecisionType, ToolGateway
 
 
 @pytest.fixture

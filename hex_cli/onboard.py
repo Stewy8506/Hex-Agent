@@ -8,6 +8,7 @@ remote messaging gateways (Telegram & Discord), credential storage, and ledger i
 from __future__ import annotations
 
 import os
+
 # Keep shared stdlib bindings available to callers patching onboard helpers.
 import platform
 import shutil
@@ -16,19 +17,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from harness_core.config_loader import (
-    ConfigParseError,
-    load_hex_environment,
-    parse_config_yaml,
-    parse_env_file,
-    update_config_yaml,
-    update_config_yaml_model,
-)
 from harness_core.client.onboarding.verification import run_first_task_verification
-from harness_core.platform.hardware import HardwareProfile
-from harness_core.resources import bundled_skills_dir
-from harness_core.storage.project_init import detect_project_stack, init_project
+from harness_core.client.ui_selector import prompt_secret, sanitize_pasted_input, select_option
 from harness_core.core.orchestrator import HarnessOrchestrator
+from harness_core.platform.hardware import HardwareProfile
 from harness_core.providers.antigravity_provider import AntigravityOAuthManager
 from harness_core.providers.cloud_provider import fetch_available_models
 from harness_core.providers.registry import (
@@ -39,8 +31,17 @@ from harness_core.providers.registry import (
     get_provider_spec,
     list_providers,
 )
-from harness_core.client.ui_selector import prompt_secret, sanitize_pasted_input, select_option
+from harness_core.resources import bundled_skills_dir
+from harness_core.storage.project_init import detect_project_stack, init_project
 
+from harness_core.config_loader import (
+    ConfigParseError,
+    load_hex_environment,
+    parse_config_yaml,
+    parse_env_file,
+    update_config_yaml,
+    update_config_yaml_model,
+)
 
 HEX_BANNER = r"""
   ██╗  ██╗███████╗██╗  ██╗
@@ -579,7 +580,7 @@ def run_onboard_wizard(
                                     cred = ag_mgr.exchange_code_for_tokens(code_in, pkce["verifier"], client_id=ag_client_id)
                                     antigravity_token = cred.access_token
                                     ag_cred = cred
-                                    print(f"\n  ✓ Successfully authenticated with Google Antigravity!\n")
+                                    print("\n  ✓ Successfully authenticated with Google Antigravity!\n")
                                 except Exception as exc:
                                     print(f"\n  ✖ OAuth exchange error: {exc}\n")
                         else:
@@ -624,7 +625,7 @@ def run_onboard_wizard(
                                     cred = ag_mgr.exchange_code_for_tokens(code_in, pkce["verifier"], client_id=ag_client_id)
                                     antigravity_token = cred.access_token
                                     ag_cred = cred
-                                    print(f"\n  ✓ Successfully authenticated with Google Antigravity!\n")
+                                    print("\n  ✓ Successfully authenticated with Google Antigravity!\n")
                                 except Exception as exc:
                                     print(f"\n  ✖ OAuth exchange error: {exc}\n")
                         else:
@@ -951,7 +952,7 @@ def run_onboard_wizard(
             )
             chosen_msg = messaging_options[m_idx][0]
             if chosen_msg == "keep":
-                print(f"  ✓ Using currently configured messaging gateways.\n")
+                print("  ✓ Using currently configured messaging gateways.\n")
             else:
                 if chosen_msg in ("telegram", "both"):
                     if not telegram_token:

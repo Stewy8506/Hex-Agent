@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 import asyncio
+import concurrent.futures
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
-from hex_cli.acp import ACPServer, _SUPPORTED_METHODS
+from hex_cli.acp import _SUPPORTED_METHODS, ACPServer
 
 
 class _Runtime:

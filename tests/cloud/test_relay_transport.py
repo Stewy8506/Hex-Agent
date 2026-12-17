@@ -35,8 +35,8 @@ try:
     from websockets.asyncio.client import connect as raw_connect
     from websockets.exceptions import InvalidStatus
 except ImportError:
-    from websockets.legacy.client import connect as raw_connect
     from websockets.exceptions import InvalidStatusCode as InvalidStatus
+    from websockets.legacy.client import connect as raw_connect
 
 
 def _write_test_certificate(root: Path) -> tuple[Path, Path]:

@@ -8,12 +8,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
 from harness_core.client.acp import ACPServer, ACPSession
 from harness_core.client.acp_clarify import AcpClarifyBridge
 from harness_core.core.models import TaskSubmitRequest
-from harness_core.gateway import ToolGateway
 from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import ToolGateway
 
 
 class ClarifyCapture:

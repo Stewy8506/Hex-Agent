@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from harness_core.core.models import RiskClass, TaskSubmitRequest
-from harness_core.gateway import ToolGateway
 from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import ToolGateway
 
 
 def make_gateway(tmp_path: Path) -> tuple[LedgerStore, ToolGateway, str]:

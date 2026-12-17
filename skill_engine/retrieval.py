@@ -10,22 +10,23 @@ Implements HybridLearningRetriever according to:
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass, field
 import hashlib
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import sqlite3
 import threading
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Optional
 
-from harness_core.storage.db import LedgerStore
-from harness_core.graphify import ActiveGraphifyAdapter
 from harness_core.capabilities.search import sanitize_fts5_query
 from harness_core.cognition.skillspector import parse_skill_frontmatter
 from harness_core.cognition.soul import get_hex_home
+from harness_core.storage.db import LedgerStore
+
+from harness_core.graphify import ActiveGraphifyAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ class RetrievalMatch:
     content: str
     score: float
     match_type: str  # "lexical_fts5" | "ast_1hop" | "hybrid"
-    source_file: Optional[str] = None
+    source_file: str | None = None
     associated_symbols: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -64,10 +65,10 @@ class HybridLearningRetriever:
 
     def __init__(
         self,
-        ledger: Optional[LedgerStore] = None,
-        graphify: Optional[ActiveGraphifyAdapter] = None,
-        workspace_root: Optional[Path | str] = None,
-        global_home: Optional[Path | str] = None,
+        ledger: LedgerStore | None = None,
+        graphify: ActiveGraphifyAdapter | None = None,
+        workspace_root: Path | str | None = None,
+        global_home: Path | str | None = None,
     ) -> None:
         self.workspace_root = (
             Path(workspace_root).resolve()
@@ -83,7 +84,7 @@ class HybridLearningRetriever:
         self.graphify = graphify or ActiveGraphifyAdapter(workspace_root=self.workspace_root)
 
         self._lock = threading.RLock()
-        self._fts_conn: Optional[sqlite3.Connection] = None
+        self._fts_conn: sqlite3.Connection | None = None
         self._items_by_id: dict[str, dict[str, Any]] = {}
         self._initialized = False
 
@@ -352,7 +353,7 @@ class HybridLearningRetriever:
 
     def _resolve_ast_neighborhood(
         self,
-        target_file_or_symbol: Optional[str] = None,
+        target_file_or_symbol: str | None = None,
         query_text: str = "",
     ) -> tuple[set[str], set[str], set[str]]:
         """Identify (direct_targets, callers_1hop, callees_1hop) using ActiveGraphifyAdapter."""
@@ -420,7 +421,7 @@ class HybridLearningRetriever:
     def query(
         self,
         query_text: str,
-        target_file_or_symbol: Optional[str] = None,
+        target_file_or_symbol: str | None = None,
         limit: int = 10,
     ) -> list[RetrievalMatch]:
         """Query learned skills, lessons, and memories using hybrid BM25 + AST traversal."""
@@ -531,7 +532,7 @@ class HybridLearningRetriever:
     def find_skills_for_task(
         self,
         goal: str,
-        target_files: Optional[list[str]] = None,
+        target_files: list[str] | None = None,
         limit: int = 5,
     ) -> list[RetrievalMatch]:
         """Find relevant reusable skills for a task goal and target files."""

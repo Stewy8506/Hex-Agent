@@ -306,6 +306,7 @@ class TestConcurrentCancellation(unittest.TestCase):
 class TestStreamRetentionAndTerminalOrdering(unittest.TestCase):
     def test_streaming_does_not_retain_five_megabytes_of_chunks(self) -> None:
         import tracemalloc
+
         from harness_core.client.acp import ACPSession
 
         class StreamingOrchestrator(RecordingOrchestrator):

@@ -17,9 +17,10 @@ import shutil
 import subprocess
 import threading
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +177,7 @@ class BaseTTSProvider(ABC):
 
     def stop(self) -> None:
         """Terminate active speech playback if currently running."""
-        pass
+        return None
 
 
 class MacOSTTSProvider(BaseTTSProvider):

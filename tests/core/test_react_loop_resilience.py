@@ -7,16 +7,17 @@ from __future__ import annotations
 
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import MagicMock
 import urllib.error
+from pathlib import Path
+from unittest.mock import MagicMock
 
-from harness_core.gateway import RiskClass, ToolGateway, ToolSpec
+from harness_core.core.react_loop import ReActConfig, ReActLoop, ToolCallRequest
 from harness_core.providers.base import ProviderUnavailableError
 from harness_core.providers.cloud_provider import CloudModelProvider, CloudProviderType
-from harness_core.core.react_loop import ReActConfig, ReActLoop, ToolCallRequest
+
+from harness_core.gateway import RiskClass, ToolGateway, ToolSpec
 
 
 class TestReActLoopResilience(unittest.TestCase):

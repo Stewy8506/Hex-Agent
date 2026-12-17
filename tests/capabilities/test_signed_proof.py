@@ -13,20 +13,20 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
 from harness_core.capabilities.proof import (
     PROOF_LEAF_DOMAIN,
     PROOF_NODE_DOMAIN,
     PROOF_SIGNING_DOMAIN,
     SignedProofArtifact,
+    VerificationAndProofService,
     compute_proof_merkle_root,
     redact_proof_diff,
     sign_proof_artifact,
-    VerificationAndProofService,
 )
-from cloud.p2p_transport import PeerIdentity
 from harness_core.core.models import TaskSubmitRequest
 from harness_core.storage.db import LedgerStore
+
+from cloud.p2p_transport import PeerIdentity
 
 
 def canonical(value) -> bytes:

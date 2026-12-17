@@ -14,9 +14,6 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from harness_core.client.cli import build_parser, main
-from harness_core.client.doctor import HexDoctor
-from harness_core.client.tui import HexConsole, render_status_bar
 from harness_core.capabilities.voice import (
     BaseTTSProvider,
     LinuxTTSProvider,
@@ -32,6 +29,9 @@ from harness_core.capabilities.voice import (
     get_tts_provider,
     probe_audio_hardware,
 )
+from harness_core.client.cli import build_parser, main
+from harness_core.client.doctor import HexDoctor
+from harness_core.client.tui import HexConsole, render_status_bar
 
 
 class TestVoiceEngineCore(unittest.TestCase):

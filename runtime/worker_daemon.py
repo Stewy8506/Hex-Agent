@@ -24,13 +24,14 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
-from harness_core.storage.cow import get_default_snapshot_provider
-from harness_core.storage.db import ConcurrencyFenceError, LedgerStore
 from harness_core.core.models import TaskState, TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
+from harness_core.storage.cow import get_default_snapshot_provider
+from harness_core.storage.db import ConcurrencyFenceError, LedgerStore
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ def inspect_machine_profile(override_class: str | None = None) -> dict[str, Any]
             pass
     elif sys_name == "Linux":
         try:
-            with open("/proc/meminfo", "r", encoding="utf-8") as f:
+            with open("/proc/meminfo", encoding="utf-8") as f:
                 for line in f:
                     if line.startswith("MemTotal:"):
                         kb = int(line.split()[1])

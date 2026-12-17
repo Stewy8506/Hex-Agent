@@ -14,14 +14,16 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, Sequence
+from typing import Any, Protocol
 
-from harness_core.storage.cow import compute_workspace_diff
-from harness_core.gateway import redact_secrets
-from harness_core.core.models import TaskSubmitRequest
 from harness_core.capabilities.webhooks import _extract_approval_fields
+from harness_core.core.models import TaskSubmitRequest
+from harness_core.storage.cow import compute_workspace_diff
+
+from harness_core.gateway import redact_secrets
 
 logger = logging.getLogger("harness_core.gateways.telegram_bot")
 
@@ -399,7 +401,7 @@ class TelegramBotGateway:
             arg = text[len("/status"):].strip()
             if arg:
                 if not self.orchestrator:
-                    card = f"❌ Orchestrator not connected."
+                    card = "❌ Orchestrator not connected."
                     self.transport.call_api("sendMessage", {"chat_id": chat_id, "text": card})
                     return {"ok": False, "reason": "no_orchestrator", "text": card}
 

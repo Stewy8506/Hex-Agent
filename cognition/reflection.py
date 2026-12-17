@@ -8,14 +8,14 @@ into GUARDRAILS.md, and coordinates with MemoryLifecycleManager for hit-tracking
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass, field
 import hashlib
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import time
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -163,7 +163,7 @@ class ReflectionSynthesizer:
                         avoid_invariant = str(data.get("avoid_invariant") or "").strip()
                         if symptom and root_cause and verified_solution:
                             lesson_hash = hashlib.sha256(
-                                f"{task_id}:{symptom}:{verified_solution}".encode("utf-8")
+                                f"{task_id}:{symptom}:{verified_solution}".encode()
                             ).hexdigest()[:10]
                             return FrictionLesson(
                                 lesson_id=f"lesson_{lesson_hash}",
@@ -205,7 +205,7 @@ class ReflectionSynthesizer:
             avoid_invariant = f"- [AVOID] Avoid unverified edits in {', '.join(files or ['workspace'])}"
 
         lesson_hash = hashlib.sha256(
-            f"{task_id}:{symptom}:{verified_solution}".encode("utf-8")
+            f"{task_id}:{symptom}:{verified_solution}".encode()
         ).hexdigest()[:10]
 
         return FrictionLesson(

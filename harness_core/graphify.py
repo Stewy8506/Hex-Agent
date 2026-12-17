@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from harness_core.storage.cow import IGNORE_DIRS
+
 from .vendor_paths import get_graphify_dir
 
 # Wire directly to vendor/graphify upstream engine
@@ -1403,9 +1404,7 @@ class ActiveGraphifyAdapter:
 
             matched_syms: list[SymbolDef] = []
             for s in file_syms:
-                if s.name in inferred_symbols or s.qualified_name in inferred_symbols:
-                    matched_syms.append(s)
-                elif any(s.lineno - 2 <= ln <= s.end_lineno + 2 for ln in line_hints):
+                if s.name in inferred_symbols or s.qualified_name in inferred_symbols or any(s.lineno - 2 <= ln <= s.end_lineno + 2 for ln in line_hints):
                     matched_syms.append(s)
 
             # If no specific symbol matched, pick top connected symbols in this file
@@ -1795,7 +1794,7 @@ class ActiveGraphifyAdapter:
                         impacted_tests.add(pred)
 
                     for p2, _, e2_data in self.graph.in_edges(pred, data=True):
-                        if p2 == seed or p2 in seed_nodes or p2 == pred or p2 in hop1_map:
+                        if p2 in (seed, pred) or p2 in seed_nodes or p2 in hop1_map:
                             continue
                         rel2 = e2_data.get("relation") or ""
                         if rel2 == "defines":

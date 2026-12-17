@@ -24,8 +24,6 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from harness_core.client.cli import main
-from harness_core.storage.cow import compute_workspace_diff
-from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.client.tui import (
     ANSI_CYAN,
     ANSI_GREEN,
@@ -36,13 +34,14 @@ from harness_core.client.tui import (
     StreamingTokenRenderer,
     render_blast_radius_tree,
     render_hex_splash,
-    render_hex_splash,
     render_session_banner,
     render_side_by_side_diff,
     render_status_bar,
     render_unified_diff,
     strip_ansi,
 )
+from harness_core.core.orchestrator import HarnessOrchestrator
+from harness_core.storage.cow import compute_workspace_diff
 
 
 class TestDiffVisualizers(unittest.TestCase):
@@ -518,7 +517,7 @@ class TestDockedInputFrameAndGhostSuggestions(unittest.TestCase):
             self.assertEqual(len(strip_ansi(bot)), w)
 
     def test_console_suggestion_rotation(self):
-        from harness_core.client.tui import HexConsole, DEFAULT_PROMPT_SUGGESTIONS
+        from harness_core.client.tui import DEFAULT_PROMPT_SUGGESTIONS, HexConsole
         mock_orch = MagicMock()
         console = HexConsole(mock_orch, quiet=True)
         s1 = console._get_next_suggestion()

@@ -14,14 +14,15 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .base import (
     ModelProvider,
     ModelResponse,
     ModelUsage,
-    ProviderUnavailableError,
     ProviderCapabilities,
+    ProviderUnavailableError,
     sanitize_messages_secrets,
 )
 

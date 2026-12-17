@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from harness_core.client.cli import main as cli_main
+from harness_core.client.tui import HexConsole
 from harness_core.cognition.memory import (
     AMEMController,
     CuratedMemoryStore,
@@ -17,7 +18,6 @@ from harness_core.cognition.memory import (
     MemoryLifecycleManager,
     extract_wiki_tags,
 )
-from harness_core.client.tui import HexConsole
 
 
 class TestAMEMController(unittest.TestCase):

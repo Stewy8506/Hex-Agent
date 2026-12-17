@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import time
-import pytest
 
+import pytest
 from harness_core.cognition.repetition_sentry import (
     MIN_FRAGMENT_LENGTH,
     REPETITION_LOOP_INTERRUPTED,

@@ -13,6 +13,11 @@ import time
 import unittest
 from pathlib import Path
 
+from harness_core.capabilities.proof import sign_proof_artifact
+from harness_core.core.models import TaskSubmitRequest
+from harness_core.storage.cow import compute_tree_sha, export_delta_archive
+from harness_core.storage.db import LedgerStore
+
 from cloud.cognition_sync import CognitionSyncStore
 from cloud.p2p_transport import InMemoryNetwork, PeerIdentity
 from cloud.team_approval import (
@@ -24,18 +29,14 @@ from cloud.team_fastlane import TeamActivityStore, make_activity_event
 from cloud.team_mesh import (
     TeamMeshCoordinator,
     TurnCommitBundle,
-    sign_turn_commit,
     sign_turn_ack,
+    sign_turn_commit,
     verify_turn_ack,
 )
 from cloud.team_replication import TeamReplicationService
 from cloud.team_scope import TeamScopeAllocator
 from cloud.team_transport import TeamPeerLink, TeamTransportError, TeamTurnPublisher
 from cloud.updater import canonical_json_bytes, verify_signed_envelope
-from harness_core.capabilities.proof import sign_proof_artifact
-from harness_core.core.models import TaskSubmitRequest
-from harness_core.storage.cow import compute_tree_sha, export_delta_archive
-from harness_core.storage.db import LedgerStore
 
 
 class _ServerKey:

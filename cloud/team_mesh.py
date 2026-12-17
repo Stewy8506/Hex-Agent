@@ -6,8 +6,9 @@ import base64
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -43,7 +44,7 @@ class TurnCommitBundle:
         }
 
     @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> "TurnCommitBundle":
+    def from_dict(cls, payload: Mapping[str, Any]) -> TurnCommitBundle:
         fields = {
             "project_session_id": str,
             "host_epoch": int,
@@ -130,7 +131,7 @@ class SignedTurnCommitBundle:
         return {**self.signing_payload, "signature": self.signature}
 
     @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> "SignedTurnCommitBundle":
+    def from_dict(cls, payload: Mapping[str, Any]) -> SignedTurnCommitBundle:
         if set(payload) != {
             "bundle", "author_device_record_id", "signature", "protocol_version"
         }:

@@ -20,9 +20,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from harness_core.storage.cow import compute_workspace_diff
-from harness_core.core.models import TaskSubmitRequest
 from harness_core.capabilities.webhooks import _extract_approval_fields
+from harness_core.core.models import TaskSubmitRequest
+from harness_core.storage.cow import compute_workspace_diff
 
 logger = logging.getLogger("harness_core.gateways.discord_bot")
 

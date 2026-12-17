@@ -17,25 +17,23 @@ import shutil
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-
 from harness_core.client.cli import main as cli_main
+from harness_core.core.models import TaskSubmitRequest
+from harness_core.core.orchestrator import HarnessOrchestrator
+from harness_core.core.router import RouteDecision
+from harness_core.providers.base import ModelResponse, ModelUsage
+
 from harness_core.harness2_adapter import (
     LLMRouterProposer,
     OrchestratorBenchmarkAdapter,
     SweepEvaluationOutcome,
     run_orchestrator_sweep,
 )
-from harness_core.core.models import TaskSubmitRequest
-from harness_core.core.orchestrator import HarnessOrchestrator
-from harness_core.providers.base import ModelResponse, ModelUsage
-from harness_core.core.router import RouteDecision
-
-
-from contextlib import redirect_stdout
 
 
 class TestHarness2DeepIntegrations(unittest.TestCase):

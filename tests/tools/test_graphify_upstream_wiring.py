@@ -22,11 +22,12 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from harness_core.client.cli import main
+
 from harness_core.graphify import (
+    UPSTREAM_GRAPHIFY_AVAILABLE,
     ActiveGraphifyAdapter,
     GraphifyUpstreamRunner,
     SymbolDef,
-    UPSTREAM_GRAPHIFY_AVAILABLE,
 )
 
 

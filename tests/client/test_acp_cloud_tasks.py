@@ -14,7 +14,6 @@ from unittest.mock import Mock, patch
 
 from hex_cli.acp import ACPServer
 
-
 TASK_ROW = {
     "task_id": "tsk_abc123",
     "user_id": "usr_private",

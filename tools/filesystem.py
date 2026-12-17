@@ -224,7 +224,7 @@ class FileToolsMixin:
                         if b"\x00" in sample:
                             continue
 
-                    with open(fpath, "r", encoding="utf-8", errors="replace") as f:
+                    with open(fpath, encoding="utf-8", errors="replace") as f:
                         for l_idx, line in enumerate(f, 1):
                             matched = False
                             if use_regex:

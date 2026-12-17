@@ -94,9 +94,9 @@ def _is_blocked_env_key(key: str) -> bool:
 
 
 def build_minimal_skill_env(
-    base_env: Optional[dict[str, str]] = None,
-    env_vars: Optional[dict[str, str]] = None,
-    env_overrides: Optional[dict[str, str]] = None,
+    base_env: dict[str, str] | None = None,
+    env_vars: dict[str, str] | None = None,
+    env_overrides: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Builds a minimal allowlisted environment inheriting safe system variables and stripping all secrets."""
     source = base_env if base_env is not None else os.environ
@@ -127,9 +127,9 @@ class SkillVerificationHook:
     command: str
     timeout_seconds: float = 30.0
     must_pass: bool = True
-    ast_invariant: Optional[str] = None
-    test_filter: Optional[str] = None
-    env_vars: Optional[dict[str, str]] = None
+    ast_invariant: str | None = None
+    test_filter: str | None = None
+    env_vars: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -153,8 +153,8 @@ class SkillVerificationResult:
     stderr: str
     passed: bool
     duration_ms: float
-    error_message: Optional[str] = None
-    ast_invariant_passed: Optional[bool] = None
+    error_message: str | None = None
+    ast_invariant_passed: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -175,10 +175,10 @@ class SkillExecutionEngine:
 
     def __init__(
         self,
-        default_workspace_root: Optional[Path | str] = None,
+        default_workspace_root: Path | str | None = None,
         default_timeout: float = 30.0,
-        ledger: Optional[Any] = None,
-        scanner: Optional[Any] = None,
+        ledger: Any | None = None,
+        scanner: Any | None = None,
     ):
         self.default_workspace_root = (
             Path(default_workspace_root).resolve()
@@ -191,7 +191,7 @@ class SkillExecutionEngine:
 
     def extract_verification_hook(
         self, skill_path_or_text: Path | str
-    ) -> Optional[SkillVerificationHook]:
+    ) -> SkillVerificationHook | None:
         """Extract and normalize the verify: hook from SKILL.md frontmatter."""
         text: str = ""
         if isinstance(skill_path_or_text, (Path, str)):
@@ -279,14 +279,14 @@ class SkillExecutionEngine:
     def run_skill_verification(
         self,
         hook: SkillVerificationHook | str,
-        workspace_root: Optional[Path | str] = None,
+        workspace_root: Path | str | None = None,
         skill_name: str = "unknown",
-        env_overrides: Optional[dict[str, str]] = None,
-        sandbox: Optional[Any] = None,
-        skill_bundle_dir: Optional[Path | str] = None,
-        approved_sha256: Optional[str] = None,
-        ledger: Optional[Any] = None,
-        scanner: Optional[Any] = None,
+        env_overrides: dict[str, str] | None = None,
+        sandbox: Any | None = None,
+        skill_bundle_dir: Path | str | None = None,
+        approved_sha256: str | None = None,
+        ledger: Any | None = None,
+        scanner: Any | None = None,
     ) -> SkillVerificationResult:
         """Execute the verification hook command inside workspace_root with timeout protection and sandbox isolation."""
         if isinstance(hook, str):
@@ -303,7 +303,7 @@ class SkillExecutionEngine:
                 raise FileNotFoundError(f"Skill bundle directory does not exist: {bundle_p}")
             candidate_hash = compute_bundle_sha256(bundle_p)
 
-            expected_hash: Optional[str] = approved_sha256
+            expected_hash: str | None = approved_sha256
             active_ledger = ledger or self.ledger or getattr(scanner or self.scanner, "ledger", None)
             active_scanner = scanner or self.scanner
 
@@ -354,7 +354,7 @@ class SkillExecutionEngine:
         stdout_str = ""
         stderr_str = ""
         exit_code = 0
-        error_msg: Optional[str] = None
+        error_msg: str | None = None
 
         if sandbox is not None:
             if isinstance(cmd, list):
@@ -422,7 +422,7 @@ class SkillExecutionEngine:
 
         duration_ms = (time.perf_counter() - start_time) * 1000.0
 
-        ast_passed: Optional[bool] = None
+        ast_passed: bool | None = None
         if hook.ast_invariant and not timed_out:
             ast_ok, ast_detail = self.check_ast_invariant(ws, hook.ast_invariant)
             ast_passed = ast_ok
@@ -457,13 +457,13 @@ class SkillExecutionEngine:
 def assert_skill_regression_free(
     skill_dir_or_text: Path | str,
     workspace_root: Path | str,
-    env_overrides: Optional[dict[str, str]] = None,
-    sandbox: Optional[Any] = None,
-    skill_bundle_dir: Optional[Path | str] = None,
-    approved_sha256: Optional[str] = None,
-    ledger: Optional[Any] = None,
-    scanner: Optional[Any] = None,
-) -> Optional[SkillVerificationResult]:
+    env_overrides: dict[str, str] | None = None,
+    sandbox: Any | None = None,
+    skill_bundle_dir: Path | str | None = None,
+    approved_sha256: str | None = None,
+    ledger: Any | None = None,
+    scanner: Any | None = None,
+) -> SkillVerificationResult | None:
     """Execute deterministic verify: hook from a skill and assert regression-free status."""
     engine = SkillExecutionEngine(
         default_workspace_root=workspace_root, ledger=ledger, scanner=scanner

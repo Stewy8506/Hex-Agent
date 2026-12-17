@@ -16,9 +16,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from harness_core.capabilities.webhooks import WebhookNotifier
 from harness_core.core.models import TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
-from harness_core.capabilities.webhooks import WebhookNotifier
 
 try:  # POSIX advisory lock
     import fcntl
@@ -322,7 +322,7 @@ class TaskScheduler:
         if not self.storage_path.is_file():
             return []
         try:
-            with open(self.storage_path, "r", encoding="utf-8") as f:
+            with open(self.storage_path, encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, list):
                     return [ScheduledJob.from_dict(item) for item in data if isinstance(item, dict)]

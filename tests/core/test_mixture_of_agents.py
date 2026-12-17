@@ -5,9 +5,8 @@ from __future__ import annotations
 import threading
 import time
 from typing import Any
-import pytest
 
-from harness_core.core.models import TaskSubmitRequest
+import pytest
 from harness_core.core.moa import (
     MixtureOfAgents,
     MoAConfig,
@@ -15,8 +14,9 @@ from harness_core.core.moa import (
     ProposerConfig,
     ProposerOutput,
 )
-from harness_core.core.react_loop import ReActConfig, ReActLoop, ReActTurn
+from harness_core.core.models import TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
+from harness_core.core.react_loop import ReActConfig, ReActLoop, ReActTurn
 from harness_core.storage.db import LedgerStore
 
 
@@ -452,7 +452,7 @@ class TestMoARouteAndDeadlineContract:
 
     def test_orchestrator_routes_model_provider_temperature_and_tokens(self, tmp_path):
         from harness_core.core.router import TwoTierModelRouter
-        from harness_core.providers.base import ModelResponse, ModelUsage, ProviderUnavailableError, PolicyBlockedError
+        from harness_core.providers.base import ModelResponse, ModelUsage, PolicyBlockedError, ProviderUnavailableError
 
         calls = []
         barrier = threading.Barrier(2)

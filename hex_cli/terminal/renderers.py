@@ -374,7 +374,7 @@ def format_terminal_markdown(text: str, skin: TUISkin | None = None) -> str:
             content = bullet_match.group(2)
             content = re.sub(r"`([^`]+)`", f"{ANSI_CYAN}\\1{ANSI_RESET}", content)
             content = re.sub(r"\*\*([^*]+)\*\*", f"{ANSI_BOLD}\\1{ANSI_RESET}", content)
-            content = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", f"\033[3m\\1\033[0m", content)
+            content = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", "\033[3m\\1\033[0m", content)
             bullet_sym = colorize_rgb("•", fg=accent_c)
             out.append(f"{indent}  {bullet_sym} {content}")
             continue
@@ -387,7 +387,7 @@ def format_terminal_markdown(text: str, skin: TUISkin | None = None) -> str:
             content = num_match.group(3)
             content = re.sub(r"`([^`]+)`", f"{ANSI_CYAN}\\1{ANSI_RESET}", content)
             content = re.sub(r"\*\*([^*]+)\*\*", f"{ANSI_BOLD}\\1{ANSI_RESET}", content)
-            content = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", f"\033[3m\\1\033[0m", content)
+            content = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", "\033[3m\\1\033[0m", content)
             out.append(f"{indent}  {ANSI_BOLD}{num}.{ANSI_RESET} {content}")
             continue
 
@@ -395,7 +395,7 @@ def format_terminal_markdown(text: str, skin: TUISkin | None = None) -> str:
         l = line
         l = re.sub(r"`([^`]+)`", f"{ANSI_CYAN}\\1{ANSI_RESET}", l)
         l = re.sub(r"\*\*([^*]+)\*\*", f"{ANSI_BOLD}\\1{ANSI_RESET}", l)
-        l = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", f"\033[3m\\1\033[0m", l)
+        l = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", "\033[3m\\1\033[0m", l)
         out.append(l)
 
     return "\n".join(out)

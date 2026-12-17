@@ -9,7 +9,6 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-
 from harness_core.storage.vault_keychain import (
     SERVICE,
     KeychainUnavailable,

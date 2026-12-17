@@ -6,8 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cognition.prompt_builder import build_skills_index
 from harness_core.cognition.skillspector import SkillSpectorScanner
+
+from cognition.prompt_builder import build_skills_index
 from harness_core.extensions.lifecycle import (
     ExtensionActivationError,
     ExtensionConflictError,

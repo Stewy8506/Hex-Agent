@@ -15,29 +15,29 @@ import socket
 import time
 import urllib.error
 from unittest.mock import patch
-import pytest
 
+import harness_core.models.credential_pool as top_level_cp
+import pytest
+from harness_core.models import CredentialPool as ModelsCredentialPool
 from harness_core.models.credential_pool import (
-    CredentialPool,
-    CredentialEntry,
-    STATUS_OK,
-    STATUS_EXHAUSTED,
-    STATUS_DEAD,
-    STRATEGY_ROUND_ROBIN,
-    STRATEGY_LEAST_USED,
-    STRATEGY_FILL_FIRST,
     _ENDPOINT_BLACKHOLE_TTL_SECONDS,
-    _endpoint_host_key,
-    _note_endpoint_blackholed,
-    _endpoint_blackholed,
-    _is_connect_timeout,
-    _note_if_connect_timeout,
+    STATUS_DEAD,
+    STATUS_EXHAUSTED,
+    STATUS_OK,
+    STRATEGY_FILL_FIRST,
+    STRATEGY_LEAST_USED,
+    STRATEGY_ROUND_ROBIN,
+    CredentialEntry,
+    CredentialPool,
     _clear_endpoint_blackholes,
+    _endpoint_blackholed,
+    _endpoint_host_key,
     _get_blackholed_endpoints,
+    _is_connect_timeout,
+    _note_endpoint_blackholed,
+    _note_if_connect_timeout,
     check_endpoint_or_raise,
 )
-import harness_core.models.credential_pool as top_level_cp
-from harness_core.models import CredentialPool as ModelsCredentialPool
 
 
 @pytest.fixture(autouse=True)
@@ -379,11 +379,11 @@ def test_endpoint_blackhole_recording_and_ttl_expiry():
 
 def test_is_connect_timeout_detection():
     # Socket / OS timeouts
-    assert _is_connect_timeout(socket.timeout("timed out")) is True
+    assert _is_connect_timeout(TimeoutError("timed out")) is True
     assert _is_connect_timeout(TimeoutError("timed out")) is True
 
     # urllib wrapper
-    url_err_timeout = urllib.error.URLError(socket.timeout("timed out"))
+    url_err_timeout = urllib.error.URLError(TimeoutError("timed out"))
     assert _is_connect_timeout(url_err_timeout) is True
 
     # Exception naming

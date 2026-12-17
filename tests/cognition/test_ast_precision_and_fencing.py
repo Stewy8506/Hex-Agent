@@ -15,8 +15,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness_core.storage.db import LedgerStore
-from harness_core.gateway import ToolGateway
 from harness_core.cognition.memory import (
     ASTNodeMemory,
     ASTNodeMemoryStore,
@@ -25,6 +23,9 @@ from harness_core.cognition.memory import (
     is_fingerprint_stale,
     query_jit_memories_for_file,
 )
+from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import ToolGateway
 
 
 class TestASTSymbolPrecision(unittest.TestCase):

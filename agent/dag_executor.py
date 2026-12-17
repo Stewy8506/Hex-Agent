@@ -9,17 +9,19 @@ import os
 import re
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 from harness_core.cognition.soul import DEFAULT_SOUL_NAME
 from harness_core.core.models import PlanNode, TaskBudget, TaskState, select_runnable_step
-from harness_core.gateway import ApprovalRequiredInterrupt, PolicyBlockedError
 from harness_core.providers.base import BudgetExceededError
 from harness_core.storage.cow import PublicationConflictError
 from harness_core.storage.db import ConcurrencyFenceError
+
+from harness_core.gateway import ApprovalRequiredInterrupt, PolicyBlockedError
 
 from .history_window import _promotion_target_for, format_conversation_history
 

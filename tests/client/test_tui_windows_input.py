@@ -3,8 +3,8 @@ import os
 import queue
 import struct
 import subprocess
-import textwrap
 import sys
+import textwrap
 import threading
 import time
 from pathlib import Path
@@ -49,7 +49,7 @@ def test_windows_conpty_paste_and_native_input(tmp_path):
     env = dict(
         os.environ,
         HEX_PYTHON_BIN=str(missing_python),
-        PATH=str(Path(os.environ["SystemRoot"]) / "System32"),
+        PATH=str(Path(os.environ["SystemRoot"]) / "System32"),  # noqa: SIM112  (real Windows env casing)
     )
 
     class Key(ctypes.Structure):

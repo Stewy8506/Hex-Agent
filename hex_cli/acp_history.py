@@ -71,7 +71,7 @@ def _sanitize_provider_endpoint(value: object) -> str:
             text = urlunsplit((parsed.scheme, parsed.netloc.rsplit("@", 1)[-1], parsed.path, "", ""))
         else:
             text = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
-        parsed.port
+        _ = parsed.port  # raises ValueError on a malformed port
     except ValueError:
         return "[invalid endpoint]"
     return text or "[not set]"

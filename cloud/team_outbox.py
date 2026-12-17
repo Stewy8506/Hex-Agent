@@ -10,17 +10,18 @@ import json
 import os
 import tempfile
 import threading
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Mapping
+from typing import Any
 
 from harness_core.capabilities.proof import sign_proof_artifact
 from harness_core.storage.db import utcnow_iso
 
 from .team_mesh import (
     DEVICE_ID_PATTERN,
-    TurnCommitBundle,
     SignedTurnCommitBundle,
+    TurnCommitBundle,
     sign_turn_commit,
 )
 from .team_replication import team_payload_digest
@@ -53,7 +54,7 @@ class VerifiedTeamTurn:
         }
 
     @classmethod
-    def from_dict(cls, value: Mapping[str, Any]) -> "VerifiedTeamTurn":
+    def from_dict(cls, value: Mapping[str, Any]) -> VerifiedTeamTurn:
         if not isinstance(value, Mapping) or set(value) != {
             "task_id", "attempt_id", "workspace_dir", "base_snapshot_path", "proof"
         }:

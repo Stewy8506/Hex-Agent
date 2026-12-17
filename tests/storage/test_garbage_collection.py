@@ -23,15 +23,16 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from harness_core.client.cli import build_parser, main
-from harness_core.config_loader import load_retention_config
+from harness_core.core.models import TaskSubmitRequest
 from harness_core.storage.db import LedgerStore
 from harness_core.storage.gc import (
-    GCReport,
     GarbageCollector,
+    GCReport,
     format_bytes,
     parse_ttl_seconds,
 )
-from harness_core.core.models import TaskSubmitRequest
+
+from harness_core.config_loader import load_retention_config
 
 
 class TestGarbageCollection(unittest.TestCase):

@@ -10,12 +10,13 @@ from pathlib import Path
 
 import yaml
 
-from hex_cli.acp import ACPServer
 from capabilities.webhooks import (
     DEFAULT_NOTIFICATION_CATEGORIES,
     WebhookConfig,
     notification_categories,
 )
+from hex_cli.acp import ACPServer
+
 
 def _req(id_, method, params=None):
     return {"jsonrpc": "2.0", "id": id_, "method": method, "params": params or {}}

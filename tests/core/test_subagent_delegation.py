@@ -19,13 +19,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from harness_core.storage.cow import get_default_snapshot_provider
-from harness_core.storage.db import LedgerStore
-from harness_core.gateway import PolicyBlockedError, ToolGateway
 from harness_core.core.models import RiskClass
 from harness_core.core.subagent import (
-    MaxRecursionDepthExceededError,
     ROLE_ALLOWED_TOOLS,
+    MaxRecursionDepthExceededError,
     SubagentManager,
     SubagentNotFoundError,
     SubagentRecord,
@@ -35,6 +32,10 @@ from harness_core.core.subagent import (
     SubagentTimeoutError,
     normalize_role,
 )
+from harness_core.storage.cow import get_default_snapshot_provider
+from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import PolicyBlockedError, ToolGateway
 
 
 class TestSubagentDelegation(unittest.TestCase):

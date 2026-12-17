@@ -3,12 +3,12 @@ import unittest
 from pathlib import Path
 
 from harness_core.cognition.soul import (
+    _LEGACY_TEMPLATE_SOULS,
     DEFAULT_SOUL_MD,
     DEFAULT_SOUL_NAME,
     DEFAULT_USER_MD,
     MAX_SOUL_CHARS,
     SoulManager,
-    _LEGACY_TEMPLATE_SOULS,
     normalize_soul,
 )
 

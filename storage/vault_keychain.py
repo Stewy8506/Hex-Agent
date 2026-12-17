@@ -112,7 +112,7 @@ def store_secret(service: str, account: str, secret: str) -> None:
         raise KeychainUnavailable("OS keychain did not return the secret it was given")
 
 
-def get_secret(service: str, account: str) -> Optional[str]:
+def get_secret(service: str, account: str) -> str | None:
     """Retrieve secret from OS Keychain, returning None if missing or unavailable."""
     try:
         backend = os_keyring()
@@ -188,8 +188,8 @@ def _is_secret_key(key: str) -> bool:
 
 
 def migrate_plaintext_credentials(
-    config_path: Optional[Path] = None,
-    credentials_path: Optional[Path] = None,
+    config_path: Path | None = None,
+    credentials_path: Path | None = None,
 ) -> dict[str, str]:
     """Scan configuration and env files for plaintext secrets and migrate to OS Keychain.
 

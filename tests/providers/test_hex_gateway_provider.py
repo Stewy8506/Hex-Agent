@@ -9,7 +9,6 @@ from unittest.mock import patch
 from harness_core.providers.base import ProviderUnavailableError
 from harness_core.providers.hex_gateway_provider import HexGatewayProvider
 
-
 RESPONSE = json.dumps({
     "model": "hex-gateway-v1",
     "choices": [{"message": {"content": "gateway answer"}, "finish_reason": "stop"}],

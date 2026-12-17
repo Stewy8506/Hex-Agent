@@ -6,21 +6,21 @@ and HexConsole /lease slash command.
 
 from __future__ import annotations
 
-from contextlib import closing
 import os
-from pathlib import Path
 import tempfile
 import time
+from contextlib import closing
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-
-from harness_core.core.approval_lease import ApprovalLease, ApprovalLeaseManager
-from harness_core.storage.db import LedgerStore
-from harness_core.core.react_loop import ReActLoop, ToolCallRequest, ToolCallResult
-from harness_core.gateway import ToolGateway, ToolSpec, RiskClass, PolicyDecisionType
 from harness_core.client.tui import HexConsole
+from harness_core.core.approval_lease import ApprovalLease, ApprovalLeaseManager
+from harness_core.core.react_loop import ReActLoop, ToolCallRequest, ToolCallResult
+from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import PolicyDecisionType, RiskClass, ToolGateway, ToolSpec
 
 
 def test_approval_lease_dataclass_defaults_and_validation() -> None:

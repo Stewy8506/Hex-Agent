@@ -1,15 +1,14 @@
 """Unit tests for Continuous Multi-Turn ReAct Tool Loop (Phase 24-01 & 24-02)."""
 
 import asyncio
-from pathlib import Path
 import tempfile
-from typing import Any
 import unittest
+from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from harness_core.client.cli import main as cli_main
-from harness_core.storage.db import LedgerStore
-from harness_core.gateway import RiskClass, ToolGateway, ToolSpec
+from harness_core.client.tui import HexConsole
 from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.core.react_loop import (
     ReActConfig,
@@ -19,7 +18,9 @@ from harness_core.core.react_loop import (
     ToolCallRequest,
     ToolCallResult,
 )
-from harness_core.client.tui import HexConsole
+from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import RiskClass, ToolGateway, ToolSpec
 
 
 class TestReActDataStructures(unittest.TestCase):

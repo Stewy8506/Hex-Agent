@@ -6,32 +6,39 @@ TelegramBotGateway / DiscordBotGateway integration, and ToolGateway remote appro
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import tempfile
 import threading
 import time
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-
-from harness_core.capabilities.gateways.reaction_listener import (
-    ApprovalRequest,
-    ApprovalDecision,
-    MobileApprovalBridge,
-)
-from harness_core.capabilities.gateways.telegram_bot import (
-    TelegramBotGateway,
-    TelegramConfig,
-    MockTelegramTransport,
-)
 from harness_core.capabilities.gateways.discord_bot import (
     DiscordBotGateway,
     DiscordConfig,
     MockDiscordTransport,
 )
+from harness_core.capabilities.gateways.reaction_listener import (
+    ApprovalDecision,
+    ApprovalRequest,
+    MobileApprovalBridge,
+)
+from harness_core.capabilities.gateways.telegram_bot import (
+    MockTelegramTransport,
+    TelegramBotGateway,
+    TelegramConfig,
+)
 from harness_core.storage.db import LedgerStore
-from harness_core.gateway import ToolGateway, ToolSpec, RiskClass, PolicyDecisionType, PolicyBlockedError, ApprovalRequiredInterrupt
+
+from harness_core.gateway import (
+    ApprovalRequiredInterrupt,
+    PolicyBlockedError,
+    PolicyDecisionType,
+    RiskClass,
+    ToolGateway,
+    ToolSpec,
+)
 
 
 def test_approval_request_and_decision_models() -> None:

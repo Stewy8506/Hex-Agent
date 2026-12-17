@@ -12,15 +12,15 @@ from __future__ import annotations
 
 import io
 import os
-from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
-
-from tests import REPO_ROOT
+from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+
+from tests import REPO_ROOT
 
 EXPECTED_TABLES = {
     "tasks",

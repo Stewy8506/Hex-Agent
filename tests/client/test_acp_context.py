@@ -16,9 +16,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from harness_core.client.acp import ACPSession, ACPServer, SQLiteHistory, build_conversation_history
-from harness_core.client.acp_approval import AcpApprovalBridge
 from harness_core.capabilities.gateways.reaction_listener import ApprovalRequest
+from harness_core.client.acp import ACPServer, ACPSession, SQLiteHistory, build_conversation_history
+from harness_core.client.acp_approval import AcpApprovalBridge
 from harness_core.core.orchestrator import format_conversation_history
 
 

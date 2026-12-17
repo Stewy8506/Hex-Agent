@@ -10,13 +10,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from harness_core.client.cli import main as cli_main
 from harness_core.capabilities.git_autopilot import MockGitHubTransport
 from harness_core.capabilities.github_action import (
     GitHubActionConfig,
     GitHubActionRunner,
     TriggerMatch,
 )
+from harness_core.client.cli import main as cli_main
 
 
 class TestGitHubActionConfig(unittest.TestCase):

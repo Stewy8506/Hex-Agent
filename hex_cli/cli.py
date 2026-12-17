@@ -1537,9 +1537,9 @@ def _main_impl(argv: list[str] | None = None, *, process_handoff: bool = False) 
         if args.json:
             print(json.dumps(res.to_dict(), indent=2, default=str))
         else:
-            print(f"\n=======================================================")
+            print("\n=======================================================")
             print(f" Google Research Harness² Sweep Evaluation: {args.task_id}")
-            print(f"=======================================================")
+            print("=======================================================")
             print(f" Mode:           {res.mode.upper()}")
             print(f" Substrate:      {adapter.substrate.surface().name}")
             print(f" Task ID:        {res.task_id}")
@@ -1555,9 +1555,9 @@ def _main_impl(argv: list[str] | None = None, *, process_handoff: bool = False) 
             print(f" Fallbacks:      {len(res.fell_back)}")
             print(f" Total Rollouts: {len(res.rollouts)}")
             if res.report_text:
-                print(f"-------------------------------------------------------")
+                print("-------------------------------------------------------")
                 print(res.report_text)
-            print(f"=======================================================\n")
+            print("=======================================================\n")
         return 0 if res.ok else 1
 
     if args.cmd == "eval":
@@ -1853,7 +1853,7 @@ def _main_impl(argv: list[str] | None = None, *, process_handoff: bool = False) 
                 verify_info = res.frontmatter.get("verify")
                 verify_cmd = verify_info.get("command") if isinstance(verify_info, dict) else (verify_info or "None")
 
-                print(f"\nSkill Compilation Complete")
+                print("\nSkill Compilation Complete")
                 print(f"  Name:         {res.name}")
                 print(f"  Description:  {res.description}")
                 print(f"  Scope:        {scope}")
@@ -1863,9 +1863,9 @@ def _main_impl(argv: list[str] | None = None, *, process_handoff: bool = False) 
                 if res.quarantined:
                     print(f"  ⚠️ Quarantined: {res.quarantine_path}")
                 elif args.dry_run:
-                    print(f"  [DRY-RUN] No files were written to disk.")
+                    print("  [DRY-RUN] No files were written to disk.")
                 else:
-                    print(f"  ✓ Active and registered.")
+                    print("  ✓ Active and registered.")
                 print()
             return 0
         except SkillSecurityViolationError as exc:
@@ -2004,7 +2004,7 @@ def _main_impl(argv: list[str] | None = None, *, process_handoff: bool = False) 
             workspace_root=ws_dir,
             quick=getattr(args, "quick", False),
         )
-        print(f"Backup created successfully:")
+        print("Backup created successfully:")
         print(f"  Path:     {res['backup_path']}")
         print(f"  Files:    {res['files_archived']}")
         print(f"  Size:     {res['size_bytes']:,} bytes")
@@ -2161,7 +2161,7 @@ def _main_impl(argv: list[str] | None = None, *, process_handoff: bool = False) 
                 print(header)
                 print("-" * len(header))
                 for item in status_list:
-                    badge = f"\033[32m[INSTALLED]\033[0m" if item["status"] == "INSTALLED" else "\033[90m[NOT FOUND]\033[0m"
+                    badge = "\033[32m[INSTALLED]\033[0m" if item["status"] == "INSTALLED" else "\033[90m[NOT FOUND]\033[0m"
                     exts = ", ".join(item["extensions"])
                     det = " *" if item["detected_in_workspace"] else ""
                     print(f"{item['language'] + det:<12} {item['server']:<26} {badge:<23} {exts}")

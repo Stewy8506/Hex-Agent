@@ -806,7 +806,7 @@ def _bundle_hash(files: list[tuple[str, bytes, bool]]) -> str:
     def visit(directory: str) -> None:
         for filename, content in sorted(by_parent.get(directory, [])):
             relative = f"{directory}/{filename}" if directory else filename
-            digest.update(f"FILE:{relative}:".encode("utf-8"))
+            digest.update(f"FILE:{relative}:".encode())
             digest.update(content)
             digest.update(b"\n")
         for child in sorted(child_directories.get(directory, set())):

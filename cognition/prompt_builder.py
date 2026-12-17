@@ -63,7 +63,7 @@ _INJECTION_PATTERNS = [
 ]
 
 
-def scan_for_threats(content: str) -> List[str]:
+def scan_for_threats(content: str) -> list[str]:
     """Scan content for heuristic prompt injection and exfiltration patterns."""
     findings = []
     for threat_name, pattern in _INJECTION_PATTERNS:
@@ -96,7 +96,7 @@ def scan_context_content(content: str, filename: str, *, user_authored: bool = F
 
 
 # Punchy 3-4 line behavioral constraints for Slot #2
-MODE_MODULATORS: Dict[str, str] = {
+MODE_MODULATORS: dict[str, str] = {
     "plan": (
         "[Mode: ARCHITECT]\n"
         "- Inquisitive and trade-off focused; surface ambiguities and edge cases early using clarify.\n"
@@ -137,7 +137,7 @@ PARALLEL_TOOL_CALL_GUIDANCE: str = (
     "Serialize calls only when a later call depends on an earlier call's output."
 )
 
-PLATFORM_HINTS: Dict[str, str] = {
+PLATFORM_HINTS: dict[str, str] = {
     "tui": "Surface: HEX TUI. Markdown renders cleanly; deliver local files by stating their path.",
     "cli": "Surface: Plain CLI terminal. Prefer concise plain text or minimal markdown; state file paths directly.",
     "acp": "Surface: Editor ACP integration. Keep responses concise, code-focused, and cite exact file paths/symbols.",
@@ -168,9 +168,9 @@ def build_tools_summary(max_tools: int = 35) -> str:
 
 def build_skills_index(
     workspace_root: Path,
-    global_home: Optional[Path] = None,
+    global_home: Path | None = None,
     max_skills: int = 60,
-    extension_roots: Optional[list[Path]] = None,
+    extension_roots: list[Path] | None = None,
 ) -> str:
     """Build a compact <available_skills> index scanning repo, built-in, and global skills."""
     home = Path(global_home).resolve() if global_home else get_hex_home().resolve()
@@ -183,7 +183,7 @@ def build_skills_index(
         *(extension_roots or []),
     ]
 
-    discovered: Dict[str, str] = {}
+    discovered: dict[str, str] = {}
     for root in search_roots:
         if not root.is_dir():
             continue
@@ -224,7 +224,7 @@ def build_skills_index(
 class PromptBuilder:
     """Assembles the 5-slot system prompt for HEX with prefix-cache stability."""
 
-    def __init__(self, soul_manager: Optional[SoulManager] = None, extension_manager: Any | None = None):
+    def __init__(self, soul_manager: SoulManager | None = None, extension_manager: Any | None = None):
         self.soul_manager = soul_manager or SoulManager()
         self.extension_manager = extension_manager
 
@@ -238,12 +238,12 @@ class PromptBuilder:
     def build_system_prompt(
         self,
         *,
-        workspace_root: Optional[Path | str] = None,
+        workspace_root: Path | str | None = None,
         mode: str = "agent",
         extra_rules: str = "",
         curated_memory: str = "",
-        custom_env_context: Optional[str] = None,
-        session_id: Optional[str] = None,
+        custom_env_context: str | None = None,
+        session_id: str | None = None,
         surface: str = "tui",
         include_tools: bool = True,
         include_skills: bool = True,
@@ -259,7 +259,7 @@ class PromptBuilder:
         invalidate the cached stable prefix — B63).
         """
         ws = Path(workspace_root).resolve() if workspace_root else Path.cwd()
-        slots: List[str] = []
+        slots: list[str] = []
 
         # --- Slot #1: SOUL.md Identity ---
         raw_soul, resolved_scope = self.soul_manager.resolve_soul(workspace_root=ws)

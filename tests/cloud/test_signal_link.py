@@ -27,7 +27,7 @@ class FakeSocket:
         self._index = 0
         self._lock = threading.Lock()
 
-    def __iter__(self) -> "FakeSocket":
+    def __iter__(self) -> FakeSocket:
         return self
 
     def __next__(self) -> str:

@@ -28,8 +28,9 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
 import uuid
+from collections.abc import Callable
+from typing import Any, Dict, List, Optional, Tuple
 
 from harness_core.runtime.windows_job import close_windows_process, spawn_windows_process
 
@@ -368,12 +369,12 @@ class CodeKernel:
         owner: str = "default",
         cwd: str | None = None,
         kernel_id: str | None = None,
-        registry: "KernelRegistry" | None = None,
+        registry: KernelRegistry | None = None,
     ) -> None:
         self.kernel_id: str = kernel_id or uuid.uuid4().hex
         self.owner: str = owner
         self.cwd: str = cwd or os.getcwd()
-        self.registry: "KernelRegistry" | None = registry
+        self.registry: KernelRegistry | None = registry
         self.tmpdir: str = ""
         self.sentinel: str = ""
         self.proc: subprocess.Popen | None = None

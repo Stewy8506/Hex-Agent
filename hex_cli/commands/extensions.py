@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from harness_core.cognition.skillspector import SkillSpectorScanner
+
 from harness_core.extensions.lifecycle import ExtensionError, ExtensionManager
 from harness_core.extensions.manifest import ExtensionManifestError
 from harness_core.extensions.marketplace import OFFICIAL_REGISTRY_URL, MarketplaceError

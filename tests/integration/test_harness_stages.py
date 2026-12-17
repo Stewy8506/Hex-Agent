@@ -22,12 +22,12 @@ import time
 import unittest
 from pathlib import Path
 
-from tests import REPO_ROOT
-
-from harness_core.storage.db import ConcurrencyFenceError
+from harness_core.client.server import HarnessAPIApp
 from harness_core.core.models import TaskState, TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
-from harness_core.client.server import HarnessAPIApp
+from harness_core.storage.db import ConcurrencyFenceError
+
+from tests import REPO_ROOT
 
 
 class TestAutonomousHarnessStages(unittest.TestCase):

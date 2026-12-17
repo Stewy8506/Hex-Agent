@@ -20,7 +20,7 @@ from cloud.p2p_transport import (
 )
 from cloud.relay_transport import RelayPeerServer
 from cloud.signaling import P2PSignalingClient
-from cloud.transport_broker import NegotiationError, TransportBroker, _PROTOCOL
+from cloud.transport_broker import _PROTOCOL, NegotiationError, TransportBroker
 
 
 def _identity(device_id: str) -> tuple[PeerIdentity, str]:

@@ -2,10 +2,10 @@
 
 from .graphify import (
     ActiveGraphifyAdapter,
-    SymbolDef,
     GraphifyUpstreamRunner,
-    get_god_nodes,
+    SymbolDef,
     detect_languages_in_workspace,
+    get_god_nodes,
 )
 
 __all__ = [

@@ -255,7 +255,7 @@ class ManagerUpdateConfigTests(unittest.TestCase):
     def setUp(self) -> None:
         cloud_flags.reset_for_tests()
         self.addCleanup(cloud_flags.reset_for_tests)
-        from cloud.session import SESSION_ACCOUNT, KEYCHAIN_SERVICE, CloudAccountManager, MemorySecretStore
+        from cloud.session import KEYCHAIN_SERVICE, SESSION_ACCOUNT, CloudAccountManager, MemorySecretStore
 
         self._cloud_session = __import__("cloud.session", fromlist=["CloudAccountManager"])
         self.store = MemorySecretStore()
@@ -274,7 +274,7 @@ class ManagerUpdateConfigTests(unittest.TestCase):
         )
 
         class FakeAuthClient:
-            instances: list["FakeAuthClient"] = []
+            instances: list[FakeAuthClient] = []
 
             def __init__(self, base_url: str) -> None:
                 self.base_url = base_url

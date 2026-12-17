@@ -55,7 +55,7 @@ class HardwareProfile:
                 pass
         elif os_name == "Linux":
             try:
-                with open("/proc/meminfo", "r") as f:
+                with open("/proc/meminfo") as f:
                     for line in f:
                         if line.startswith("MemTotal:"):
                             parts = line.split()

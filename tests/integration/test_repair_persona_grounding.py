@@ -32,7 +32,6 @@ from harness_core.cognition.memory import CuratedMemoryStore, MemorySnapshot
 from harness_core.core.models import TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
 
-
 PERSONA_TOKEN = "ATLAS"
 MEMORY_TOKEN = "MIGRATION_RULE_42"
 

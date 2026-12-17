@@ -7,10 +7,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from harness_core.config_loader import parse_config_yaml
 from harness_core.core.models import PolicyDecisionType
-from harness_core.gateway import ToolGateway
 from harness_core.storage.db import LedgerStore
+
+from harness_core.config_loader import parse_config_yaml
+from harness_core.gateway import ToolGateway
 from hex_cli.acp import ACPServer
 
 

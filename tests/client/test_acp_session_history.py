@@ -11,8 +11,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from harness_core.client.acp import ACPServer, ACPSession, SQLiteHistory
 
-from harness_core.client.acp import ACPSession, ACPServer, SQLiteHistory
 from tests.client.test_acp_session_lifecycle import RecordingOrchestrator
 from tests.client.test_acp_tool_failure_and_subagents import FakeSubagentManager, running_record
 

@@ -23,11 +23,12 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from harness_core.capabilities.recipes import Recipe, detect_recipe
 from harness_core.client.cli import main as cli_main
 from harness_core.client.doctor import DoctorCheckResult, DoctorReport, HexDoctor
+
 from harness_core.gateway import ToolGateway
 from harness_core.graphify import ActiveGraphifyAdapter, SymbolDef
-from harness_core.capabilities.recipes import Recipe, detect_recipe
 
 
 class TestHexDoctor(unittest.TestCase):
@@ -167,6 +168,7 @@ class TestHexDoctor(unittest.TestCase):
 
     def test_credentials_are_presence_only_and_bundle_is_deterministic(self) -> None:
         import zipfile
+
         from harness_core.client.doctor import build_diagnostic_bundle, validate_diagnostic_archive
 
         secret = "sk-doctor-test-secret-1234567890"
@@ -202,6 +204,7 @@ class TestHexDoctor(unittest.TestCase):
 
     def test_bundle_rejects_secret_filenames_and_secret_bytes(self) -> None:
         import zipfile
+
         from harness_core.client.doctor import DiagnosticBundleError, validate_diagnostic_archive
 
         secret = "sk-archive-test-secret-1234567890"

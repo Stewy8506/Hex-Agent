@@ -6,15 +6,16 @@ import logging
 import re
 import sys
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 from harness_core.cognition.context_compressor import CHARS_PER_TOKEN, elide_middle, estimate_messages_tokens
 from harness_core.cognition.plan_prompt import build_plan_turn_directive
-from harness_core.core.models import PLAN_MODE_ALLOWED_TOOLS, TaskState, TaskSubmitRequest, normalize_task_mode
 from harness_core.core.moa import ProposerConfig
+from harness_core.core.models import PLAN_MODE_ALLOWED_TOOLS, TaskState, TaskSubmitRequest, normalize_task_mode
 from harness_core.core.react_loop import ReActConfig, ReActLoop, ReActSessionResult
 from harness_core.providers.base import BudgetExceededError
 
@@ -33,7 +34,7 @@ def _resolve_react_loop_cls() -> type[ReActLoop]:
     for mod_name in ("harness_core.core.orchestrator", "agent.orchestrator"):
         mod = sys.modules.get(mod_name)
         if mod is not None and hasattr(mod, "ReActLoop"):
-            return getattr(mod, "ReActLoop")
+            return mod.ReActLoop
     return ReActLoop
 
 

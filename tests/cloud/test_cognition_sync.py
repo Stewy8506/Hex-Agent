@@ -13,9 +13,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from harness_core.storage.db import LedgerStore
+
 from cloud.cognition_sync import CognitionSyncStore, _bundle_hash
 from cloud.sync_contract import canonical_json_bytes
-from harness_core.storage.db import LedgerStore
 
 
 class CognitionSyncTests(unittest.TestCase):

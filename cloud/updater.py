@@ -14,8 +14,9 @@ import json
 import math
 import re
 import time
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -99,7 +100,7 @@ class ServerKeyring:
         document: Mapping[str, Any],
         *,
         now: float | None = None,
-    ) -> "ServerKeyring":
+    ) -> ServerKeyring:
         required = {"algorithm", "public_key", "key_id"}
         if not isinstance(document, Mapping) or set(document) not in (
             required, required | {"previous_keys"}
@@ -158,7 +159,7 @@ class ServerKeyring:
     @classmethod
     def from_state(
         cls, state: Mapping[str, Any], *, now: float | None = None
-    ) -> "ServerKeyring":
+    ) -> ServerKeyring:
         if not isinstance(state, Mapping) or set(state) != {
             "version", "current_key_hex", "current_key_id",
             "previous_keys", "previous_key_expiries",

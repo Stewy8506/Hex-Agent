@@ -20,14 +20,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from harness_core.core.models import PlanNode, TaskState, TaskSubmitRequest
+from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.gateways.telegram_bot import (
     HttpTelegramTransport,
     MockTelegramTransport,
     TelegramBotGateway,
     TelegramConfig,
 )
-from harness_core.core.models import PlanNode, TaskState, TaskSubmitRequest
-from harness_core.core.orchestrator import HarnessOrchestrator
 
 
 class TestTelegramConfigAndWhitelisting(unittest.TestCase):

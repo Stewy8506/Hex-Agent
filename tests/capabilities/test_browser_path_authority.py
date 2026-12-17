@@ -13,8 +13,9 @@ import unittest
 from pathlib import Path
 
 from harness_core.capabilities.browser import BrowserManager
-from harness_core.gateway import PolicyBlockedError, ToolGateway
 from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import PolicyBlockedError, ToolGateway
 
 PAGE = "<html><head><title>Contained Page</title></head><body><p>inside</p></body></html>"
 

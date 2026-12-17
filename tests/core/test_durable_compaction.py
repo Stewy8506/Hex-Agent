@@ -19,12 +19,11 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from harness_core.cognition.context_compressor import CompactionConfig, ContextCompactor
 from harness_core.core.models import TaskState, TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.core.react_loop import ReActConfig, ReActLoop
-from harness_core.cognition.context_compressor import CompactionConfig, ContextCompactor
 from harness_core.storage.db import LedgerStore
-
 
 CHECKPOINT_TYPE = "compaction_checkpoint"
 SUMMARY_MARKER = "Investigated"

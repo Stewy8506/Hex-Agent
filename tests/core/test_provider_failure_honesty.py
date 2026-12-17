@@ -20,6 +20,7 @@ from harness_core.core.orchestrator import (
     _goal_requires_action,
     _observation_indicates_failure,
 )
+
 from harness_core.gateway import RiskClass, ToolSpec
 
 

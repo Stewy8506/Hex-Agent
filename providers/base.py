@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
+import uuid
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from typing import Any
-import uuid
 
 
 def _sanitize_value_strings(

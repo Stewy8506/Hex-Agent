@@ -13,7 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from harness_core.providers.registry import list_providers
-from hex_cli.acp import ACPServer, PROVIDER_CREDENTIAL_MAX_LENGTH
+
+from hex_cli.acp import PROVIDER_CREDENTIAL_MAX_LENGTH, ACPServer
 
 
 def _req(id_, method, params=None):

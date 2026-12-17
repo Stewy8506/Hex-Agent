@@ -15,10 +15,10 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-
 from harness_core.client.acp import ACPServer
 from harness_core.core.models import RiskClass, TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
+
 from harness_core.gateway import PolicyBlockedError, ToolSpec
 
 

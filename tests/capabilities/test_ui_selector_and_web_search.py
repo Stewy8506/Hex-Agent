@@ -9,6 +9,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from harness_core.capabilities.web_search import (
+    execute_web_search,
+)
+from harness_core.client.ui_selector import (
+    SelectorCancelledError,
+    prompt_secret,
+    select_multiple,
+    select_option,
+)
+
 from harness_core.config_loader import (
     has_active_credentials,
     load_hex_environment,
@@ -16,15 +26,6 @@ from harness_core.config_loader import (
     parse_env_file,
 )
 from harness_core.gateway import RiskClass, ToolGateway
-from harness_core.client.ui_selector import (
-    SelectorCancelledError,
-    prompt_secret,
-    select_multiple,
-    select_option,
-)
-from harness_core.capabilities.web_search import (
-    execute_web_search,
-)
 
 
 class TestUISelector(unittest.TestCase):

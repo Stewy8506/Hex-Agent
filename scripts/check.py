@@ -195,7 +195,7 @@ def run_ruff(repo_root: Path, *, require: bool = False) -> tuple[int, str]:
     if not ruff_bin:
         return (1 if require else 0), "ruff not installed; skipped ruff pass"
     proc = subprocess.run(
-        [ruff_bin, "check", "--select", "E722,S113", "."],
+        [ruff_bin, "check", "."],
         cwd=str(repo_root),
         capture_output=True,
         text=True,

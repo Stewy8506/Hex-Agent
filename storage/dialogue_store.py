@@ -13,11 +13,12 @@ from pathlib import Path
 from typing import Any
 
 from harness_core.core.models import (
-    TaskState,
     VALID_TRANSITIONS,
+    TaskState,
     normalize_task_mode,
     utcnow_iso,
 )
+
 from .schema import (
     ChainIntegrityReport,
     ClaimTransactionError,

@@ -33,9 +33,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from harness_core.gateway import redact_secrets
 
@@ -55,7 +56,6 @@ from .base import (
     normalize_tool_definitions,
     sanitize_messages_secrets,
 )
-
 
 ANTIGRAVITY_PROD_ENDPOINT = "https://cloudcode-pa.googleapis.com"
 ANTIGRAVITY_DAILY_ENDPOINT = "https://daily-cloudcode-pa.googleapis.com"

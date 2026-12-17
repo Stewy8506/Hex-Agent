@@ -10,13 +10,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from harness_core.config_loader import (
-    _MODEL_SELECTION_ENV_KEYS,
-    load_hex_environment,
-    load_reasoning_effort,
-)
 from harness_core.client.onboard import update_config_yaml_model
-from harness_core.providers.cloud_provider import CloudModelProvider, CloudProviderType
+from harness_core.client.tui import HexConsole
 from harness_core.core.reasoning_effort import (
     ANTHROPIC_EFFORTS,
     DEEPSEEK_EFFORTS,
@@ -31,7 +26,13 @@ from harness_core.core.reasoning_effort import (
     resolve_reasoning_effort,
 )
 from harness_core.core.router import TwoTierModelRouter
-from harness_core.client.tui import HexConsole
+from harness_core.providers.cloud_provider import CloudModelProvider, CloudProviderType
+
+from harness_core.config_loader import (
+    _MODEL_SELECTION_ENV_KEYS,
+    load_hex_environment,
+    load_reasoning_effort,
+)
 
 
 class TestReasoningEffortLadderAndVocabularies(unittest.TestCase):

@@ -25,6 +25,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from harness_core.client.tui import HexConsole
+from harness_core.core.models import PolicyDecisionType, RiskClass
+from harness_core.core.orchestrator import HarnessOrchestrator
+from harness_core.core.react_loop import ReActConfig, ReActLoop, ToolCallRequest
 from harness_core.runtime.code_kernel import (
     CodeKernel,
     KernelRegistry,
@@ -32,16 +36,13 @@ from harness_core.runtime.code_kernel import (
     reset_kernel_registry,
 )
 from harness_core.storage.db import LedgerStore
+
 from harness_core.gateway import (
     TOOL_DEFINITIONS,
     PolicyBlockedError,
     ToolGateway,
     redact_secrets,
 )
-from harness_core.core.models import PolicyDecisionType, RiskClass
-from harness_core.core.orchestrator import HarnessOrchestrator
-from harness_core.core.react_loop import ReActConfig, ReActLoop, ToolCallRequest
-from harness_core.client.tui import HexConsole
 
 
 class TestToolGatewayCodeKernel(unittest.TestCase):

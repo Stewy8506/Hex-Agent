@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Callable, Mapping, Awaitable
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
 
 _MAX_HELLO_BYTES = 1024 * 1024
 

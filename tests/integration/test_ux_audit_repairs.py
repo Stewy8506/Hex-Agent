@@ -9,14 +9,15 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from harness_core.config_loader import load_hex_environment, parse_config_yaml
-from harness_core.storage.db import LedgerStore
-from harness_core.core.models import TaskSubmitRequest
 from harness_core.client.onboard import HardwareProfile
-from harness_core.core.orchestrator import HarnessOrchestrator
-from harness_core.storage.project_registry import ProjectRecord, ProjectRegistry, compute_project_id
-from harness_core.core.router import TwoTierModelRouter
 from harness_core.client.tui import HexConsole
+from harness_core.core.models import TaskSubmitRequest
+from harness_core.core.orchestrator import HarnessOrchestrator
+from harness_core.core.router import TwoTierModelRouter
+from harness_core.storage.db import LedgerStore
+from harness_core.storage.project_registry import ProjectRecord, ProjectRegistry, compute_project_id
+
+from harness_core.config_loader import load_hex_environment, parse_config_yaml
 
 
 class TestUXAuditRepairs(unittest.TestCase):

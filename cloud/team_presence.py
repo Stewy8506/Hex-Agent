@@ -9,8 +9,9 @@ Turn-0 KV cache with injected system context.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 _PEER_ACTIVITY_TOOLS = frozenset({
     "read_file", "search_files", "list_files", "write_file", "patch",

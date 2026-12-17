@@ -25,16 +25,22 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from harness_core.config_loader import parse_config_yaml
-from harness_core.storage.db import LedgerStore, canonical_json, utcnow_iso
-from harness_core.gateway import redact_secrets
 from harness_core.core.models import TaskBudget
 from harness_core.providers.antigravity_provider import AntigravityModelProvider
-from harness_core.providers.base import ModelProvider, ModelResponse, estimate_request_input_chars, PolicyBlockedError, ProviderUnavailableError
+from harness_core.providers.base import (
+    ModelProvider,
+    ModelResponse,
+    PolicyBlockedError,
+    ProviderUnavailableError,
+    estimate_request_input_chars,
+)
 from harness_core.providers.cloud_provider import CloudModelProvider
 from harness_core.providers.local_provider import LocalModelProvider, Tier1LogCompressor
 from harness_core.providers.mlx_provider import LocalMLXModelProvider
+from harness_core.storage.db import LedgerStore, canonical_json, utcnow_iso
 
+from harness_core.config_loader import parse_config_yaml
+from harness_core.gateway import redact_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -189,14 +195,10 @@ class TwoTierModelRouter:
         if resolved_provider_type == "anthropic" and (
             resolved_cloud_model.startswith(("gemini", "gpt", "o1", "o3", "chatgpt"))
             or (resolved_cloud_model and not resolved_cloud_model.startswith("claude"))
-        ):
-            resolved_cloud_model = ""
-        elif resolved_provider_type == "openai" and (
+        ) or resolved_provider_type == "openai" and (
             resolved_cloud_model.startswith(("gemini", "claude"))
             or (resolved_cloud_model and not resolved_cloud_model.startswith(("gpt", "o1", "o3", "chatgpt")))
-        ):
-            resolved_cloud_model = ""
-        elif resolved_provider_type == "gemini" and (
+        ) or resolved_provider_type == "gemini" and (
             resolved_cloud_model.startswith(("claude", "gpt", "o1", "o3", "chatgpt"))
             or (resolved_cloud_model and not resolved_cloud_model.startswith("gemini"))
         ):
@@ -239,14 +241,10 @@ class TwoTierModelRouter:
         if resolved_provider_type == "anthropic" and (
             resolved_cloud_model.startswith(("gemini", "gpt", "o1", "o3", "chatgpt"))
             or (resolved_cloud_model and not resolved_cloud_model.startswith("claude"))
-        ):
-            resolved_cloud_model = ""
-        elif resolved_provider_type == "openai" and (
+        ) or resolved_provider_type == "openai" and (
             resolved_cloud_model.startswith(("gemini", "claude"))
             or (resolved_cloud_model and not resolved_cloud_model.startswith(("gpt", "o1", "o3", "chatgpt")))
-        ):
-            resolved_cloud_model = ""
-        elif resolved_provider_type == "gemini" and (
+        ) or resolved_provider_type == "gemini" and (
             resolved_cloud_model.startswith(("claude", "gpt", "o1", "o3", "chatgpt"))
             or (resolved_cloud_model and not resolved_cloud_model.startswith("gemini"))
         ):
@@ -287,8 +285,9 @@ class TwoTierModelRouter:
         ):
             self.cloud_provider = AntigravityModelProvider(model_id=resolved_cloud_model)
         elif resolved_provider_type in ("hex_gateway", "hex-gateway", "hex_gateway_provider"):
-            from cloud.session import CloudAccountManager
             from harness_core.providers.hex_gateway_provider import HexGatewayProvider
+
+            from cloud.session import CloudAccountManager
 
             self.cloud_provider = HexGatewayProvider(
                 access_token_provider=CloudAccountManager().access_token
@@ -440,8 +439,9 @@ class TwoTierModelRouter:
         if norm in ("antigravity", "google-antigravity", "google_antigravity", "agy"):
             self.cloud_provider = AntigravityModelProvider(model_id=target_model)
         elif norm in ("hex_gateway", "hex-gateway", "hex_gateway_provider"):
-            from cloud.session import CloudAccountManager
             from harness_core.providers.hex_gateway_provider import HexGatewayProvider
+
+            from cloud.session import CloudAccountManager
 
             self.cloud_provider = HexGatewayProvider(
                 access_token_provider=CloudAccountManager().access_token

@@ -25,7 +25,7 @@ import urllib.request
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable  # noqa: UP035  (kept single-line to respect the file-line ratchet)
 
 if TYPE_CHECKING:
     from harness_core.capabilities.webhooks import WebhookNotifier

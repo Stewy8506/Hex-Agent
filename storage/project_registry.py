@@ -119,23 +119,22 @@ class ProjectRegistry:
             pass
 
     def _save(self) -> None:
+        payload = {
+            "version": "1.0",
+            "projects": [p.to_dict() for p in self.list_projects(validate_paths=False)],
+        }
+        content = json.dumps(payload, indent=2) + "\n"
         try:
             self.registry_file.parent.mkdir(parents=True, exist_ok=True)
-            payload = {
-                "version": "1.0",
-                "projects": [p.to_dict() for p in self.list_projects(validate_paths=False)],
-            }
-            content = json.dumps(payload, indent=2) + "\n"
-            temp_file = tempfile.NamedTemporaryFile(
+            with tempfile.NamedTemporaryFile(
                 "w",
                 dir=str(self.registry_file.parent),
                 delete=False,
                 encoding="utf-8",
-            )
-            temp_file.write(content)
-            temp_file.flush()
-            os.fsync(temp_file.fileno())
-            temp_file.close()
+            ) as temp_file:
+                temp_file.write(content)
+                temp_file.flush()
+                os.fsync(temp_file.fileno())
             os.replace(temp_file.name, str(self.registry_file))
         except Exception:
             try:

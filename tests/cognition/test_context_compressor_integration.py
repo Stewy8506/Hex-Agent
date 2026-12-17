@@ -6,22 +6,22 @@ HarnessOrchestrator, and HexConsole TUI.
 
 from __future__ import annotations
 
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock
 
+from harness_core.client.tui import HexConsole
 from harness_core.cognition.context_compressor import (
+    _INFLIGHT_TASK_REPLAY_HEADER,
     CompactionConfig,
     CompactionResult,
     ContextCompactor,
-    _INFLIGHT_TASK_REPLAY_HEADER,
     estimate_messages_tokens,
     is_context_summary_message,
 )
 from harness_core.core.react_loop import ReActConfig, ReActLoop
 from harness_core.core.router import TwoTierModelRouter
-from harness_core.client.tui import HexConsole
 
 
 class TestContextCompressorIntegration(unittest.TestCase):

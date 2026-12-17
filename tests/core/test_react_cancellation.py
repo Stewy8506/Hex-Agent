@@ -15,8 +15,9 @@ from pathlib import Path
 
 from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.core.react_loop import ReActConfig, ReActLoop
-from harness_core.gateway import RiskClass, ToolGateway, ToolSpec
 from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import RiskClass, ToolGateway, ToolSpec
 
 
 def _probe(tool_id: str, effects: list) -> ToolSpec:

@@ -22,10 +22,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from harness_core.capabilities.webhooks import WebhookConfig, WebhookNotifier
 from harness_core.client.cli import main
 from harness_core.runtime.daemon import DaemonConfig, DaemonInstaller
 from harness_core.runtime.scheduler import CronParser, ScheduledJob, TaskScheduler, _tick_lock
-from harness_core.capabilities.webhooks import WebhookConfig, WebhookNotifier
 
 
 class TestCronParser(unittest.TestCase):
@@ -204,7 +204,7 @@ class TestTaskScheduler(unittest.TestCase):
 
         # Verify atomic persistence to disk
         self.assertTrue(self.storage_path.is_file())
-        with open(self.storage_path, "r", encoding="utf-8") as f:
+        with open(self.storage_path, encoding="utf-8") as f:
             disk_data = json.load(f)
             self.assertEqual(len(disk_data), 2)
 

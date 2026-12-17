@@ -112,7 +112,7 @@ def get_hex_home() -> Path:
 class SoulManager:
     """Manages global and workspace SOUL.md files and /rename."""
 
-    def __init__(self, global_home: Optional[Path] = None):
+    def __init__(self, global_home: Path | None = None):
         self.global_home = Path(global_home).resolve() if global_home else get_hex_home()
         self.global_home.mkdir(parents=True, exist_ok=True)
         self.global_soul_path = self.global_home / "SOUL.md"
@@ -161,8 +161,8 @@ class SoulManager:
         return False
 
     def resolve_soul(
-        self, workspace_root: Optional[Path | str] = None
-    ) -> Tuple[str, SoulProvenance]:
+        self, workspace_root: Path | str | None = None
+    ) -> tuple[str, SoulProvenance]:
         """Resolve the effective soul text and provenance scope.
 
         Returns (soul_content, SoulProvenance).
@@ -217,7 +217,7 @@ class SoulManager:
         self,
         new_name: str,
         scope: str = "global",
-        workspace_root: Optional[Path | str] = None,
+        workspace_root: Path | str | None = None,
     ) -> bool:
         """Rename the agent identity in the target SOUL.md.
 
@@ -264,7 +264,7 @@ class SoulManager:
         logger.info("Renamed agent identity to '%s' in %s", clean_name, target_file)
         return True
 
-    def get_active_name(self, workspace_root: Optional[Path | str] = None) -> str:
+    def get_active_name(self, workspace_root: Path | str | None = None) -> str:
         """Extract the agent's current active name from resolved soul content."""
         soul_text, _ = self.resolve_soul(workspace_root)
         m = re.search(r"\bYou are ([A-Za-z0-9_\-]+)", soul_text)

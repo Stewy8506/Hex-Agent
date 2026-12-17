@@ -9,12 +9,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from harness_core.storage.db import LedgerStore
 
 from cloud.cognition_sync import CognitionSyncStore
 from cloud.p2p_transport import (
@@ -31,7 +33,6 @@ from cloud.signaling import P2PSignalingClient
 from cloud.sync_engine import SyncEngine, SyncEngineError, SyncResult
 from cloud.transport_broker import TransportBroker
 from cloud.webrtc_transport import create_webrtc_answer, create_webrtc_offer
-from harness_core.storage.db import LedgerStore
 
 
 def _write_quic_certificate(root: Path) -> tuple[Path, Path]:

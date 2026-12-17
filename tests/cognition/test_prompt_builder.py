@@ -3,10 +3,10 @@ import unittest
 from pathlib import Path
 
 from harness_core.cognition.prompt_builder import (
+    MODE_MODULATORS,
     PromptBuilder,
     scan_context_content,
     scan_for_threats,
-    MODE_MODULATORS,
 )
 from harness_core.cognition.soul import SoulManager
 

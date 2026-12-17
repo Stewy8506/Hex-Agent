@@ -13,16 +13,11 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import tempfile
-import unittest
-
-from harness_core.config_loader import (
-    get_auto_reflect_policy,
-    should_execute_background_reflection,
-)
 from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.core.react_loop import (
     ReActConfig,
@@ -32,6 +27,10 @@ from harness_core.core.react_loop import (
     ToolCallResult,
 )
 
+from harness_core.config_loader import (
+    get_auto_reflect_policy,
+    should_execute_background_reflection,
+)
 
 # =============================================================================
 # 1. Hardware Gating Tests
@@ -262,9 +261,7 @@ class TestAutonomousLearning(unittest.TestCase):
         def mock_model(messages):
             nonlocal turn_num
             turn_num += 1
-            if turn_num == 1:
-                return '<tool_call>{"name": "fail_tool", "arguments": {}}</tool_call>'
-            elif turn_num == 2:
+            if turn_num == 1 or turn_num == 2:
                 return '<tool_call>{"name": "fail_tool", "arguments": {}}</tool_call>'
             return "<finish>All resolved successfully</finish>"
 
@@ -441,8 +438,8 @@ class TestAutonomousLearning(unittest.TestCase):
         """Appending a lesson automatically records reflection and populates GUARDRAILS.md."""
         if tmp_path is None:
             tmp_path = self.tmp_path
-        from harness_core.cognition.reflection import FrictionLesson, ReflectionSynthesizer
         from harness_core.cognition.memory import GuardrailsManager, MemoryLifecycleManager
+        from harness_core.cognition.reflection import FrictionLesson, ReflectionSynthesizer
 
         synth = ReflectionSynthesizer(workspace_root=tmp_path)
         lesson = FrictionLesson(
@@ -533,6 +530,7 @@ class TestAutonomousLearning(unittest.TestCase):
         if tmp_path is None:
             tmp_path = self.tmp_path
         from harness_core.skills import HybridLearningRetriever, RetrievalMatch
+
         from harness_core.graphify import ActiveGraphifyAdapter
 
         # 1. Setup sample code in workspace for Graphify
@@ -627,9 +625,9 @@ Use when authentication tokens expire or fail validation.
         if tmp_path is None:
             tmp_path = self.tmp_path
         import io
-        from unittest.mock import patch
-        from harness_core.core.orchestrator import HarnessOrchestrator
+
         from harness_core.client.tui import HexConsole
+        from harness_core.core.orchestrator import HarnessOrchestrator
 
         data_dir = tmp_path / "data"
         data_dir.mkdir(parents=True, exist_ok=True)
@@ -663,9 +661,9 @@ Use when authentication tokens expire or fail validation.
         if tmp_path is None:
             tmp_path = self.tmp_path
         import io
-        from unittest.mock import patch
-        from harness_core.core.orchestrator import HarnessOrchestrator
+
         from harness_core.client.tui import HexConsole
+        from harness_core.core.orchestrator import HarnessOrchestrator
 
         data_dir = tmp_path / "data"
         data_dir.mkdir(parents=True, exist_ok=True)
@@ -698,9 +696,9 @@ verify:
         if tmp_path is None:
             tmp_path = self.tmp_path
         import io
-        from unittest.mock import patch
-        from harness_core.core.orchestrator import HarnessOrchestrator
+
         from harness_core.client.tui import HexConsole
+        from harness_core.core.orchestrator import HarnessOrchestrator
 
         data_dir = tmp_path / "data"
         data_dir.mkdir(parents=True, exist_ok=True)

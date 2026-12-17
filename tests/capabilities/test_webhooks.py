@@ -20,9 +20,6 @@ import urllib.error
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from harness_core.core.models import PlanNode, TaskState, TaskSubmitRequest
-from harness_core.core.orchestrator import HarnessOrchestrator
-from harness_core.client.server import HarnessAPIApp
 from harness_core.capabilities.webhooks import (
     WebhookConfig,
     WebhookNotifier,
@@ -30,6 +27,9 @@ from harness_core.capabilities.webhooks import (
     format_discord_approval,
     format_telegram_approval,
 )
+from harness_core.client.server import HarnessAPIApp
+from harness_core.core.models import PlanNode, TaskState, TaskSubmitRequest
+from harness_core.core.orchestrator import HarnessOrchestrator
 
 
 class TestWebhookConfig(unittest.TestCase):

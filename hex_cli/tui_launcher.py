@@ -38,7 +38,7 @@ def native_missing_message(binary: str = "hex-tui") -> str:
     )
 
 
-def find_repo_root(start_dir: Optional[Path] = None) -> Path:
+def find_repo_root(start_dir: Path | None = None) -> Path:
     """Locate the git repository root directory."""
     curr = (start_dir or Path.cwd()).resolve()
     for parent in [curr] + list(curr.parents):
@@ -50,7 +50,7 @@ def find_repo_root(start_dir: Optional[Path] = None) -> Path:
     return curr
 
 
-def find_hex_tui_binary(repo_root: Optional[Path] = None, release: bool = False) -> Optional[Path]:
+def find_hex_tui_binary(repo_root: Path | None = None, release: bool = False) -> Path | None:
     """Search candidate locations for the compiled hex-tui binary.
 
     Resolution order:
@@ -94,7 +94,7 @@ def find_hex_tui_binary(repo_root: Optional[Path] = None, release: bool = False)
     return None
 
 
-def build_hex_tui(repo_root: Optional[Path] = None, release: bool = False) -> Path:
+def build_hex_tui(repo_root: Path | None = None, release: bool = False) -> Path:
     """Compile the hex-tui binary on demand using cargo."""
     root = repo_root or find_repo_root()
     cargo_bin = shutil.which("cargo") or "cargo"
@@ -119,7 +119,7 @@ def build_hex_tui(repo_root: Optional[Path] = None, release: bool = False) -> Pa
 
 
 def find_or_build_hex_tui(
-    repo_root: Optional[Path] = None, force_build: bool = False, release: bool = False
+    repo_root: Path | None = None, force_build: bool = False, release: bool = False
 ) -> Path:
     """Find existing hex-tui binary or compile it on demand."""
     root = repo_root or find_repo_root()
@@ -130,7 +130,7 @@ def find_or_build_hex_tui(
     return build_hex_tui(root, release=release)
 
 
-def build_tui_cmd_args(args: Any, bin_path: Path) -> List[str]:
+def build_tui_cmd_args(args: Any, bin_path: Path) -> list[str]:
     """Construct command line arguments for spawning the hex-tui process."""
     cmd = [str(bin_path)]
 
@@ -204,7 +204,7 @@ def build_tui_cmd_args(args: Any, bin_path: Path) -> List[str]:
 
 
 def launch_hex_tui(
-    args: Any, repo_root: Optional[Path] = None, *, process_handoff: bool = False
+    args: Any, repo_root: Path | None = None, *, process_handoff: bool = False
 ) -> int:
     """Locate the installed hex-tui and execute it.
 

@@ -377,6 +377,7 @@ class TestGatewayMemoryIntegration(unittest.TestCase):
 
     def test_gateway_tool_memory_crud_and_batch(self):
         from unittest.mock import MagicMock
+
         from harness_core.gateway import ToolGateway
 
         mock_ledger = MagicMock()
@@ -450,6 +451,7 @@ class TestPromptBuilderKVStability(unittest.TestCase):
 
     def test_prompt_builder_slot4_memory_and_prefix_hash_stability(self):
         import hashlib
+
         from harness_core.cognition.prompt_builder import PromptBuilder
         from harness_core.cognition.soul import SoulManager
 

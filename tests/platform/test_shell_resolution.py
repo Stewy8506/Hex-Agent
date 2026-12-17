@@ -15,7 +15,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from harness_core.gateway import ToolGateway
 from harness_core.platform import shell as shell_mod
 from harness_core.platform.shell import (
     ShellResolutionError,
@@ -26,6 +25,7 @@ from harness_core.platform.shell import (
 from harness_core.storage.db import LedgerStore
 from harness_core.storage.sandbox import SandboxResult
 
+from harness_core.gateway import ToolGateway
 
 POSIX_SHELL_STEMS = {"sh", "bash", "dash", "zsh", "ash", "ksh"}
 

@@ -23,23 +23,21 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
+from harness_core.capabilities.proof import Harness2ControlledAdapter, VerificationAndProofService
+from harness_core.capabilities.webhooks import WebhookConfig, WebhookNotifier
 from harness_core.cognition.context_compressor import CHARS_PER_TOKEN, elide_middle, estimate_messages_tokens
-from harness_core.storage.cow import (
-    APFSAndPortableCoWProvider,
-    PublicationConflictError,
-    WorkspaceSnapshotProvider,
-    get_default_snapshot_provider,
-)
-from harness_core.storage.db import ConcurrencyFenceError, LedgerStore, utcnow_iso
-from harness_core.gateway import ApprovalRequiredInterrupt, PolicyBlockedError, ToolGateway
-from harness_core.graphify import ActiveGraphifyAdapter
-from harness_core.lsp.manager import LSPManager
+from harness_core.cognition.plan_prompt import build_plan_turn_directive
+from harness_core.cognition.prompt_builder import PromptBuilder
+from harness_core.cognition.skillspector import SkillSpectorScanner
+from harness_core.cognition.soul import DEFAULT_SOUL_NAME, SoulManager
+from harness_core.core.moa import ProposerConfig
 from harness_core.core.models import (
     PLAN_MODE_ALLOWED_TOOLS,
     PlanNode,
@@ -49,20 +47,24 @@ from harness_core.core.models import (
     normalize_task_mode,
     select_runnable_step,
 )
-from harness_core.cognition.plan_prompt import build_plan_turn_directive
-from harness_core.capabilities.proof import Harness2ControlledAdapter, VerificationAndProofService
-from harness_core.cognition.prompt_builder import PromptBuilder
-from harness_core.providers.base import BudgetExceededError
 from harness_core.core.react_loop import ReActConfig, ReActLoop, ReActSessionResult, ReActTurn
-from harness_core.core.moa import ProposerConfig
 from harness_core.core.router import GovernedMemoryService, TwoTierModelRouter
-from harness_core.storage.sandbox import ExecutionSandbox, get_default_sandbox
-from harness_core.skills.executor import SecurityError, SkillExecutionEngine
-from harness_core.cognition.skillspector import SkillSpectorScanner
-from harness_core.cognition.soul import DEFAULT_SOUL_NAME, SoulManager
 from harness_core.core.subagent import SubagentManager, SubagentRole
+from harness_core.lsp.manager import LSPManager
+from harness_core.providers.base import BudgetExceededError
+from harness_core.skills.executor import SecurityError, SkillExecutionEngine
+from harness_core.storage.cow import (
+    APFSAndPortableCoWProvider,
+    PublicationConflictError,
+    WorkspaceSnapshotProvider,
+    get_default_snapshot_provider,
+)
+from harness_core.storage.db import ConcurrencyFenceError, LedgerStore, utcnow_iso
+from harness_core.storage.sandbox import ExecutionSandbox, get_default_sandbox
+
+from harness_core.gateway import ApprovalRequiredInterrupt, PolicyBlockedError, ToolGateway
+from harness_core.graphify import ActiveGraphifyAdapter
 from harness_core.vendor_paths import get_harness2_dir
-from harness_core.capabilities.webhooks import WebhookConfig, WebhookNotifier
 
 # Vendor path setup for Google Research Harness2
 VENDOR_HARNESS2 = get_harness2_dir()
@@ -71,8 +73,6 @@ if str(VENDOR_HARNESS2) not in sys.path and VENDOR_HARNESS2.is_dir():
 
 from harness2.core.library import Library, domain_dir, has_experience
 from harness2.substrate.opencode import OPENCODE_SURFACE
-
-
 
 from .dag_executor import DagExecutorMixin
 from .history_window import (
@@ -135,6 +135,7 @@ class HarnessOrchestrator(ReActRunnerMixin, DagExecutorMixin, ReflectionMixin):
         self.team_presence_hook: Any | None = None
         if self.webhook_notifier is None:
             from harness_core.capabilities.webhooks import notification_categories
+
             from harness_core.config_loader import parse_config_yaml
 
             webhook_config = WebhookConfig.from_env()

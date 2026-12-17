@@ -28,11 +28,15 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Install ruff
-        run: python -m pip install "ruff>=0.8.0"
+      - name: Install ruff and mypy
+        run: python -m pip install "ruff>=0.8.0,<1" "mypy>=1.10,<2"
 
       - name: Run code-health ratchet and ruff
         run: python scripts/check.py --require-ruff
+
+      - name: Type check (advisory baseline)
+        continue-on-error: true
+        run: python -m mypy
 
   rust:
     name: Rust protocol & TUI
@@ -81,7 +85,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          python -m pip install -e ".[full]"
+          python -m pip install -e ".[full]" -c constraints.txt
 
       - name: Configure Git Committer
         run: |
@@ -98,7 +102,11 @@ jobs:
           HEX_TESTING: "1"
         run: |
           set -o pipefail
-          python scripts/run_tests.py tests -j 4 --shard ${{ matrix.shard }}/2 2>&1 | tee test_run.log || {
+          COVERAGE_ARGS=""
+          if [ "${{ matrix.shard }}" = "1" ]; then
+            COVERAGE_ARGS="-- --cov --cov-report=xml:coverage.xml"
+          fi
+          python scripts/run_tests.py tests -j 4 --shard ${{ matrix.shard }}/2 $COVERAGE_ARGS 2>&1 | tee test_run.log || {
             echo "### ❌ Test Suite Failed" >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             tail -n 120 test_run.log >> "$GITHUB_STEP_SUMMARY"
@@ -107,6 +115,14 @@ jobs:
             echo "::error title=Test Failure::${fail_msg:-Test suite failed. Check step summary.}"
             exit 1
           }
+
+      - name: Upload coverage report
+        if: matrix.shard == 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: coverage.xml
+          if-no-files-found: ignore
 
       - name: Verify CLI Entrypoint
         shell: bash

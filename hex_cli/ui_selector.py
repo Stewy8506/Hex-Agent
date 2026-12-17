@@ -16,7 +16,8 @@ import os
 import re
 import shutil
 import sys
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 _BRACKETED_PASTE_RE = re.compile(r"\x1b\[\s*200~|\x1b\[\s*201~")
 
@@ -206,7 +207,7 @@ def select_option(
         return lines
 
     # Interactive TTY loop
-    out_stream.write(f"\033[?25l")  # Hide cursor
+    out_stream.write("\033[?25l")  # Hide cursor
     try:
         safe_title = _fit_terminal_width(f"◈ {title}", term_cols, margin=2)
         out_stream.write(f"\r\033[K{safe_title}\n")
@@ -251,7 +252,7 @@ def select_option(
             out_stream.flush()
 
     finally:
-        out_stream.write(f"\033[?25h")  # Restore cursor
+        out_stream.write("\033[?25h")  # Restore cursor
         out_stream.flush()
 
     return current
@@ -330,7 +331,7 @@ def select_multiple(
                 lines.append(_fit_terminal_width(f"{highlight}{marker} {lbl}", term_cols))
         return lines
 
-    out_stream.write(f"\033[?25l")  # Hide cursor
+    out_stream.write("\033[?25l")  # Hide cursor
     try:
         safe_title = _fit_terminal_width(f"◈ {title} (Space to toggle, Enter to confirm)", term_cols, margin=2)
         out_stream.write(f"\r\033[K{safe_title}\n")
@@ -378,7 +379,7 @@ def select_multiple(
             out_stream.flush()
 
     finally:
-        out_stream.write(f"\033[?25h")
+        out_stream.write("\033[?25h")
         out_stream.flush()
 
     return sorted(selected)

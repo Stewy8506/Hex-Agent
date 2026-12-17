@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from harness_core.client.acp_history import ACPSession
+
 from harness_core.config_loader import update_env_file_atomic
 
 logger = logging.getLogger(__name__)
@@ -179,6 +180,7 @@ class ACPCloudTeamsMixin:
 
     def _vault_pull(self, params: dict[str, Any]) -> dict[str, Any]:
         import asyncio
+
         from cloud.key_vault import build_key_vault_hello, decode_frame, encode_frame, import_vault_payload
 
         peer, providers = self._vault_peer_and_providers(params)
@@ -195,8 +197,9 @@ class ACPCloudTeamsMixin:
         return broker.run_with_peer(peer, operation, timeout=60.0)
 
     def _vault_status(self, _params: dict[str, Any]) -> dict[str, Any]:
-        from cloud.key_vault import stored_provider_ids
         from harness_core.storage.vault_keychain import is_keychain_available
+
+        from cloud.key_vault import stored_provider_ids
 
         return {
             "providers": stored_provider_ids(),

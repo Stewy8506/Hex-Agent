@@ -13,11 +13,11 @@ import math
 import secrets
 import socket
 import ssl
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from aioquic.asyncio import QuicConnectionProtocol
@@ -180,11 +180,11 @@ class PeerIdentity:
             raise ValueError("PeerIdentity requires an Ed25519 private key.")
 
     @classmethod
-    def generate(cls, device_id: str) -> "PeerIdentity":
+    def generate(cls, device_id: str) -> PeerIdentity:
         return cls(_validate_device_id(device_id), Ed25519PrivateKey.generate())
 
     @classmethod
-    def from_device_identity(cls, identity: Any, device_record_id: str) -> "PeerIdentity":
+    def from_device_identity(cls, identity: Any, device_record_id: str) -> PeerIdentity:
         if identity.private_key is None:
             raise ValueError("DeviceIdentity has no private key.")
         public_key = identity.private_key.public_key().public_bytes(
@@ -594,7 +594,7 @@ class SecurePeerSession:
                 self._closed = True
                 self._channel.close()
 
-    async def __aenter__(self) -> "SecurePeerSession":
+    async def __aenter__(self) -> SecurePeerSession:
         return self
 
     async def __aexit__(self, *_exc: Any) -> None:
@@ -638,7 +638,7 @@ class InMemoryNetwork:
         self._frame_transform = frame_transform
         self._endpoints: dict[str, InMemoryEndpoint] = {}
 
-    def endpoint(self, identity: PeerIdentity) -> "InMemoryEndpoint":
+    def endpoint(self, identity: PeerIdentity) -> InMemoryEndpoint:
         if identity.device_id in self._endpoints:
             raise ValueError("A peer endpoint with this device id already exists.")
         endpoint = InMemoryEndpoint(self, identity)
@@ -654,7 +654,7 @@ class InMemoryEndpoint:
 
     async def connect(
         self,
-        remote: "InMemoryEndpoint",
+        remote: InMemoryEndpoint,
         *,
         expected_peer: PeerAddress | None = None,
         timeout: float = 5.0,
@@ -737,7 +737,7 @@ def _validate_websocket_uri(uri: Any) -> Any:
     try:
         parsed = urlsplit(uri)
         host = parsed.hostname
-        parsed.port
+        _ = parsed.port  # raises ValueError on a malformed port
     except ValueError as exc:
         raise ValueError("Invalid WebSocket URI.") from exc
     if parsed.scheme not in {"ws", "wss"} or not host:
@@ -897,7 +897,7 @@ class WebSocketPeerServer:
             "accepted_sessions": self._accepted,
         }
 
-    async def start(self) -> "WebSocketPeerServer":
+    async def start(self) -> WebSocketPeerServer:
         async with self._lifecycle_lock:
             if self.running:
                 return self
@@ -1002,7 +1002,7 @@ class WebSocketPeerServer:
         finally:
             self._channels.discard(channel)
 
-    async def __aenter__(self) -> "WebSocketPeerServer":
+    async def __aenter__(self) -> WebSocketPeerServer:
         return await self.start()
 
     async def __aexit__(self, *_exc: Any) -> None:
@@ -1182,7 +1182,7 @@ class _QuicClientProtocol(QuicConnectionProtocol):
 
 
 class _QuicServerProtocol(QuicConnectionProtocol):
-    def __init__(self, quic: QuicConnection, *, server: "QuicPeerServer") -> None:
+    def __init__(self, quic: QuicConnection, *, server: QuicPeerServer) -> None:
         super().__init__(quic, stream_handler=self._handle_stream)
         self._server = server
         self._stream_writer: asyncio.StreamWriter | None = None
@@ -1338,7 +1338,7 @@ class QuicPeerServer:
             "accepted_sessions": self._accepted,
         }
 
-    async def start(self) -> "QuicPeerServer":
+    async def start(self) -> QuicPeerServer:
         async with self._lifecycle_lock:
             if self.running:
                 return self
@@ -1486,7 +1486,7 @@ class QuicPeerServer:
         finally:
             self._channels.discard(channel)
 
-    async def __aenter__(self) -> "QuicPeerServer":
+    async def __aenter__(self) -> QuicPeerServer:
         return await self.start()
 
     async def __aexit__(self, *_exc: Any) -> None:

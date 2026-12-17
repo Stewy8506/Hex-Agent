@@ -15,7 +15,8 @@ import uuid
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from harness_core.gateway import redact_secrets
 
@@ -759,8 +760,7 @@ class CloudModelProvider(ModelProvider):
 
         def _iter_lines() -> Any:
             yield first_line
-            for line in resp:
-                yield line
+            yield from resp
 
         in_think = False
 

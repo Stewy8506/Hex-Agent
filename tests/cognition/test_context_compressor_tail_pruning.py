@@ -10,11 +10,11 @@ import unittest
 from typing import Any
 
 from harness_core.cognition.context_compressor import (
-    CompactionConfig,
-    ContextCompactor,
+    _INFLIGHT_TASK_REPLAY_HEADER,
     HEX_COMPRESSION_MARKER_PREFIX,
     SUMMARY_HEADER,
-    _INFLIGHT_TASK_REPLAY_HEADER,
+    CompactionConfig,
+    ContextCompactor,
     align_boundary_backward,
     align_boundary_forward,
     demote_stale_tail_tools,
@@ -163,7 +163,7 @@ class TestContextCompressorTailPruning(unittest.TestCase):
                         f'<observation tool="grep_code">\n'
                         f'Matches for pattern_{i}:\n'
                         + ("result line in codebase.py:42\n" * 80)
-                        + f'</observation>'
+                        + '</observation>'
                     ),
                 }
             )

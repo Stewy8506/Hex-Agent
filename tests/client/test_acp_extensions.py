@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from harness_core.client.acp import ACPServer
 from harness_core.cognition.skillspector import SkillSpectorScanner
+
 from harness_core.extensions.lifecycle import ExtensionManager
 from harness_core.extensions.store import ExtensionStore
 from harness_core.gateway import ToolGateway

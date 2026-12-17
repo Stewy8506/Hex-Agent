@@ -10,8 +10,9 @@ import math
 import re
 import time
 import uuid
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Mapping
+from typing import Any
 
 from .p2p_transport import P2PProtocolError, SecurePeerSession
 from .team_approval import (

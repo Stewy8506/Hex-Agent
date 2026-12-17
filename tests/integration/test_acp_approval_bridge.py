@@ -9,14 +9,14 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
 from harness_core.capabilities.gateways.reaction_listener import ApprovalRequest
 from harness_core.client.acp import ACPServer, ACPSession
 from harness_core.client.acp_approval import AcpApprovalBridge
 from harness_core.core.approval_lease import ApprovalLeaseManager
 from harness_core.core.models import RiskClass, TaskSubmitRequest
-from harness_core.gateway import PolicyBlockedError, PolicyDecisionType, ToolGateway, ToolSpec
 from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import PolicyBlockedError, PolicyDecisionType, ToolGateway, ToolSpec
 
 
 class EmitCapture:

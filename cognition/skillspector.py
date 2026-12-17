@@ -21,6 +21,7 @@ MCP definition, or Harness² candidate proposal before registration:
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sys
@@ -32,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from harness_core.storage.db import LedgerStore, canonical_json, utcnow_iso
+
 from harness_core.vendor_paths import get_skillspector_dir
 
 # -----------------------------------------------------------------------------
@@ -43,6 +45,7 @@ if str(VENDOR_SKILLSPECTOR) not in sys.path and VENDOR_SKILLSPECTOR.is_dir():
 
 # Provide tokenize.FSTRING_START / FSTRING_END shims for Python <3.12
 import tokenize
+
 if not hasattr(tokenize, "FSTRING_START"):
     tokenize.FSTRING_START = -100  # type: ignore[attr-defined]
 if not hasattr(tokenize, "FSTRING_END"):
@@ -80,19 +83,17 @@ if "langchain_core" not in sys.modules:
 # Import upstream NVIDIA SkillSpector components
 try:
     import skillspector
-    from skillspector.nodes.analyzers import (
-        pattern_defaults as upstream_pd,
-        static_patterns_prompt_injection as upstream_pi,
-        static_patterns_data_exfiltration as upstream_de,
-        static_patterns_privilege_escalation as upstream_pe,
-        static_patterns_harmful_content as upstream_hc,
-        static_patterns_tool_misuse as upstream_tm,
-        static_patterns_rogue_agent as upstream_ra,
-        static_patterns_excessive_agency as upstream_ea,
-        static_patterns_output_handling as upstream_oh,
-        static_patterns_memory_poisoning as upstream_mp,
-        whitespace_padding as upstream_wp,
-    )
+    from skillspector.nodes.analyzers import pattern_defaults as upstream_pd
+    from skillspector.nodes.analyzers import static_patterns_data_exfiltration as upstream_de
+    from skillspector.nodes.analyzers import static_patterns_excessive_agency as upstream_ea
+    from skillspector.nodes.analyzers import static_patterns_harmful_content as upstream_hc
+    from skillspector.nodes.analyzers import static_patterns_memory_poisoning as upstream_mp
+    from skillspector.nodes.analyzers import static_patterns_output_handling as upstream_oh
+    from skillspector.nodes.analyzers import static_patterns_privilege_escalation as upstream_pe
+    from skillspector.nodes.analyzers import static_patterns_prompt_injection as upstream_pi
+    from skillspector.nodes.analyzers import static_patterns_rogue_agent as upstream_ra
+    from skillspector.nodes.analyzers import static_patterns_tool_misuse as upstream_tm
+    from skillspector.nodes.analyzers import whitespace_padding as upstream_wp
     UPSTREAM_VERSION = getattr(skillspector, "__version__", "2.12.0")
     UPSTREAM_EXPLANATIONS = getattr(upstream_pd, "DEFAULT_EXPLANATIONS", {})
     UPSTREAM_AVAILABLE = True
@@ -102,8 +103,8 @@ except Exception:
     UPSTREAM_AVAILABLE = False
 
 try:
-    from skillspector.python_ast import get_python_ast
     from skillspector.nodes.analyzers.behavioral_ast import _analyze_python
+    from skillspector.python_ast import get_python_ast
     UPSTREAM_AST_AVAILABLE = True
 except Exception:
     UPSTREAM_AST_AVAILABLE = False
@@ -461,9 +462,9 @@ def compute_bundle_sha256(bundle_dir: Path | str) -> str:
             fpath = Path(dirpath) / fname
             rel = str(fpath.relative_to(root)).replace("\\", "/")
             if fpath.is_symlink():
-                h.update(f"SYMLINK:{rel}->{os.readlink(fpath)}\n".encode("utf-8"))
+                h.update(f"SYMLINK:{rel}->{os.readlink(fpath)}\n".encode())
             elif fpath.is_file():
-                h.update(f"FILE:{rel}:".encode("utf-8"))
+                h.update(f"FILE:{rel}:".encode())
                 h.update(fpath.read_bytes())
                 h.update(b"\n")
     return h.hexdigest()

@@ -19,7 +19,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from harness_core.client.acp import ACPServer, ACPSession
 from harness_core.cognition.memory import (
     AMEMController,
@@ -27,9 +26,10 @@ from harness_core.cognition.memory import (
     MemoryLifecycleManager,
 )
 from harness_core.core.router import GovernedMemoryService
-from harness_core.gateway import PolicyDecisionType, ToolGateway
 from harness_core.storage import compute_project_id
 from harness_core.storage.db import LedgerStore
+
+from harness_core.gateway import PolicyDecisionType, ToolGateway
 
 
 class _CapturingMemory:

@@ -5,15 +5,15 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-
 from harness_core.client import doctor, onboard
 from harness_core.client.onboarding.verification import run_first_task_verification
-from harness_core.config_loader import parse_config_yaml, update_config_yaml_model
 from harness_core.platform.diagnostics import DoctorCheckResult, SystemDiagnostics
 from harness_core.platform.hardware import HardwareProfile
 from harness_core.storage import backup
 from harness_core.storage.project_init import detect_project_stack, init_project
 from harness_core.storage.project_registry import ProjectRegistry
+
+from harness_core.config_loader import parse_config_yaml, update_config_yaml_model
 
 
 def test_public_onboard_names_share_implementations():

@@ -18,8 +18,9 @@ import threading
 import time
 import urllib.parse
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ _blackhole_lock = threading.Lock()
 # --- Transient Endpoint Blackholing Helpers ---
 
 
-def _endpoint_host_key(base_url: str) -> Optional[str]:
+def _endpoint_host_key(base_url: str) -> str | None:
     """Parse hostname:port key from an HTTP/HTTPS base URL."""
     try:
         raw = (base_url or "").strip()
@@ -166,10 +167,10 @@ class CredentialEntry:
     secret_value: str
     status: str = STATUS_OK
     usage_count: int = 0
-    last_used_at: Optional[float] = None
-    cooldown_until: Optional[float] = None
+    last_used_at: float | None = None
+    cooldown_until: float | None = None
     priority: int = 0
-    error_reason: Optional[str] = None
+    error_reason: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -235,9 +236,9 @@ class CredentialPool:
         self,
         provider: str,
         secret_value: str,
-        key_id: Optional[str] = None,
+        key_id: str | None = None,
         priority: int = 0,
-        metadata: Optional[dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> CredentialEntry:
         """Add or update an API key in the provider pool."""
         p = provider.strip().lower()
@@ -266,8 +267,8 @@ class CredentialPool:
 
     def load_from_env(
         self,
-        env: Optional[dict[str, str]] = None,
-        providers: Optional[Iterable[str]] = None,
+        env: dict[str, str] | None = None,
+        providers: Iterable[str] | None = None,
     ) -> int:
         """Ingest keys from environment variables matching *_API_KEY* patterns."""
         source_env = os.environ if env is None else env
@@ -361,9 +362,9 @@ class CredentialPool:
     def get_key(
         self,
         provider: str,
-        model: Optional[str] = None,
-        strategy: Optional[str] = None,
-    ) -> Optional[CredentialEntry]:
+        model: str | None = None,
+        strategy: str | None = None,
+    ) -> CredentialEntry | None:
         """Select a healthy key for the given provider and model."""
         p = provider.strip().lower()
         now = time.monotonic()
@@ -403,9 +404,9 @@ class CredentialPool:
     def mark_exhausted(
         self,
         provider: str,
-        key_id: Optional[str] = None,
-        retry_after: Optional[float] = None,
-        reason: Optional[str] = None,
+        key_id: str | None = None,
+        retry_after: float | None = None,
+        reason: str | None = None,
     ) -> None:
         """Mark a credential as exhausted with jittered exponential/linear backoff."""
         p = provider.strip().lower()
@@ -414,7 +415,7 @@ class CredentialPool:
             entries = self._entries.get(p, [])
             if not entries:
                 return
-            target: Optional[CredentialEntry] = None
+            target: CredentialEntry | None = None
             if key_id:
                 for e in entries:
                     if e.id == key_id or e.secret_value == key_id:
@@ -446,7 +447,7 @@ class CredentialPool:
     def mark_dead(
         self,
         provider: str,
-        key_id: Optional[str] = None,
+        key_id: str | None = None,
         reason: str = "invalid_token",
     ) -> None:
         """Mark a key permanently dead on terminal 401s."""
@@ -455,7 +456,7 @@ class CredentialPool:
             entries = self._entries.get(p, [])
             if not entries:
                 return
-            target: Optional[CredentialEntry] = None
+            target: CredentialEntry | None = None
             if key_id:
                 for e in entries:
                     if e.id == key_id or e.secret_value == key_id:
@@ -472,7 +473,7 @@ class CredentialPool:
             target.cooldown_until = None
             target.error_reason = reason
 
-    def list_keys(self, provider: Optional[str] = None) -> list[CredentialEntry]:
+    def list_keys(self, provider: str | None = None) -> list[CredentialEntry]:
         """Return all entries for a provider or the entire pool."""
         with self._lock:
             if provider:
@@ -482,7 +483,7 @@ class CredentialPool:
                 all_keys.extend(entries)
             return all_keys
 
-    def get_entry(self, provider: str, key_id: str) -> Optional[CredentialEntry]:
+    def get_entry(self, provider: str, key_id: str) -> CredentialEntry | None:
         """Look up a specific entry by ID or secret value."""
         with self._lock:
             for e in self._entries.get(provider.strip().lower(), []):
@@ -490,7 +491,7 @@ class CredentialPool:
                     return e
             return None
 
-    def reset(self, provider: Optional[str] = None) -> None:
+    def reset(self, provider: str | None = None) -> None:
         """Reset statuses and cooldowns for a provider or all providers."""
         with self._lock:
             if provider:
@@ -519,7 +520,7 @@ class CredentialPool:
         provider: str,
         model: str,
         duration_seconds: float = 60.0,
-        reason: Optional[str] = None,
+        reason: str | None = None,
     ) -> None:
         """Cool down a specific (provider, model) on transient overload or 503."""
         p = provider.strip().lower()

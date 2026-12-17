@@ -7,11 +7,12 @@ supporting HTTP request handling, SSE event streaming, and ASGI lifespan protoco
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.client.server import HarnessAPIApp
+from harness_core.core.orchestrator import HarnessOrchestrator
 
 
 class HarnessASGIAdapter:
@@ -136,7 +137,7 @@ class HarnessASGIAdapter:
             ]
             await send({"type": "http.response.start", "status": int(status), "headers": sse_headers})
             data_str = json.dumps(payload, default=str)
-            chunk = f"event: task_events\ndata: {data_str}\n\n".encode("utf-8")
+            chunk = f"event: task_events\ndata: {data_str}\n\n".encode()
             await send({"type": "http.response.body", "body": chunk, "more_body": False})
             return
 

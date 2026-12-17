@@ -13,13 +13,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import tracemalloc
 import sys
+import tracemalloc
 import unittest
 from pathlib import Path
 from typing import Any
 
-
+from harness_core.core.models import TaskBudget, TaskState, TaskSubmitRequest
 from harness_core.storage.db import (
     ConcurrencyFenceError,
     InvalidTransitionError,
@@ -30,7 +30,6 @@ from harness_core.storage.db import (
     normalize_query,
     sha256_hex,
 )
-from harness_core.core.models import TaskBudget, TaskState, TaskSubmitRequest
 
 
 class TestDualDriverQueryNormalization(unittest.TestCase):

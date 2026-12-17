@@ -12,11 +12,11 @@ import urllib.error
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import MagicMock, patch
 
-from cloud.auth_client import HexAuthClient
-from cloud.session import KEYCHAIN_SERVICE, SESSION_ACCOUNT, CloudAccountError, CloudAccountManager, MemorySecretStore
 from harness_core.client.cli import build_parser
 from harness_core.client.commands.team import run_team_command
 
+from cloud.auth_client import HexAuthClient
+from cloud.session import KEYCHAIN_SERVICE, SESSION_ACCOUNT, CloudAccountError, CloudAccountManager, MemorySecretStore
 
 BASE_URL = "https://backend.example"
 TOKEN = "access-token"

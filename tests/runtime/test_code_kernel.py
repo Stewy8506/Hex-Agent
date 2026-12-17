@@ -1,21 +1,21 @@
 """Comprehensive unit and integration test suite for persistent REPL CodeKernel and KernelRegistry."""
 
 import ctypes
-from ctypes import wintypes
 import os
-from pathlib import Path
 import shutil
 import sys
 import tempfile
 import time
 import unittest
+from ctypes import wintypes
+from pathlib import Path
 from unittest.mock import patch
 
 from harness_core.runtime.code_kernel import (
+    _RUNNER_CAPTURE_BYTES,
     CodeKernel,
     KernelRegistry,
     _BoundedBuffer,
-    _RUNNER_CAPTURE_BYTES,
     get_kernel_registry,
     reset_kernel_registry,
     stale_modules_warning,
@@ -96,7 +96,7 @@ print("X" * {target_len})
         self.assertTrue(spill_path, "stdout_spill_path should be non-empty")
         self.assertTrue(os.path.exists(spill_path), f"Spill file {spill_path} should exist on disk")
 
-        with open(spill_path, "r", encoding="utf-8") as f:
+        with open(spill_path, encoding="utf-8") as f:
             spilled_content = f.read()
         self.assertGreaterEqual(len(spilled_content), target_len)
         self.assertIn("Cell stdout exceeded the inline cap", res.get("warning", ""))

@@ -13,14 +13,16 @@ from harness_core.extensions.marketplace import (
     MarketplaceError,
     RegistryClient,
     SourceCatalog,
-    atomic_write_json,
     _clone_git,
     _run_git,
+    atomic_write_json,
     materialize_git,
     registry_entry_to_manifest,
     validate_public_https_url,
     validate_source_descriptor,
 )
+
+
 class FakeTransport:
     def send_request(self, method, params=None, timeout=30.0):
         if method == "initialize":
@@ -298,10 +300,11 @@ class TestMarketplaceLifecycle(unittest.TestCase):
         self.hex_home = self.root / "hex"
         self.data = self.hex_home / "data"
         self.data.mkdir(parents=True)
-        from storage.db import LedgerStore
         from harness_core.cognition.skillspector import SkillSpectorScanner
+
         from harness_core.extensions.store import ExtensionStore
         from harness_core.gateway import ToolGateway
+        from storage.db import LedgerStore
 
         self.ledger = LedgerStore(self.data / "ledger.db")
         self.gateway = ToolGateway(self.ledger)

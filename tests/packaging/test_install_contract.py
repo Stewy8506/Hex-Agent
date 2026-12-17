@@ -24,6 +24,7 @@ from unittest import mock
 from harness_core.client import tui_launcher
 
 from tests import REPO_ROOT
+
 VENV_PYTHON = REPO_ROOT / ".venv" / "bin" / "python"
 
 

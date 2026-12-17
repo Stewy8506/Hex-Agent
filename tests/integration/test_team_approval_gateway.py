@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from cloud.team_approval import TeamApprovalBridge
 from harness_core.client.acp_approval import AcpApprovalBridge
 from harness_core.core.models import RiskClass, TaskSubmitRequest
-from harness_core.gateway import PolicyBlockedError, PolicyDecisionType, ToolGateway, ToolSpec
 from harness_core.storage.db import LedgerStore, canonical_json, sha256_hex
+
+from cloud.team_approval import TeamApprovalBridge
+from harness_core.gateway import PolicyBlockedError, PolicyDecisionType, ToolGateway, ToolSpec
 from harness_core.tool_policy import ToolPolicy
 
 

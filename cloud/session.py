@@ -23,7 +23,8 @@ import secrets
 import threading
 import time
 import urllib.error
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from .auth_client import (
     HexAuthClient,

@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from harness_core.gateway import redact_secrets
 from harness_core.capabilities.git_autopilot import (
     GitAutopilot,
     GitAutopilotConfig,
@@ -25,6 +24,8 @@ from harness_core.capabilities.git_autopilot import (
     MockGitHubTransport,
     SubprocessGitHubTransport,
 )
+
+from harness_core.gateway import redact_secrets
 
 if TYPE_CHECKING:
     from harness_core.core.orchestrator import HarnessOrchestrator

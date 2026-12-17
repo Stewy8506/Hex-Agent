@@ -3,8 +3,8 @@ import unittest
 from pathlib import Path
 
 from harness_core.graphify import (
-    ActiveGraphifyAdapter,
     UPSTREAM_GRAPHIFY_AVAILABLE,
+    ActiveGraphifyAdapter,
 )
 
 

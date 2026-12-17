@@ -192,7 +192,7 @@ class SystemDiagnostics:
                             name="Local AI Acceleration (Metal / MLX)",
                             category="hardware",
                             status="ok",
-                            message=f"Native MLX framework active with Metal backend",
+                            message="Native MLX framework active with Metal backend",
                         )
                     )
                 except ImportError:

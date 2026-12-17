@@ -7,7 +7,8 @@ import re
 import time
 import urllib.error
 import urllib.parse
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .auth_client import HexAuthClient
 

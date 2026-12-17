@@ -6,13 +6,13 @@ with authoritative steering prompt injections, and scrubs reasoning/thinking tag
 
 from __future__ import annotations
 
-from collections import Counter
-from dataclasses import dataclass, field
 import hashlib
 import json
 import math
 import re
 import time
+from collections import Counter
+from dataclasses import dataclass, field
 from typing import Any
 
 # Repetition thresholds

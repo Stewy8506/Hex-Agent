@@ -14,9 +14,9 @@ from pathlib import Path
 
 import yaml
 
-from hex_cli.acp import CONFIG_SCHEMA, ACPServer
 from harness_core.config_loader import load_retention_config
-from storage.gc import GCReport, GarbageCollector
+from hex_cli.acp import CONFIG_SCHEMA, ACPServer
+from storage.gc import GarbageCollector, GCReport
 
 
 def _req(id_, method, params=None):

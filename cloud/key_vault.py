@@ -32,8 +32,8 @@ class KeyVaultError(ValueError):
 
 
 def _require_keychain():
-    from harness_core.storage.vault_keychain import KeychainUnavailable
     from harness_core.storage import vault_keychain
+    from harness_core.storage.vault_keychain import KeychainUnavailable
 
     return vault_keychain, KeychainUnavailable
 

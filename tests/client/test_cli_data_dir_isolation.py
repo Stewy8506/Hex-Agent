@@ -17,7 +17,6 @@ from unittest.mock import patch
 from harness_core.client import cli
 from harness_core.core import orchestrator
 
-
 from tests import REPO_ROOT
 
 
@@ -48,8 +47,8 @@ class TestCliDataDirIsolation(unittest.TestCase):
             self.assertIsNotNone(data_dir)
             self.assertEqual(data_dir, Path(cli._test_data_dir()).resolve())
             self.assertNotIn(REPO_ROOT, data_dir.parents)
-            self.assertFalse((REPO_ROOT / ".hex" / "data") == data_dir)
-            self.assertFalse((REPO_ROOT / ".harness_data") == data_dir)
+            self.assertFalse(data_dir == (REPO_ROOT / ".hex" / "data"))
+            self.assertFalse(data_dir == (REPO_ROOT / ".harness_data"))
 
     def test_explicit_data_dir_overrides_isolation(self):
         with tempfile.TemporaryDirectory() as tmp:

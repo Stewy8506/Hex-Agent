@@ -12,15 +12,15 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from tests import REPO_ROOT
-
 from harness_core.storage.db import LedgerStore
+
 from harness_core.vendor_paths import (
     get_graphify_dir,
     get_harness2_dir,
     get_skillspector_dir,
     get_vendor_dir,
 )
+from tests import REPO_ROOT
 
 
 class TestPackagingAndVendorResolution(unittest.TestCase):
@@ -128,6 +128,7 @@ class TestPackagingAndVendorResolution(unittest.TestCase):
 
     def test_console_script_targets_load_the_real_cli_entrypoint(self) -> None:
         from importlib.metadata import EntryPoint
+
         from harness_core.client import cli
         try:
             import tomllib

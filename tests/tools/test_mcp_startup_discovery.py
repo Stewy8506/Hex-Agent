@@ -19,7 +19,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from harness_core.core.models import RiskClass
 from harness_core.storage.db import LedgerStore
+
+from harness_core.config_loader import load_mcp_servers_config
 from harness_core.gateway import (
     TOOL_DEFINITIONS,
     ToolGateway,
@@ -27,8 +30,6 @@ from harness_core.gateway import (
     register_configured_mcp_servers,
 )
 from harness_core.mcp_client import MCPClientAdapter
-from harness_core.config_loader import load_mcp_servers_config
-from harness_core.core.models import RiskClass
 
 
 class _FakeMCPTransport:

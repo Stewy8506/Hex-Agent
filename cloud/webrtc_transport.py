@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Collection
+from collections.abc import Collection
+from typing import Any
 
 from .p2p_transport import (
     MAX_FRAME_BYTES,
@@ -61,7 +62,7 @@ def _validate_description(value: Any, expected_type: str) -> dict[str, str]:
 
 
 class _WebRTCChannel:
-    def __init__(self, peer: "WebRTCPeer", datachannel: Any) -> None:
+    def __init__(self, peer: WebRTCPeer, datachannel: Any) -> None:
         self._peer = peer
         self._datachannel = datachannel
         self._incoming: asyncio.Queue[bytes | None] = asyncio.Queue()
@@ -357,7 +358,7 @@ async def _new_peer(
     stun_servers: Collection[str] | None,
     timeout: float,
 ) -> WebRTCPeer:
-    from aiortc import RTCPeerConnection, RTCConfiguration
+    from aiortc import RTCConfiguration, RTCPeerConnection
 
     if not isinstance(identity, PeerIdentity):
         raise ValueError("identity must be a PeerIdentity.")

@@ -17,15 +17,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from harness_core.config_loader import load_hex_environment, parse_config_yaml
+from harness_core.capabilities.proof import VerificationAndProofService
+from harness_core.core.router import TwoTierModelRouter
 from harness_core.storage.cow import (
     IGNORE_DIRS,
     APFSAndPortableCoWProvider,
     _cow_copy_tree,
     compute_tree_sha,
 )
-from harness_core.capabilities.proof import VerificationAndProofService
-from harness_core.core.router import TwoTierModelRouter
+
+from harness_core.config_loader import load_hex_environment, parse_config_yaml
 
 
 class TestCoWRecursionPrevention(unittest.TestCase):

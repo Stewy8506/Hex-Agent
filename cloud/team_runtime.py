@@ -13,8 +13,9 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Mapping
+from typing import Any
 
 from harness_core.storage import cow
 
@@ -31,9 +32,9 @@ from .team_approval import (
 from .team_fastlane import (
     TeamActivityError,
     TeamActivityStore,
+    _paths_overlap,
     make_activity_event,
     verify_activity_event,
-    _paths_overlap,
 )
 from .team_history import TeamHistory
 from .team_mesh import DEVICE_ID_PATTERN, SignedTurnCommitBundle, TeamMeshCoordinator
@@ -210,7 +211,7 @@ class TeamRuntime:
         return self._peer_activity_advisor
 
     @classmethod
-    async def create(cls, **kwargs: Any) -> "TeamRuntime":
+    async def create(cls, **kwargs: Any) -> TeamRuntime:
         account = kwargs["account"]
         signer = kwargs.get("signer")
         server_key = kwargs.get("server_public_key_hex")
@@ -1599,9 +1600,7 @@ class TeamRuntime:
 
         def consume(done: Any) -> None:
             complete(done)
-            if isinstance(done, concurrent.futures.Future) and not done.cancelled():
-                done.exception()
-            elif isinstance(done, asyncio.Task) and not done.cancelled():
+            if isinstance(done, concurrent.futures.Future) and not done.cancelled() or isinstance(done, asyncio.Task) and not done.cancelled():
                 done.exception()
 
         future.add_done_callback(consume)

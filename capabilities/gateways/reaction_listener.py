@@ -6,14 +6,14 @@ mobile clients with inline buttons, reaction emoji listeners, and safe fallback 
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import json
 import logging
 import os
 import threading
 import time
-from typing import Any
 import uuid
+from dataclasses import dataclass, field
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -213,10 +213,7 @@ class MobileApprovalBridge:
         with self._lock:
             req_id = None
             for rid, item in self._pending_requests.items():
-                if platform == "telegram" and str(item.get("telegram_msg_id")) == str(message_id):
-                    req_id = rid
-                    break
-                elif platform == "discord" and str(item.get("discord_msg_id")) == str(message_id):
+                if platform == "telegram" and str(item.get("telegram_msg_id")) == str(message_id) or platform == "discord" and str(item.get("discord_msg_id")) == str(message_id):
                     req_id = rid
                     break
             if not req_id:
