@@ -170,7 +170,7 @@ Acceptance: updater rollback test; dry-run apply to a temp install; release work
 | P5 MCP depth | [P05-mcp-depth.md](hermes-parity/P05-mcp-depth.md) | done | `38ba444` + docs | Trust records/fingerprints, sampling+elicitation routing, allowlists, circuit breaker, secret masking; 18 new tests; full suite 207 files PASS |
 | P6 Messaging breadth | [P06-messaging-gateway.md](hermes-parity/P06-messaging-gateway.md) | done | `8acb5dc` + docs | Adapter SDK (delivery ledger, pairing, contract kit), Slack + email adapters, manager wiring; 11 new tests; full suite 208 files PASS |
 | P7 Client surfaces & i18n | [P07-client-surfaces.md](hermes-parity/P07-client-surfaces.md) | done | `c85f982` `fb97a67` `67454e5` `0e610a4` | Web auth on every route, i18n (en/es), task diff + dashboard SSE, standard-ACP compatibility with golden fixture; full suite 212 files PASS |
-| P8 State & runtime durability | [P08-state-runtime-durability.md](hermes-parity/P08-state-runtime-durability.md) | in progress | `35b6c68` `48fd84f` `3ef0b5f` | S1 fail-closed GC, S2 scheduler locking, S3 project-registry quarantine done; S4 process registry, S5 schema versioning, S6 FTS repair, S7 compaction lineage remain |
+| P8 State & runtime durability | [P08-state-runtime-durability.md](hermes-parity/P08-state-runtime-durability.md) | done | `35b6c68` `48fd84f` `3ef0b5f` `3e15e33` `ad06024` `6f4ec89` `58c3d33` | Fail-closed GC, scheduler locking, project-registry quarantine, process retention/recovery, FTS repair, compaction lineage, schema versioning + explicit DDL; full suite 213 files PASS |
 | P9 Execution backends & workspace | pending | | | |
 | P10 Operations & release | pending | | | |
 
