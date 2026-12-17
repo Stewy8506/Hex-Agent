@@ -23,6 +23,7 @@
 | [guides/EXTENSIONS.md](guides/EXTENSIONS.md) | Extension bundles, trust lifecycle, keychain secrets, registry/Git marketplaces, updates, project lockfiles, declarative themes/cards, CLI/ACP operations, and native manager |
 | [guides/SUBAGENTS.md](guides/SUBAGENTS.md) | Hierarchical delegation, R0–R4 role restrictions, CoW scratchpads, and recursion limits |
 | [guides/BROWSER_AND_VISION.md](guides/BROWSER_AND_VISION.md) | Accessibility snapshots and multimodal image inspection |
+| [guides/SKILL_LIFECYCLE.md](guides/SKILL_LIFECYCLE.md) | Skill usage telemetry, curator lifecycle, backups/rollback, and the skills hub |
 | [reference/ACP_INTEGRATION.md](reference/ACP_INTEGRATION.md) | Stdio JSON-RPC integration, session/update contract, and editor/desktop configuration |
 | [reference/SUPPORTED_MODELS.md](reference/SUPPORTED_MODELS.md) | Provider catalog, curated model IDs, environment variables, credential pool, and keychain behavior |
 | [development/CONTRIBUTING.md](../CONTRIBUTING.md) | Repository setup, tests, benchmarks, and contribution checks |
