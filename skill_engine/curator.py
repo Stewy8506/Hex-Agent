@@ -14,7 +14,7 @@ import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from harness_core.cognition.skillspector import parse_skill_frontmatter
 
@@ -257,6 +257,27 @@ class SkillCurator:
             applied.append(action)
         self._save_state()
         return CuratorReport(actions=planned, applied=applied, failed=failed, dry_run=False, backup_id=backup_id)
+
+    def mark_restored(self, skill_ids: Iterable[str]) -> None:
+        """Clear archive/stale state after a verified restore from backup.
+
+        The superseded archive copy is removed only when the active copy
+        exists, so a failed restore can never delete the last copy.
+        """
+        for skill_id in skill_ids:
+            state = self._state.get(skill_id, {})
+            archive_path = (
+                Path(state["archive_path"]) if state.get("archive_path") else self.archive_root / skill_id
+            )
+            active = self.skills_root / skill_id
+            if archive_path.is_dir() and active.is_dir():
+                shutil.rmtree(archive_path)
+            if state:
+                state.update({"archived": False, "stale": False, "archive_path": None})
+                state.pop("archived_at", None)
+            if self.usage:
+                self.usage.mark_archived(skill_id, False)
+        self._save_state()
 
     def _apply_one(self, action: CuratorAction) -> None:
         stamp = _now().isoformat()

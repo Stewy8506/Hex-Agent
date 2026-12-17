@@ -220,3 +220,34 @@ def test_retriever_skips_hidden_archive_dirs(tmp_path: Path) -> None:
     identifiers = {item["identifier"] for item in retriever._collect_skills()}
     assert "visible" in identifiers
     assert "old" not in identifiers
+
+
+def test_executor_records_usage(tmp_path: Path) -> None:
+    from harness_core.skills.executor import SkillExecutionEngine
+
+    store = SkillUsageStore(tmp_path / "usage.db")
+    try:
+        engine = SkillExecutionEngine(default_workspace_root=tmp_path, usage_store=store)
+        result = engine.run_skill_verification("true", skill_name="demo")
+        assert result.passed
+        stats = store.stats("demo")
+        assert stats is not None
+        assert stats.use_count == 1
+        assert stats.last_event == "verified"
+    finally:
+        store.close()
+
+
+def test_restore_reconciles_curator_state(tmp_path: Path) -> None:
+    curator, usage, backups = _curator(tmp_path)
+    try:
+        _age(_skill(curator.skills_root, "ancient"), 100)
+        report = curator.apply()
+        restored = backups.restore(report.backup_id, skills_root=curator.skills_root)
+        curator.mark_restored(restored)
+        assert (curator.skills_root / "ancient").is_dir()
+        assert not (curator.archive_root / "ancient").exists()
+        assert curator._state["ancient"]["archived"] is False
+        assert usage.stats("ancient").archived_at is None
+    finally:
+        usage.close()

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import os
 import re
 import subprocess
@@ -24,6 +25,8 @@ from harness_core.cognition.skillspector import (
     parse_skill_frontmatter,
 )
 from harness_core.platform.shell import build_command_argv, default_path_env
+
+logger = logging.getLogger(__name__)
 
 
 class SecurityError(PermissionError):
@@ -179,6 +182,7 @@ class SkillExecutionEngine:
         default_timeout: float = 30.0,
         ledger: Any | None = None,
         scanner: Any | None = None,
+        usage_store: Any | None = None,
     ):
         self.default_workspace_root = (
             Path(default_workspace_root).resolve()
@@ -188,6 +192,7 @@ class SkillExecutionEngine:
         self.default_timeout = default_timeout
         self.ledger = ledger
         self.scanner = scanner
+        self.usage_store = usage_store
 
     def extract_verification_hook(
         self, skill_path_or_text: Path | str
@@ -441,7 +446,7 @@ class SkillExecutionEngine:
         if not passed and not error_msg:
             error_msg = f"Verification command failed with exit code {exit_code}"
 
-        return SkillVerificationResult(
+        result = SkillVerificationResult(
             skill_name=skill_name,
             command=cmd if isinstance(cmd, str) else " ".join(cmd),
             exit_code=exit_code,
@@ -452,6 +457,17 @@ class SkillExecutionEngine:
             error_message=error_msg,
             ast_invariant_passed=ast_passed,
         )
+        if self.usage_store is not None:
+            try:
+                self.usage_store.record(
+                    skill_name,
+                    name=skill_name,
+                    event="verified" if passed else "verification_failed",
+                    detail=f"exit={exit_code} duration_ms={duration_ms:.0f}",
+                )
+            except (OSError, ValueError) as exc:
+                logger.warning("Skill usage telemetry failed for %s: %s", skill_name, exc)
+        return result
 
 
 def assert_skill_regression_free(
