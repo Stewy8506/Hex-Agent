@@ -1,0 +1,56 @@
+{
+  "agentCapabilities": {
+    "loadSession": true,
+    "promptCapabilities": {
+      "audio": false,
+      "embeddedContext": true,
+      "image": true
+    }
+  },
+  "agentInfo": {
+    "name": "HEX",
+    "version": "<version>"
+  },
+  "authMethods": [],
+  "capabilities": {
+    "features": [
+      "settings.read",
+      "settings.write",
+      "providers.list",
+      "providers.credentials.write",
+      "providers.endpoint.write",
+      "tools.list",
+      "tools.policy.read",
+      "tools.policy.write",
+      "skills.list",
+      "extensions.list",
+      "extensions.read",
+      "extensions.write",
+      "extensions.discovery",
+      "extensions.credentials.write",
+      "extensions.health",
+      "mcp.servers.read",
+      "mcp.servers.write",
+      "cloud.tasks.read",
+      "cloud.tasks.write"
+    ],
+    "prompts": {},
+    "session": {
+      "cancel": true,
+      "history": true,
+      "loadSession": true,
+      "streaming": true
+    },
+    "tools": {
+      "listChanged": false
+    }
+  },
+  "hexContractVersion": 1,
+  "protocolDialect": "hex-private-acp/1",
+  "protocolVersion": 1,
+  "serverInfo": {
+    "description": "HEX internal ACP-style dialect (hex-private-acp/1); not a certified standard Agent Client Protocol implementation. Zed/VSCode/Neovim/Cursor interop is unverified.",
+    "name": "HEX",
+    "version": "<version>"
+  }
+}

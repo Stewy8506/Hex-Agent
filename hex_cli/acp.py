@@ -58,6 +58,7 @@ from harness_core.client.acp_history import (
     build_conversation_history,
 )
 from harness_core.client.acp_sessions import ACPSessionsMixin
+from harness_core.client.acp_standard import standard_update
 
 from harness_core.extensions.errors import ExtensionRevisionConflict
 from harness_core.i18n import t as _i18n_t
@@ -172,10 +173,24 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
         self._model_catalog_cache: dict[tuple[str, str, str, str, str], tuple[float, dict[str, Any]]] = {}
         self._model_catalog_cache_ttl: float = 60.0
         self._model_catalog_lock = threading.Lock()
+        self._standard_acp = False
 
 
     def _emit(self, obj: dict[str, Any]) -> None:
-        """Serialize one JSON-RPC message to stdout (thread-safe)."""
+        """Serialize one JSON-RPC message to stdout (thread-safe).
+
+        In standard-ACP mode every ``session/update`` also carries the
+        standard ``update`` object, while HEX's private fields stay intact.
+        """
+        if (
+            getattr(self, "_standard_acp", False)
+            and obj.get("method") == "session/update"
+            and isinstance(obj.get("params"), dict)
+            and "update" not in obj["params"]
+        ):
+            mapped = standard_update(obj["params"])
+            if mapped is not None:
+                obj = {**obj, "params": {**obj["params"], "update": mapped}}
         data = json.dumps(obj, ensure_ascii=False) + "\n"
         with self._write_lock:
             sys.stdout.write(data)
@@ -593,6 +608,7 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
 
         shutdown_reason = "eof"
         while True:
+            req: dict[str, Any] | None = None
             try:
                 line = sys.stdin.readline()
                 if not line:
@@ -618,7 +634,9 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
                     worker.start()
                 else:
                     resp = self.handle_request(req)
-                    self._emit(resp)
+                    # JSON-RPC notifications (no id) must not receive a response.
+                    if "id" in req:
+                        self._emit(resp)
                     if req.get("method") == "session/cancel":
                         with self._lock:
                             sess = self.sessions.get((req.get("params") or {}).get("sessionId"))
@@ -628,6 +646,9 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
                 shutdown_reason = "interrupt"
                 break
             except Exception as exc:
+                if isinstance(req, dict) and "id" not in req:
+                    logger.warning("Ignoring failed notification %s: %s", req.get("method"), exc)
+                    continue
                 err_resp = {
                     "jsonrpc": "2.0",
                     "id": None,

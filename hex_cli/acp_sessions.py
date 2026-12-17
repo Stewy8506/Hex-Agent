@@ -25,6 +25,7 @@ from harness_core.client.acp_history import (
     _ThinkSplitter,
     build_conversation_history,
 )
+from harness_core.client.acp_standard import is_standard_initialize, standard_initialize_fields
 
 from harness_core import __version__
 
@@ -175,7 +176,10 @@ class ACPSessionsMixin:
                 "hexContractVersion must be an integer between 1 and "
                 f"{HEX_CONTRACT_VERSION}"
             )
-        return {
+        standard = is_standard_initialize(params)
+        if standard:
+            self._standard_acp = True
+        result = {
             "protocolVersion": "2024-11-05",
             "protocolDialect": "hex-private-acp/1",
             "hexContractVersion": HEX_CONTRACT_VERSION,
@@ -202,6 +206,9 @@ class ACPSessionsMixin:
                 ),
             },
         }
+        if standard:
+            result.update(standard_initialize_fields(__version__))
+        return result
 
     def _handle_session_new(self, params: dict[str, Any]) -> dict[str, Any]:
         raw_cwd = params.get("cwd") or params.get("rootUri")
