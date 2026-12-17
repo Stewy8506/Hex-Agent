@@ -204,10 +204,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   <script>
     let currentTaskId = null;
+    const HEX_TOKEN = "__HEX_TOKEN__";
 
     async function api(path, opts = {}) {
       const res = await fetch(path, {
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(HEX_TOKEN ? { "X-Worker-Token": HEX_TOKEN } : {}),
+        },
         ...opts,
       });
       return res.json();

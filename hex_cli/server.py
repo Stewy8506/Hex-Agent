@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import html
 import json
 import logging
+import os
 import re
 import signal
 import threading
@@ -30,6 +32,28 @@ from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.storage.db import ClaimTransactionError, ConcurrencyFenceError
 
 logger = logging.getLogger(__name__)
+
+PUBLIC_ROUTES = frozenset({"/livez", "/healthz"})
+
+
+def resolve_auth_token(explicit: str | None = None) -> str | None:
+    """Explicit token, else ``$HEX_WEB_TOKEN``, else None (auth disabled)."""
+    if explicit is not None:
+        return explicit
+    value = os.environ.get("HEX_WEB_TOKEN", "").strip()
+    return value or None
+
+
+def _extract_auth_token(headers: dict[str, str], query: dict[str, list[str]]) -> str:
+    """Token from X-Worker-Token, Bearer auth, or a ``?token=`` query param."""
+    for key, value in headers.items():
+        if key.lower() == "x-worker-token":
+            return value
+        if key.lower() == "authorization" and value.startswith("Bearer "):
+            return value[7:].strip()
+    if "token" in query and query["token"]:
+        return query["token"][0]
+    return ""
 
 
 class HarnessAPIApp:
@@ -56,31 +80,18 @@ class HarnessAPIApp:
         headers = headers or {}
 
         try:
-            # Check authentication if auth_token is configured
-            if self.auth_token is not None:
-                token = ""
-                for k, v in headers.items():
-                    if k.lower() == "x-worker-token":
-                        token = v
-                        break
-                    if k.lower() == "authorization" and v.startswith("Bearer "):
-                        token = v[7:].strip()
-                        break
-                if not token and "token" in query:
-                    token = query["token"][0]
-                if token != self.auth_token:
-                    is_worker_or_mutating = (
-                        (route in ("/v1/workers/register", "/v1/workers/heartbeat", "/v1/tasks/claim")
-                         or route.startswith("/v1/leases")
-                         or method in ("POST", "PUT", "DELETE"))
-                        and not re.fullmatch(r"/v1/approvals/([^/:]+):decide", route)
-                    )
-                    if is_worker_or_mutating:
-                        return (HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized worker token"}, "application/json")
+            # Authentication: only the probes are public. The dashboard shell
+            # requires the token and receives it to authenticate its API calls.
+            if self.auth_token is not None and route not in PUBLIC_ROUTES:
+                token = _extract_auth_token(headers, query)
+                if not hmac.compare_digest(token, self.auth_token):
+                    return (HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized"}, "application/json")
 
             # Dashboard root
             if method == "GET" and route == "/":
-                return (HTTPStatus.OK, DASHBOARD_HTML, "text/html; charset=utf-8")
+                token_for_page = _extract_auth_token(headers, query) if self.auth_token is not None else ""
+                page = DASHBOARD_HTML.replace('"__HEX_TOKEN__"', json.dumps(token_for_page))
+                return (HTTPStatus.OK, page, "text/html; charset=utf-8")
 
             # Liveness probe: GET /livez
             if method == "GET" and route == "/livez":
@@ -784,7 +795,7 @@ def run_http_server(
     auth_token: str | None = None,
     drain_timeout: float = 5.0,
 ) -> None:
-    app = HarnessAPIApp(orchestrator, auth_token=auth_token)
+    app = HarnessAPIApp(orchestrator, auth_token=resolve_auth_token(auth_token))
 
     class Handler(BaseHTTPRequestHandler):
         def _dispatch(self, method: str) -> None:

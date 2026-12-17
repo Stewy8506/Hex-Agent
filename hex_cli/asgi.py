@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from harness_core.client.server import HarnessAPIApp
+from harness_core.client.server import HarnessAPIApp, resolve_auth_token
 from harness_core.core.orchestrator import HarnessOrchestrator
 
 
@@ -176,7 +176,11 @@ def get_asgi_app(
     orchestrator: HarnessOrchestrator | None = None,
 ) -> HarnessASGIAdapter:
     """Factory creating a HarnessASGIAdapter."""
-    return HarnessASGIAdapter(orchestrator=orchestrator, auth_token=auth_token, data_dir=data_dir)
+    return HarnessASGIAdapter(
+        orchestrator=orchestrator,
+        auth_token=resolve_auth_token(auth_token),
+        data_dir=data_dir,
+    )
 
 
 # Module-level ASGI application entrypoint
