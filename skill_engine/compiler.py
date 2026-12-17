@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+import yaml
 from harness_core.cognition.skillspector import (
     SkillScanReport,
     SkillSpectorScanner,
@@ -158,54 +159,19 @@ def normalize_skill_description(desc: str, skill_name: str = "") -> str:
 
 
 def format_frontmatter_yaml(meta: dict[str, Any]) -> str:
-    """Format frontmatter metadata into clean YAML string without PyYAML dependency."""
-    lines = ["---"]
-    for k, v in meta.items():
-        if v is None:
-            continue
-        if isinstance(v, bool):
-            lines.append(f"{k}: {'true' if v else 'false'}")
-        elif isinstance(v, (int, float)):
-            lines.append(f"{k}: {v}")
-        elif isinstance(v, str):
-            # Quote if contains colon or special characters
-            if ":" in v or "#" in v or '"' in v or "'" in v:
-                escaped = v.replace('"', '\\"')
-                lines.append(f'{k}: "{escaped}"')
-            else:
-                lines.append(f"{k}: {v}")
-        elif isinstance(v, list):
-            if all(isinstance(x, (str, int, float, bool)) for x in v):
-                items_str = ", ".join(f'"{x}"' if isinstance(x, str) and ":" in x else str(x) for x in v)
-                lines.append(f"{k}: [{items_str}]")
-            else:
-                lines.append(f"{k}:")
-                for item in v:
-                    lines.append(f"  - {item}")
-        elif isinstance(v, dict):
-            lines.append(f"{k}:")
-            for sub_k, sub_v in v.items():
-                if sub_v is None:
-                    continue
-                if isinstance(sub_v, bool):
-                    lines.append(f"  {sub_k}: {'true' if sub_v else 'false'}")
-                elif isinstance(sub_v, (int, float)):
-                    lines.append(f"  {sub_k}: {sub_v}")
-                elif isinstance(sub_v, str):
-                    if ":" in sub_v or '"' in sub_v or "'" in sub_v:
-                        escaped = sub_v.replace('"', '\\"')
-                        lines.append(f'  {sub_k}: "{escaped}"')
-                    else:
-                        lines.append(f"  {sub_k}: {sub_v}")
-                elif isinstance(sub_v, list):
-                    items_str = ", ".join(str(x) for x in sub_v)
-                    lines.append(f"  {sub_k}: [{items_str}]")
-                elif isinstance(sub_v, dict):
-                    lines.append(f"  {sub_k}:")
-                    for ssk, ssv in sub_v.items():
-                        lines.append(f"    {ssk}: {ssv}")
-    lines.append("---")
-    return "\n".join(lines)
+    """Serialize frontmatter metadata to YAML with proper quoting.
+
+    Values are emitted by PyYAML, so strings like ``yes``, ``[a]`` or multi-line
+    text survive a round-trip through :func:`parse_skill_frontmatter`.
+    """
+    clean = {key: value for key, value in meta.items() if value is not None}
+    dumped = yaml.safe_dump(
+        clean,
+        sort_keys=False,
+        allow_unicode=True,
+        default_flow_style=False,
+    ).strip()
+    return f"---\n{dumped}\n---"
 
 
 class SkillCompiler:

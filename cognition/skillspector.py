@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import yaml
 from harness_core.storage.db import LedgerStore, canonical_json, utcnow_iso
 
 from harness_core.vendor_paths import get_skillspector_dir
@@ -363,83 +364,51 @@ class SkillScanReport:
         }
 
 
-def _parse_scalar(val: str) -> Any:
-    v = val.strip()
-    if (v.startswith('"') and v.endswith('"')) or (v.startswith("'") and v.endswith("'")):
-        inner = v[1:-1]
-        if v.startswith('"'):
-            inner = inner.replace('\\"', '"').replace('\\\\', '\\')
-        return inner
-    low = v.lower()
-    if low in ("true", "yes", "on"):
-        return True
-    if low in ("false", "no", "off"):
-        return False
-    if low in ("none", "null", "~"):
-        return None
-    if v.startswith("[") and v.endswith("]"):
-        return [x.strip().strip("'\"") for x in v[1:-1].split(",") if x.strip()]
-    try:
-        if "." in v:
-            return float(v)
-        return int(v)
-    except ValueError:
-        return v
+_MAX_FRONTMATTER_CHARS = 64_000
+_MAX_YAML_ALIASES = 100
+
+
+class _BoundedSafeLoader(yaml.SafeLoader):
+    """SafeLoader that refuses alias amplification (YAML bombs)."""
+
+    def __init__(self, stream: Any) -> None:
+        super().__init__(stream)
+        self._alias_count = 0
+
+    def compose_node(self, parent: Any, index: Any) -> Any:
+        if self.check_event(yaml.AliasEvent):
+            self._alias_count += 1
+            if self._alias_count > _MAX_YAML_ALIASES:
+                raise yaml.YAMLError("frontmatter uses too many YAML aliases")
+        return super().compose_node(parent, index)
 
 
 def parse_skill_frontmatter(md_text: str) -> tuple[dict[str, Any], str]:
-    """Parses YAML-style frontmatter from SKILL.md without external dependencies.
-    
-    Supports nested dictionaries (e.g. verify: hooks, metadata blocks),
-    lists, scalar booleans/ints/floats, and clean body separation.
+    """Parse YAML frontmatter from SKILL.md safely and losslessly.
+
+    The block is size-bounded and parsed with a bounded SafeLoader, so block
+    scalars, nested lists and quoted scalars all round-trip. A malformed or
+    oversized block yields ``({}, body)`` - the same fail-closed default as an
+    absent frontmatter.
     """
     text = md_text.lstrip("\ufeff")
-    if not text.startswith("---"):
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
         return {}, md_text
-    parts = text.split("---", 2)
-    if len(parts) < 3:
+    closing = next((index for index in range(1, len(lines)) if lines[index].strip() == "---"), None)
+    if closing is None:
         return {}, md_text
-    raw_fm, body = parts[1], parts[2]
-    
-    root: dict[str, Any] = {}
-    # stack of (indent, container, parent_container, parent_key)
-    stack: list[tuple[int, Any, Any, Any]] = [(-1, root, None, None)]
-    
-    for raw_line in raw_fm.splitlines():
-        stripped = raw_line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(raw_line) - len(raw_line.lstrip())
-        
-        while len(stack) > 1 and indent <= stack[-1][0]:
-            stack.pop()
-            
-        cur_indent, cur_container, parent, parent_key = stack[-1]
-        
-        if stripped.startswith("- "):
-            item_val = _parse_scalar(stripped[2:])
-            if isinstance(cur_container, dict):
-                if parent is not None and parent_key is not None and cur_container == {}:
-                    new_list = [item_val]
-                    parent[parent_key] = new_list
-                    stack[-1] = (cur_indent, new_list, parent, parent_key)
-            elif isinstance(cur_container, list):
-                cur_container.append(item_val)
-        elif ":" in stripped:
-            k, v = stripped.split(":", 1)
-            k = k.strip()
-            v = v.strip()
-            if not v:
-                placeholder: dict[str, Any] = {}
-                if isinstance(cur_container, dict):
-                    cur_container[k] = placeholder
-                    stack.append((indent, placeholder, cur_container, k))
-            else:
-                parsed_val = _parse_scalar(v)
-                if isinstance(cur_container, dict):
-                    cur_container[k] = parsed_val
-                    
-    return root, body.strip()
+    raw_fm = "".join(lines[1:closing])
+    body = "".join(lines[closing + 1 :])
+    if len(raw_fm) > _MAX_FRONTMATTER_CHARS:
+        return {}, body.strip()
+    try:
+        data = yaml.load(raw_fm, Loader=_BoundedSafeLoader)
+    except yaml.YAMLError:
+        return {}, body.strip()
+    if not isinstance(data, dict):
+        return {}, body.strip()
+    return data, body.strip()
 
 
 def compute_mcp_manifest_sha256(manifest_data: dict[str, Any]) -> str:
@@ -458,6 +427,11 @@ def compute_bundle_sha256(bundle_dir: Path | str) -> str:
     h = hashlib.sha256()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(d for d in dirnames if d != "__pycache__" and not d.startswith(".git"))
+        for dname in dirnames:
+            dpath = Path(dirpath) / dname
+            if dpath.is_symlink():
+                rel = str(dpath.relative_to(root)).replace("\\", "/")
+                h.update(f"SYMLINKDIR:{rel}->{os.readlink(dpath)}\n".encode())
         for fname in sorted(filenames):
             fpath = Path(dirpath) / fname
             rel = str(fpath.relative_to(root)).replace("\\", "/")
@@ -557,7 +531,7 @@ class SkillSpectorScanner:
                 p = Path(dirpath) / entry
                 if p.is_symlink():
                     target = p.resolve()
-                    if not str(target).startswith(str(root)):
+                    if not target.is_relative_to(root):
                         matched_rules.append({
                             "rule_id": "SS-FS-SYMLINK",
                             "category": "symlink_escape",
