@@ -198,3 +198,54 @@ Stale configuration revisions use ACP error `-32001`; stale extension revisions 
 Automated coverage includes manifest and path validation, staging rejection, keychain isolation, lifecycle rollback, revision conflicts, secret-free ACP responses, notification privacy, typed Rust payloads, strict theme/card schemas, tool ownership, enabled-only integrity checks, stale presentation removal, bounded/secret-free structured fields, native token application, modal filtering/navigation, approval queueing, request-generation guards, and credential clipboard/undo/IME isolation.
 
 Native Metal layout, font rasterization, animation smoothness, folder-picker behavior, and real keychain prompts still require manual QA in the running app.
+
+## Executable Plugins (API v2)
+
+Extensions can also ship executable Python plugins. Add a `plugin` section to
+`hex-extension.json`:
+
+```json
+"plugin": {
+  "apiVersion": 2,
+  "entry": "plugin.py",
+  "kinds": ["hook", "tool"]
+}
+```
+
+`kinds` are `hook`, `tool`, `command`, `provider`, `platform`, `memory` and
+`theme`. Each kind requires its permission in the manifest's `permissions`
+array (`hooks:subscribe`, `tools:register`, `commands:register`,
+`providers:register`, `platforms:register`, `memory:register`, `theme`); a
+manifest declaring a kind without its permission is rejected.
+
+The entry module defines `register(ctx)`:
+
+```python
+def register(ctx):
+    ctx.subscribe_hook("pre_tool_call", lambda payload: audit(payload), priority=10)
+    ctx.register_tool("echo", "Echo text", lambda text: text)
+    ctx.register_command("hello", lambda args: "hello " + " ".join(args))
+```
+
+- Supported hooks: `session_start`, `session_end`, `pre_tool_call`,
+  `post_tool_call`, `pre_prompt`, `post_response`. Hooks run in priority order
+  and a failing hook is logged without stopping the rest.
+- Tools and commands are namespaced `plugin:<extension-id>:<name>`; they can
+  never shadow core tools.
+- `harness_core.extensions.plugin_api.PluginHost` loads an extension
+  (`host.load(path)`), dispatches hooks (`host.dispatch_hook(...)`) and exposes
+  only enabled contributions (`host.disable(plugin_id)`).
+- The manifest validates entry paths (relative `.py` inside the bundle, no
+  traversal or symlink escape) with the same strictness as every other field.
+- Plugins are trusted user code, like any installed extension's MCP server
+  command: the permission list is a contract, not a sandbox. Install only
+  plugins you trust.
+
+A complete example lives in
+[`docs/development/hermes-parity/examples/plugin-demo/`](../development/hermes-parity/examples/plugin-demo/).
+
+The plugin boundary is enforced in CI by `scripts/boundary_lint.py`: core must
+never import plugin namespaces, and plugins may only import the public API
+(`harness_core.extensions.plugin_api`, `harness_core.extensions.manifest`,
+`harness_core.extensions.catalog`, `harness_core.providers.profile`,
+`harness_core.providers.registry`).
