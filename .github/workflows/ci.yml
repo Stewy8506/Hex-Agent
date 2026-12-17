@@ -34,6 +34,9 @@ jobs:
       - name: Run code-health ratchet and ruff
         run: python scripts/check.py --require-ruff
 
+      - name: Lint the plugin boundary
+        run: python scripts/boundary_lint.py
+
       - name: Type check (advisory baseline)
         continue-on-error: true
         run: python -m mypy

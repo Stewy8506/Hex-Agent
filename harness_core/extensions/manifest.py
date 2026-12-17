@@ -18,6 +18,12 @@ _ALLOWED_PERMISSIONS = {
     "secrets",
     "theme",
     "structured-cards",
+    "hooks:subscribe",
+    "tools:register",
+    "commands:register",
+    "providers:register",
+    "platforms:register",
+    "memory:register",
 }
 _SENSITIVE_ENV_RE = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)", re.IGNORECASE)
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -25,6 +31,16 @@ _THEME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,63}$")
 _FIELD_PATH_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,63}(?:\.[A-Za-z_][A-Za-z0-9_-]{0,63}){0,4}$")
 _THEME_COLORS = {"accent", "background", "surface", "border", "text", "textMuted"}
 _CARD_TYPES = {"text", "number", "boolean"}
+_PLUGIN_API_VERSION = 2
+PLUGIN_KINDS: dict[str, str] = {
+    "hook": "hooks:subscribe",
+    "tool": "tools:register",
+    "command": "commands:register",
+    "provider": "providers:register",
+    "platform": "platforms:register",
+    "memory": "memory:register",
+    "theme": "theme",
+}
 
 
 class ExtensionManifestError(ValueError):
@@ -141,6 +157,44 @@ def _validate_structured_cards(value: Any, extension_id: str, servers: set[str])
     return cards
 
 
+def _validate_plugin_section(value: Any, root: Path, permissions: set[str]) -> dict[str, Any] | None:
+    """Validate the optional executable-plugin section of a manifest."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ExtensionManifestError("Extension plugin section must be an object.")
+    _exact_fields(value, {"apiVersion", "entry", "kinds"}, "Plugin")
+    api_version = value.get("apiVersion")
+    if isinstance(api_version, bool) or api_version != _PLUGIN_API_VERSION:
+        raise ExtensionManifestError(f"Plugin apiVersion must be {_PLUGIN_API_VERSION}.")
+    entry = value.get("entry")
+    if (
+        not isinstance(entry, str)
+        or not _relative_pattern(entry.strip())
+        or Path(entry.strip()).suffix != ".py"
+    ):
+        raise ExtensionManifestError("Plugin entry must be a relative .py path inside the extension.")
+    entry = entry.strip()
+    raw_entry = root / entry
+    if raw_entry.exists():
+        resolved = raw_entry.resolve()
+        if raw_entry.is_symlink() or not resolved.is_relative_to(root.resolve()):
+            raise ExtensionManifestError("Plugin entry must stay inside the extension bundle.")
+    kinds = value.get("kinds")
+    if not isinstance(kinds, list) or not kinds or any(not isinstance(kind, str) for kind in kinds):
+        raise ExtensionManifestError("Plugin kinds must be a non-empty list of strings.")
+    unknown = sorted(set(kinds) - set(PLUGIN_KINDS))
+    if unknown:
+        raise ExtensionManifestError(f"Unsupported plugin kinds: {', '.join(unknown)}.")
+    if len(set(kinds)) != len(kinds):
+        raise ExtensionManifestError("Plugin kinds must be unique.")
+    for kind in kinds:
+        required = PLUGIN_KINDS[kind]
+        if required not in permissions:
+            raise ExtensionManifestError(f"Plugin kind '{kind}' requires the '{required}' permission.")
+    return {"apiVersion": _PLUGIN_API_VERSION, "entry": entry, "kinds": sorted(kinds)}
+
+
 def load_manifest(root: Path | str) -> dict[str, Any]:
     """Load and strictly validate ``hex-extension.json`` from an extension root."""
     root = Path(root)
@@ -194,6 +248,10 @@ def load_manifest(root: Path | str) -> dict[str, Any]:
     if unknown:
         raise ExtensionManifestError(f"Unsupported extension permissions: {', '.join(unknown)}.")
     manifest["permissions"] = sorted(set(permissions))
+
+    plugin = _validate_plugin_section(manifest.get("plugin"), root, set(manifest["permissions"]))
+    if plugin is not None:
+        manifest["plugin"] = plugin
 
     secret_defs = manifest.get("secrets", [])
     if not isinstance(secret_defs, list):
@@ -276,8 +334,14 @@ def load_manifest(root: Path | str) -> dict[str, Any]:
     if cards and "structured-cards" not in manifest["permissions"]:
         raise ExtensionManifestError("Extensions declaring structured cards must request the 'structured-cards' permission.")
     manifest["structuredCards"] = cards
-    if not normalized_servers and not themes and not cards and not discover_skill_files(root, manifest):
-        raise ExtensionManifestError("Extension must contain a skill, theme, structured card, or MCP server.")
+    if (
+        not normalized_servers
+        and not themes
+        and not cards
+        and plugin is None
+        and not discover_skill_files(root, manifest)
+    ):
+        raise ExtensionManifestError("Extension must contain a skill, theme, structured card, MCP server, or plugin.")
     return manifest
 
 

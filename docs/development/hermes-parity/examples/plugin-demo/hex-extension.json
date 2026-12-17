@@ -1,0 +1,21 @@
+{
+  "id": "plugin-demo",
+  "name": "Plugin Demo",
+  "version": "1.0.0",
+  "description": "Exercises every plugin API v2 contribution kind.",
+  "author": "HEX",
+  "permissions": [
+    "hooks:subscribe",
+    "tools:register",
+    "commands:register",
+    "providers:register",
+    "platforms:register",
+    "memory:register",
+    "theme"
+  ],
+  "plugin": {
+    "apiVersion": 2,
+    "entry": "plugin.py",
+    "kinds": ["hook", "tool", "command", "provider", "platform", "memory", "theme"]
+  }
+}
