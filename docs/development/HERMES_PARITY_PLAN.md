@@ -163,7 +163,7 @@ Acceptance: updater rollback test; dry-run apply to a temp install; release work
 
 | Phase | Plan | Build | Verify | Commit |
 | :--- | :--- | :--- | :--- | :--- |
-| P1 Verification foundation | this doc | pending | | |
+| P1 Verification foundation | [P01-verification-foundation.md](hermes-parity/P01-verification-foundation.md) | done | `60417f5` `476bf7f` `db219dc` `ddd02d7` | isolated runner, fences, CI hardening, broadened lint + mypy + lock + coverage; full suite 200 files PASS |
 | P2 Provider platform | pending | | | |
 | P3 Plugin platform | pending | | | |
 | P4 Skill lifecycle | pending | | | |
