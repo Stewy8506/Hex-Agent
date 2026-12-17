@@ -509,3 +509,35 @@ class TestDiagnosticDump(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFTSIntegrityRepair(unittest.TestCase):
+    """A corrupt FTS index is detected and rebuilt from the ledger."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self._tmp.name)
+        self.ledger = LedgerStore(self.data_dir / "ledger.db")
+        self.ledger.submit_task(TaskSubmitRequest(goal="repair the index"))
+        self.index = TaskSearchIndex(self.data_dir / "search.db")
+
+    def tearDown(self) -> None:
+        self.index.close()
+        self.ledger.close()
+        self._tmp.cleanup()
+
+    def test_healthy_index_is_not_rebuilt(self) -> None:
+        self.index.reindex_all(self.ledger)
+        self.assertTrue(self.index.integrity_check())
+        self.assertFalse(self.index.ensure_healthy(self.ledger))
+
+    def test_corrupt_index_is_rebuilt(self) -> None:
+        self.index.reindex_all(self.ledger)
+        self.index._conn.execute(
+            "DELETE FROM task_search_fts_data WHERE id = (SELECT MAX(id) FROM task_search_fts_data)"
+        )
+        self.index._conn.commit()
+        self.assertFalse(self.index.integrity_check())
+        self.assertTrue(self.index.ensure_healthy(self.ledger))
+        self.assertTrue(self.index.integrity_check())
+        self.assertTrue(self.index.search("repair"))

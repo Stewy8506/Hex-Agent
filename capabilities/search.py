@@ -169,6 +169,28 @@ class TaskSearchIndex:
                 )
                 self._conn.commit()
 
+    def integrity_check(self) -> bool:
+        """Return True when SQLite's FTS5 integrity check passes."""
+        with self._lock:
+            try:
+                self._conn.execute("INSERT INTO task_search_fts(task_search_fts) VALUES('integrity-check')")
+                return True
+            except sqlite3.DatabaseError as exc:
+                logger.warning("FTS5 integrity check failed: %s", exc)
+                return False
+
+    def ensure_healthy(self, ledger: Any) -> bool:
+        """Rebuild the index when it is corrupt. Returns True when a repair ran."""
+        if self.integrity_check():
+            return False
+        logger.warning("FTS index is corrupt; rebuilding from the ledger")
+        with self._lock:
+            self._conn.execute("DROP TABLE IF EXISTS task_search_fts")
+            self._conn.commit()
+            self._init_fts()
+        self.reindex_all(ledger)
+        return True
+
     def close(self) -> None:
         """Close connection if owned."""
         if self._owns_conn and self._conn:
