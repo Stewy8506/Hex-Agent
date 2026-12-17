@@ -135,6 +135,8 @@ class HybridLearningRetriever:
             if not s_dir.is_dir():
                 continue
             for skill_path in s_dir.rglob("SKILL.md"):
+                if any(part.startswith(".") for part in skill_path.relative_to(s_dir).parts):
+                    continue  # archived/quarantined bundles live in hidden directories
                 try:
                     raw_text = skill_path.read_text(encoding="utf-8", errors="replace")
                     fm, body = parse_skill_frontmatter(raw_text)
