@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -15,6 +16,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def compute_project_id(path: Path | str) -> str:
@@ -115,8 +118,23 @@ class ProjectRegistry:
                     rec = ProjectRecord.from_dict(item)
                     if rec.path:
                         self._projects[rec.path] = rec
-        except Exception:
-            pass
+        except Exception as exc:
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            quarantine = self.registry_file.with_name(f"{self.registry_file.name}.corrupt-{stamp}")
+            try:
+                os.replace(self.registry_file, quarantine)
+                logger.warning(
+                    "Unreadable project registry %s quarantined to %s: %s",
+                    self.registry_file,
+                    quarantine,
+                    exc,
+                )
+            except OSError as move_exc:
+                logger.error(
+                    "Unreadable project registry %s could not be quarantined: %s",
+                    self.registry_file,
+                    move_exc,
+                )
 
     def _save(self) -> None:
         payload = {

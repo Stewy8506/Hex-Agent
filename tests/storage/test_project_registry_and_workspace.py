@@ -391,3 +391,32 @@ class TestGlobalHexSetupAndOnboardParity(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProjectRegistryCorruptionSafety(unittest.TestCase):
+    """A corrupt registry must be preserved, never silently overwritten."""
+
+    def setUp(self) -> None:
+        self.tmp_dir = Path(tempfile.mkdtemp())
+        self.reg_file = self.tmp_dir / "projects.json"
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+
+    def test_corrupt_registry_is_quarantined_not_overwritten(self) -> None:
+        corrupt = "{ definitely not json"
+        self.reg_file.write_text(corrupt, encoding="utf-8")
+
+        registry = ProjectRegistry(self.reg_file)
+        self.assertEqual(registry.list_projects(validate_paths=False), [])
+
+        quarantined = list(self.tmp_dir.glob("projects.json.corrupt-*"))
+        self.assertEqual(len(quarantined), 1)
+        self.assertEqual(quarantined[0].read_text(encoding="utf-8"), corrupt)
+        self.assertFalse(self.reg_file.exists())
+
+        project_dir = self.tmp_dir / "demo-project"
+        project_dir.mkdir()
+        registry.register_project(project_dir, name="demo")
+        data = json.loads(self.reg_file.read_text(encoding="utf-8"))
+        self.assertEqual([item["name"] for item in data["projects"]], ["demo"])
