@@ -114,3 +114,60 @@ HEX automatically inspects local default endpoints without requiring manual URL 
 - **vLLM**: `http://localhost:8000/v1/models`
 
 Run `python3 -c "from harness_core.models.model_metadata import probe_local_endpoints; print(probe_local_endpoints())"` to inspect locally running models.
+
+---
+
+## Extending Providers (Provider Profiles)
+
+The 26 built-in providers are wrapped in `ProviderProfile` objects
+(`harness_core.providers.profile`). A profile carries the provider metadata
+(`ProviderSpec`) plus optional behaviour hooks and a `source` label
+(`builtin`, `user`, `entrypoint`).
+
+### Overriding or adding a provider
+
+Drop a Python file into `$HEX_HOME/providers/` (default `~/.hex/providers/`):
+
+```python
+from harness_core.providers.profile import ProviderProfile, register_provider
+from harness_core.providers.registry import ProviderSpec
+
+register_provider(
+    ProviderProfile(
+        spec=ProviderSpec(
+            id="acme",
+            name="Acme Inference",
+            category="local",
+            transport="openai_chat",
+            default_base_url="http://localhost:9999/v1",
+            env_vars=("ACME_API_KEY",),
+            default_model="acme-1",
+        ),
+        source="user",
+        version="0.1",
+        # optional hooks:
+        # resolve_api_key=lambda creds: ...,
+        # resolve_base_url=lambda creds: ...,
+        # build_headers=lambda headers: {**headers, "X-Acme": "1"},
+        # clamp_reasoning=lambda effort: effort,
+        # catalog=lambda: (("acme-2", "Acme Two"),),
+    )
+)
+```
+
+The module may also expose `PROFILE` or `PROFILES` instead of calling
+`register_provider` at import.
+
+### Precedence and safety
+
+- Precedence is explicit: `builtin` < `user` < `entrypoint`. A plugin can
+  never silently shadow a higher-precedence source.
+- A broken plugin file is logged and skipped; it never aborts startup.
+- Only `$HEX_HOME/providers` is scanned by default - never the workspace.
+- Provider plugins are executable code: install only plugins you trust.
+- `hex doctor` reports registered profiles by source and the number of user
+  plugin files.
+
+`get_provider_spec()` consults the live profile registry first, so every
+existing consumer (CLI, onboarding, ACP, router) sees overrides without code
+changes. The static `PROVIDER_SPECS` tuple remains the built-in view.
