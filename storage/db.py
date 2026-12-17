@@ -245,16 +245,17 @@ class LedgerStore(
             with self._lock:
                 if self.conn is not None:
                     self.conn.executescript(sql)
-                    try:
-                        self.conn.execute("ALTER TABLE tasks ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;")
-                    except sqlite3.OperationalError:
-                        pass
-                    try:
-                        self.conn.execute("ALTER TABLE tasks ADD COLUMN title_provenance TEXT NOT NULL DEFAULT 'derived';")
-                    except sqlite3.OperationalError:
-                        pass
-                    try:
-                        self.conn.execute("""
+                    self._ensure_column(
+                        "tasks",
+                        "pinned",
+                        "ALTER TABLE tasks ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
+                    )
+                    self._ensure_column(
+                        "tasks",
+                        "title_provenance",
+                        "ALTER TABLE tasks ADD COLUMN title_provenance TEXT NOT NULL DEFAULT 'derived';",
+                    )
+                    self.conn.execute("""
                         CREATE TABLE IF NOT EXISTS dialogue_turns (
                             turn_id TEXT PRIMARY KEY,
                             task_id TEXT NOT NULL REFERENCES tasks(task_id),
@@ -267,11 +268,8 @@ class LedgerStore(
                             created_at TEXT NOT NULL
                         );
                         """)
-                        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_dialogue_turns_lookup ON dialogue_turns (task_id, is_active, turn_index);")
-                    except sqlite3.OperationalError:
-                        pass
-                    try:
-                        self.conn.execute("""
+                    self.conn.execute("CREATE INDEX IF NOT EXISTS idx_dialogue_turns_lookup ON dialogue_turns (task_id, is_active, turn_index);")
+                    self.conn.execute("""
                         CREATE TABLE IF NOT EXISTS approval_leases (
                             lease_id TEXT PRIMARY KEY,
                             task_id TEXT,
@@ -286,17 +284,17 @@ class LedgerStore(
                             bindings_json TEXT NOT NULL DEFAULT '{}'
                         );
                         """)
-                        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_approval_leases_lookup ON approval_leases (is_revoked, expires_at);")
-                    except sqlite3.OperationalError:
-                        pass
-                    try:
-                        self.conn.execute("ALTER TABLE approval_leases ADD COLUMN bindings_json TEXT NOT NULL DEFAULT '{}';")
-                    except sqlite3.OperationalError:
-                        pass
-                    try:
-                        self.conn.execute("ALTER TABLE proof_bundles ADD COLUMN signed_proof_json TEXT;")
-                    except sqlite3.OperationalError:
-                        pass
+                    self.conn.execute("CREATE INDEX IF NOT EXISTS idx_approval_leases_lookup ON approval_leases (is_revoked, expires_at);")
+                    self._ensure_column(
+                        "approval_leases",
+                        "bindings_json",
+                        "ALTER TABLE approval_leases ADD COLUMN bindings_json TEXT NOT NULL DEFAULT '{}';",
+                    )
+                    self._ensure_column(
+                        "proof_bundles",
+                        "signed_proof_json",
+                        "ALTER TABLE proof_bundles ADD COLUMN signed_proof_json TEXT;",
+                    )
                     self.conn.execute("""
                         CREATE TABLE IF NOT EXISTS extensions (
                             extension_id TEXT PRIMARY KEY,
@@ -314,7 +312,29 @@ class LedgerStore(
                         );
                     """)
                     self.conn.execute("CREATE INDEX IF NOT EXISTS idx_extensions_enabled ON extensions (enabled, name);")
+                    self._ensure_schema_version()
                     self.conn.commit()
+
+    SCHEMA_VERSION = 1
+
+    def _ensure_column(self, table: str, column: str, ddl: str) -> bool:
+        """Add *column* only when it is missing; a real database error propagates."""
+        rows = self.conn.execute(f"PRAGMA table_info({table})").fetchall()
+        if column in {str(row[1]) for row in rows}:
+            return False
+        self.conn.execute(ddl)
+        return True
+
+    def _ensure_schema_version(self) -> None:
+        """Record the schema version this database was bootstrapped to."""
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+        )
+        self.conn.execute(
+            "INSERT INTO schema_meta(key, value) VALUES ('schema_version', ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(self.SCHEMA_VERSION),),
+        )
 
     def _row_to_dict(self, row: Any) -> dict[str, Any] | None:
         if row is None:
