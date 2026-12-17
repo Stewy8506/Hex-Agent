@@ -21,9 +21,11 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Callable, Protocol, runtime_checkable
 
 from harness_core.core.models import RiskClass
+from harness_core.mcp_health import MCPCircuitOpenError
+from harness_core.mcp_security import mask_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +168,7 @@ class StdioMCPTransport(MCPTransport):
 
         self._closed = False
         self._closing = threading.Event()
+        self._request_handler: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None
 
         # Launch child subprocess
         self.process = subprocess.Popen(
@@ -238,6 +241,12 @@ class StdioMCPTransport(MCPTransport):
                 if not isinstance(message, dict):
                     continue
 
+                # Server-initiated request (has both method and id): answer it
+                # instead of mistaking it for a response.
+                if "method" in message and "id" in message:
+                    self._handle_server_request(message)
+                    continue
+
                 # Response message contains "id"
                 if "id" in message and message["id"] is not None:
                     req_id = message["id"]
@@ -265,6 +274,40 @@ class StdioMCPTransport(MCPTransport):
                 result_box["error"] = ConnectionError("MCP subprocess closed connection")
                 event.set()
             self._pending.clear()
+
+    def _handle_server_request(self, message: dict[str, Any]) -> None:
+        """Answer a server-initiated JSON-RPC request from the reader thread."""
+        request_id = message.get("id")
+        method = str(message.get("method") or "")
+        params = message.get("params") if isinstance(message.get("params"), dict) else {}
+        handler = self._request_handler
+        if handler is None:
+            response: dict[str, Any] = {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "error": {"code": -32601, "message": f"Method not supported by client: {method}"},
+            }
+        else:
+            try:
+                response = {"jsonrpc": "2.0", "id": request_id, "result": handler(method, params)}
+            except LookupError as exc:
+                response = {"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": str(exc)}}
+            except Exception as exc:  # a handler failure must not kill the reader
+                response = {"jsonrpc": "2.0", "id": request_id, "error": {"code": -32603, "message": str(exc)}}
+        try:
+            with self._write_lock:
+                if self.process.stdin is None or self.process.stdin.closed:
+                    return
+                self.process.stdin.write((json.dumps(response) + "\n").encode("utf-8"))
+                self.process.stdin.flush()
+        except (OSError, BrokenPipeError) as exc:
+            logger.debug("Failed to answer MCP server request %s: %s", method, exc)
+
+    def set_request_handler(
+        self, handler: Callable[[str, dict[str, Any]], dict[str, Any]] | None
+    ) -> None:
+        """Route server-initiated requests to *handler* (or refuse them)."""
+        self._request_handler = handler
 
     def _read_stderr_loop(self) -> None:
         """Capture stderr diagnostics into rolling buffer."""
@@ -552,16 +595,60 @@ class MCPClientAdapter:
         server_id: str,
         transport: MCPTransport,
         risk_overrides: dict[str, RiskClass] | None = None,
+        allowed_tools: set[str] | frozenset[str] | None = None,
+        circuit_breaker: Any | None = None,
+        server_config: dict[str, Any] | None = None,
     ) -> None:
         self.server_id = server_id
         self.transport = transport
         self.risk_overrides = dict(risk_overrides) if risk_overrides else {}
+        self.allowed_tools = frozenset(allowed_tools) if allowed_tools is not None else None
+        self.circuit_breaker = circuit_breaker
+        self.server_config = dict(server_config) if server_config else None
 
         self.initialized = False
         self.server_info: dict[str, Any] = {}
         self.server_capabilities: dict[str, Any] = {}
         self.protocol_version: str = ""
         self.tools: dict[str, MCPToolDefinition] = {}
+        self.skipped_tools: list[str] = []
+        self._sampling_handler: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+        self._elicitation_handler: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+
+        set_handler = getattr(transport, "set_request_handler", None)
+        if callable(set_handler):
+            set_handler(self.handle_server_request)
+
+    def set_sampling_handler(self, handler: Callable[[dict[str, Any]], dict[str, Any]] | None) -> None:
+        """Register the handler answering ``sampling/createMessage`` requests."""
+        self._sampling_handler = handler
+
+    def set_elicitation_handler(self, handler: Callable[[dict[str, Any]], dict[str, Any]] | None) -> None:
+        """Register the handler answering ``elicitation/create`` requests."""
+        self._elicitation_handler = handler
+
+    def handle_server_request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Dispatch a server-initiated request to the registered handler."""
+        if method == "sampling/createMessage":
+            if self._sampling_handler is None:
+                raise LookupError("sampling is not enabled for this client")
+            return self._sampling_handler(params)
+        if method == "elicitation/create":
+            if self._elicitation_handler is None:
+                raise LookupError("elicitation is not enabled for this client")
+            return self._elicitation_handler(params)
+        if method == "roots/list":
+            return {"roots": []}
+        raise LookupError(f"unsupported server request: {method}")
+
+    def _declared_capabilities(self) -> dict[str, Any]:
+        """Advertise only what this client can actually answer."""
+        capabilities: dict[str, Any] = {"roots": {"listChanged": True}}
+        if self._sampling_handler is not None:
+            capabilities["sampling"] = {}
+        if self._elicitation_handler is not None:
+            capabilities["elicitation"] = {}
+        return capabilities
 
     def initialize(self, timeout: float = 30.0) -> dict[str, Any]:
         """
@@ -569,10 +656,7 @@ class MCPClientAdapter:
         """
         params = {
             "protocolVersion": "2024-11-05",
-            "capabilities": {
-                "roots": {"listChanged": True},
-                "sampling": {},
-            },
+            "capabilities": self._declared_capabilities(),
             "clientInfo": {
                 "name": "harness-mcp-client",
                 "version": "0.1.0",
@@ -606,6 +690,9 @@ class MCPClientAdapter:
                 continue
             name = str(raw.get("name", "")).strip()
             if not name:
+                continue
+            if self.allowed_tools is not None and name not in self.allowed_tools:
+                self.skipped_tools.append(name)
                 continue
             description = str(raw.get("description", ""))
             input_schema = raw.get("inputSchema", {})
@@ -641,7 +728,17 @@ class MCPClientAdapter:
             "name": tool_name,
             "arguments": arguments,
         }
-        result = self.transport.send_request("tools/call", params=params, timeout=timeout)
+        breaker = self.circuit_breaker
+        if breaker is not None and not breaker.allow():
+            raise MCPCircuitOpenError(f"MCP server '{self.server_id}' is unavailable (circuit open)")
+        try:
+            result = self.transport.send_request("tools/call", params=params, timeout=timeout)
+        except Exception:
+            if breaker is not None:
+                breaker.record_failure()
+            raise
+        if breaker is not None:
+            breaker.record_success()
 
         content = result.get("content", [])
         is_error = bool(result.get("isError", False))
@@ -675,12 +772,21 @@ class MCPClientAdapter:
         Return snapshot dictionary of server info and discovered tools
         suitable for SHA-256 pinning and SkillSpector security validation.
         """
-        return {
+        manifest = {
             "server_id": self.server_id,
             "server_info": self.server_info,
             "protocol_version": self.protocol_version,
             "tools": [t.to_dict() for t in self.tools.values()],
         }
+        if self.server_config is not None:
+            manifest["server_config"] = {
+                "command": self.server_config.get("command"),
+                "args": list(self.server_config.get("args") or []),
+                "url": self.server_config.get("url") or self.server_config.get("endpoint_url"),
+                "env": mask_secrets(self.server_config.get("env")),
+                "headers": mask_secrets(self.server_config.get("headers")),
+            }
+        return manifest
 
     def close(self) -> None:
         """Close transport and reset adapter state."""
