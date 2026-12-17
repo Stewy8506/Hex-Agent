@@ -13,6 +13,98 @@ D = poor, F = broken/missing.
 
 ---
 
+## Re-audit after the Hermes parity program (P1-P10, HEAD `ce10efa`)
+
+This section supersedes the grades and bug statuses below; the original audit is kept as the
+baseline it was measured against.
+
+### Updated scale (HEX)
+
+| Fact | Before | Now |
+| :--- | :--- | :--- |
+| First-party Python source | ~96k LOC, 184 files | **~102k LOC** |
+| Rust source | 36.4k LOC | 36.4k LOC |
+| Python tests | 198 files, 2,182 test functions, ~64k LOC | **217 files, 2,383 test functions, ~67.5k LOC** |
+| CI workflows | 2 | 2 (4 jobs incl. docs; sharded, cached, timeouts) |
+| Docs | 18 Markdown files | 18 + parity designs + **MkDocs site** |
+| Dependency policy | ranges, no lock | upper bounds + **`constraints.txt` lock** |
+
+Hermes is unchanged: ~1.10M Python LOC, 7,851 test files / 56,731 test functions, ~1.2M
+TS/TSX, 26 platform adapters, ~50 workflows.
+
+### Grade movement
+
+| Area | Before | Now | Hermes | Why it moved (commits) |
+| :--- | :---: | :---: | :---: | :--- |
+| Agent loop / orchestration | B | B | A | Core loop untouched by P1-P10; `switch_project` rebinding bug still open |
+| Tool system | B | B | A | `start_process` sandbox bypass still open |
+| Memory & cognition | B− | B− | A− | No memory work in the program; SkillSpector codec fixed in the skill layer |
+| Storage / state | B | **B+** | A− | Fail-closed GC, scheduler lock, registry quarantine, process retention/recovery, FTS repair, lineage, schema versioning (`35b6c68`…`58c3d33`) — PostgreSQL paths in the agent still cannot run |
+| Sandboxing & security | B | B | A− | SSH remote sandbox added (`3914d00`); lease chaining, `start_process` escape and vision fetch unchanged |
+| Multi-agent / Teams | A− | A− | B+ | Unchanged (still HEX's unique strength) |
+| Messaging gateway | C | **B−** | A | Adapter SDK, delivery ledger, pairing, Slack + email (`8acb5dc`); still 4 adapters vs 26 |
+| Providers & routing | C+ | **B** | A− | `ProviderProfile` registry, hooks, discovery, precedence (`7bb41ae`); dual-module identity still open |
+| Skills / plugins / MCP | B− | **B+** | A | Plugin API v2 + boundary lint + catalog (`3114a1c`), curator/hub/backups (`6b7feef`,`f772eb4`), MCP trust/sampling/allowlists/breaker (`38ba444`) |
+| Client surfaces | B− | **B** | A | All web routes authenticated (`c85f982`), i18n (`fb97a67`), task diff + SSE (`67454e5`), standard-ACP mode (`0e610a4`), CDP browser (`5b01663`) |
+| Updater | D | **B+** | A | Transactional updater with pre-verify/rollback (`98ee51e`); `hex update --apply` not yet wired |
+| Testing | B | **B+** | A | Isolated per-file runner, network fence, home guard, markers (`60417f5`,`476bf7f`) |
+| CI / release / lint | C+ | **B** | A | Windows legs fixed, Rust job split, sharding, 10-rule ruff gate, advisory mypy, lockfile, dead PyPI condition fixed (`db219dc`,`e5e67f1`) |
+| Docs | B− | **B** | A− | Parity design docs, six guides, MkDocs site (`9f62e1c`) |
+| Packaging / deps | C | **B** | A− | Upper bounds + lock (`ddd02d7`); `[full]`/`[test]` still duplicated |
+
+**Overall: HEX B−/C+ → B. Hermes remains A−.** HEX closed most of the *infrastructure* gap;
+Hermes' lead is now mostly raw breadth (1.1M LOC, 26 platforms, full desktop/web, 56k tests).
+
+### Audit bug status
+
+Fixed in P1-P10:
+
+| Finding | Fix |
+| :--- | :--- |
+| GC deletes protected workspaces/CAS blobs after a ledger error (High ×2) | `35b6c68` |
+| Scheduler mutators bypass the tick lock (Medium) | `48fd84f` |
+| Corrupt `projects.json` silently overwritten (Medium) | `3ef0b5f` |
+| Process registry grows forever (Medium) | `6f4ec89` |
+| Runtime DDL swallows every `OperationalError` (Low) | `58c3d33` |
+| Frontmatter round-trip corruption (Medium) | `68fcc30` |
+| Directory symlinks missing from the bundle digest; prefix containment (Low) | `68fcc30` |
+| Web GETs and approval decisions unauthenticated; `hex up` passes no token (Low) | `c85f982` |
+| FTS index has no integrity check (gap) | `ad06024` |
+| Compaction checkpoints have no lineage (gap) | `3e15e33` |
+| Dead PyPI publish condition (suspected) | `e5e67f1` |
+
+Still open (verified on `ce10efa`):
+
+| Finding | Severity | Evidence |
+| :--- | :--- | :--- |
+| `start_process` spawns unsandboxed with `shell=True` + full env | High | `harness_core/gateway.py:2478`, `runtime/process_registry.py:334` |
+| PostgreSQL: `LedgerStore._execute_pg` does not exist | High | single reference at `agent/orchestrator.py:765` |
+| PostgreSQL: `GovernedMemoryService`/skill persistence use SQLite-only SQL on `conn=None` | High | `agent/router.py:979-1007`, `storage/db.py:114` |
+| Approval lease prefix matches chained commands (`pytest && …`) | Medium | `agent/approval_lease.py:312`, `harness_core/gateway.py:1360-1375` |
+| `switch_project` leaves `gateway.router`/`subagent_manager.router` stale | Medium | only assignment is `agent/orchestrator.py:182` |
+| `providers.*` and `harness_core.providers.*` are distinct modules | Medium | reproduced: `same module: False` |
+| Vision fetch has no host allowlist or size cap | Medium | `capabilities/vision.py:87` |
+| Antigravity tokens written into CWD `credentials.env` | Low | `providers/antigravity_provider.py:614-668` |
+| Rust TUI exits 0 on interactive error | Low | `crates/hex-tui/src/main.rs:104-108` |
+| Python CLI rejects the `light` skin the Rust TUI supports | Low | `hex_cli/cli.py:161-163` |
+| ASGI defaults to the stale `~/.autonomous_harness` and builds at import | Low | `hex_cli/asgi.py:37` |
+| `ReActConfig.temperature`/`stop_sequences` unused | Low | `agent/react_loop.py:45,48` |
+| `--check` falls into the interactive console when the native binary is missing | Low | `hex_cli/cli.py:1147-1180` |
+| Subagent/title/cancel registries never pruned | Low | `agent/subagent.py`, `cognition/title_synthesizer.py` |
+
+### Re-audit verdict
+
+- The parity program was **effective**: 11 of the audit's findings are fixed, including both
+  high-severity GC bugs, and every phase shipped with tests (full suite: 217 files, green).
+- The remaining High findings are concentrated in **PostgreSQL support** and the
+  **background-process sandbox escape**; those are the next things to fix, not new features.
+- Hermes is still the larger and more battle-tested platform, but HEX is no longer behind on
+  engineering process: it now has hermetic tests, a broadened lint gate, a dependency lock,
+  plugin/provider/skill/MCP extension contracts, schema versioning and a transactional updater.
+
+---
+
+
 ## 0. Executive summary
 
 Both are serious, working agent harnesses, but they are different animals.
