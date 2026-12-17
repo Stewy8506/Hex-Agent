@@ -1,6 +1,6 @@
 # Hermes Parity Plan
 
-Status: active
+Status: complete (P1-P10 delivered)
 Target: `benchmarks/hermes-agent` snapshot `71b6765` (2026-11-12) — Hermes Agent by Nous Research (MIT)
 Evidence base: [`audits/harness-vs-hermes-audit.md`](../../audits/harness-vs-hermes-audit.md)
 Assumption: "Our app" is HEX, the harness in this repository.
@@ -172,7 +172,7 @@ Acceptance: updater rollback test; dry-run apply to a temp install; release work
 | P7 Client surfaces & i18n | [P07-client-surfaces.md](hermes-parity/P07-client-surfaces.md) | done | `c85f982` `fb97a67` `67454e5` `0e610a4` | Web auth on every route, i18n (en/es), task diff + dashboard SSE, standard-ACP compatibility with golden fixture; full suite 212 files PASS |
 | P8 State & runtime durability | [P08-state-runtime-durability.md](hermes-parity/P08-state-runtime-durability.md) | done | `35b6c68` `48fd84f` `3ef0b5f` `3e15e33` `ad06024` `6f4ec89` `58c3d33` | Fail-closed GC, scheduler locking, project-registry quarantine, process retention/recovery, FTS repair, compaction lineage, schema versioning + explicit DDL; full suite 213 files PASS |
 | P9 Execution backends & workspace | [P09-execution-workspace.md](hermes-parity/P09-execution-workspace.md) | done | `3914d00` `07d66b1` `5b01663` | SSH remote sandbox, LSP incremental edits/code actions/rename, CDP browser automation; full suite 216 files PASS |
-| P10 Operations & release | pending | | | |
+| P10 Operations & release | [P10-operations-release.md](hermes-parity/P10-operations-release.md) | done | `98ee51e` `e5e67f1` `9f62e1c` | Transactional updater (pre-verify, snapshot, journal, verify, rollback), dead PyPI condition fixed, MkDocs docs site; full suite 217 files PASS |
 
 ## Deferred / non-goals
 
