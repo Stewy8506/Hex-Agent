@@ -1,0 +1,34 @@
+site_name: HEX Documentation
+site_description: HEX Agent - architecture, guides, reference and developer documentation.
+site_url: https://anvv.tech/
+repo_url: https://github.com/Stewy8506/Harness
+repo_name: Stewy8506/Harness
+docs_dir: docs
+use_directory_urls: true
+
+theme:
+  name: mkdocs
+  color_mode: dark
+  nav_style: dark
+
+markdown_extensions:
+  - tables
+  - fenced_code
+  - toc:
+      permalink: true
+
+nav:
+  - Home: README.md
+  - Architecture: architecture/ARCHITECTURE.md
+  - Guides:
+      - Runbook: guides/RUNBOOK.md
+      - Extensions: guides/EXTENSIONS.md
+      - Subagents: guides/SUBAGENTS.md
+      - Browser and Vision: guides/BROWSER_AND_VISION.md
+      - Skill Lifecycle: guides/SKILL_LIFECYCLE.md
+      - Gateways: guides/GATEWAYS.md
+  - Reference:
+      - ACP Integration: reference/ACP_INTEGRATION.md
+      - Supported Models: reference/SUPPORTED_MODELS.md
+  - Development:
+      - Hermes Parity Plan: development/HERMES_PARITY_PLAN.md
