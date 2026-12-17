@@ -26,7 +26,7 @@ if _pyte is not None:
     _pyte.screens.Screen.display = property(_safe_display)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows ConPTY input regression")
+@pytest.mark.platforms("win32")
 def test_windows_conpty_paste_and_native_input(tmp_path):
     import ctypes
     from ctypes import wintypes
@@ -543,7 +543,7 @@ def _conpty_native_key_sender(proc):
     return key
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows ConPTY approval/model regression")
+@pytest.mark.platforms("win32")
 def test_windows_conpty_approval_and_model_confirmation(tmp_path):
     root = Path(__file__).resolve().parents[2]
     binary = Path(os.environ.get("HEX_TUI_TEST_BINARY", root / "target/debug/hex-tui.exe"))
@@ -875,7 +875,7 @@ def test_windows_conpty_approval_and_model_confirmation(tmp_path):
                       + "\n".join(screen.display))
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows ConPTY resume/final-response regression")
+@pytest.mark.platforms("win32")
 def test_windows_conpty_resume_and_canonical_prompt_history(tmp_path):
     import codecs
     import sqlite3

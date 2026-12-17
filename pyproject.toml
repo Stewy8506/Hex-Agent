@@ -72,6 +72,12 @@ harness = "harness_core.client.cli:entrypoint"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "platforms: host platform gating; args are sys.platform values (e.g. platforms('win32'))",
+    "network: test may open non-local network connections",
+    "integration: end-to-end integration test",
+    "live: test talks to real provider APIs",
+]
 
 [tool.setuptools]
 include-package-data = false
