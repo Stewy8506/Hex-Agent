@@ -1,0 +1,57 @@
+# Messaging Gateways: Adapters, Pairing and Delivery
+
+HEX connects agents to chat platforms through gateway adapters in
+`harness_core.capabilities.gateways`.
+
+## Adapter contract
+
+Every adapter built on the SDK (`capabilities/gateways/sdk.py`) provides:
+
+- `poll() -> list[IncomingMessage]` - normalize inbound platform messages.
+- `send(OutgoingMessage) -> str` - one outbound message, returning the remote id.
+- `authorize(message) -> bool` - pairing check (deny by default).
+- `deliver(message) -> DeliveryRecord` - ledger-backed send with recorded outcome.
+- `dispatch(message) -> bool` - authorize, then hand to `on_message`.
+- `run_once() -> int` - one poll/authorize/dispatch cycle.
+
+The reusable contract assertions live in
+`tests/capabilities/gateway_contract.py` and must pass for every adapter.
+
+## Pairing (default deny)
+
+`PairingStore` records which `(platform, user_id)` may talk to the agent. An
+adapter with no pairing store, or an unpaired sender, is rejected and audited
+(`SECURITY_AUDIT` log line). Open mode is explicit:
+
+```python
+from harness_core.capabilities.gateways.sdk import PairingStore
+
+pairing = PairingStore("~/.hex/gateway_pairing.json")
+pairing.pair("slack", "U12345", label="owner")
+pairing.set_open(True)   # audited opt-out of pairing; off by default
+```
+
+`PairingCodeManager` issues single-use, TTL-bounded codes
+(`generate(platform)` / `redeem(platform, code, user_id)`).
+
+## Delivery ledger
+
+`DeliveryLedger` (`$HEX_HOME/gateway_delivery.db`) journals every outbound
+message before it is sent: `pending` → `sent` (remote id) or `failed` after
+`MAX_DELIVERY_ATTEMPTS`. `retry_pending()` re-sends pending rows after an
+outage; `prune(days)` clears old finished rows. The ledger survives restarts.
+
+## Adapters and configuration
+
+| Adapter | Env | Notes |
+| :--- | :--- | :--- |
+| Telegram | `TELEGRAM_BOT_TOKEN`, allowlists | existing full adapter |
+| Discord | `DISCORD_BOT_TOKEN` | send-only ingress |
+| Slack | `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID` | polls `conversations.history`, sends `chat.postMessage` |
+| Email | `EmailConfig(address=...)` | injected IMAP/SMTP transport, parses RFC822 bodies |
+
+`GatewayManager(..., slack_gateway=..., email_gateway=...)` supervises the SDK
+adapters alongside Telegram/Discord (`poll_once`, background polling thread,
+`get_status`).
+
+Transports are injected, so tests run entirely against fakes - no network.
