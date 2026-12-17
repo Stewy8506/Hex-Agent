@@ -31,6 +31,15 @@ SEVERITY_MAP: dict[int, str] = {
 }
 
 
+def _position_offset(lines: list[str], line: int, character: int) -> int:
+    """Convert an LSP position (UTF-16 code units) to a Python string offset."""
+    if not 0 <= line < len(lines):
+        raise ValueError(f"line {line} is outside the document")
+    encoded = lines[line].encode("utf-16-le")
+    text_prefix = encoded[: max(0, character) * 2].decode("utf-16-le", errors="ignore")
+    return sum(len(item) for item in lines[:line]) + len(text_prefix)
+
+
 def path_to_uri(path: Path | str) -> str:
     """Convert local file path to LSP file URI."""
     return Path(path).resolve().as_uri()
@@ -594,6 +603,7 @@ class LSPClient:
                         "willSave": False,
                         "willSaveWaitUntil": False,
                         "didSave": True,
+                        "change": 2,
                     },
                     "publishDiagnostics": {
                         "relatedInformation": True,
@@ -611,6 +621,16 @@ class LSPClient:
                     },
                     "references": {
                         "dynamicRegistration": False,
+                    },
+                    "codeAction": {
+                        "dynamicRegistration": False,
+                        "codeActionLiteralSupport": {
+                            "codeActionKind": {"valueSet": ["quickfix", "refactor", "source"]}
+                        },
+                    },
+                    "rename": {
+                        "dynamicRegistration": False,
+                        "prepareSupport": False,
                     },
                 },
             },
@@ -695,6 +715,132 @@ class LSPClient:
             ],
         }
         self.transport.send_notification("textDocument/didChange", params)
+
+    def did_change_ranges(
+        self,
+        file_path: Path | str,
+        changes: list[dict[str, Any]],
+        version: int | None = None,
+    ) -> None:
+        """Send incremental textDocument/didChange content changes.
+
+        Each change is ``{"range": {start, end}, "rangeLength"?: int, "text": str}``;
+        a change without a range replaces the whole document (legal in
+        incremental mode).
+        """
+        if not changes:
+            return
+        uri = path_to_uri(Path(file_path).resolve())
+        if version is None:
+            version = self._doc_versions.get(uri, 1) + 1
+        self._doc_versions[uri] = version
+        normalized: list[dict[str, Any]] = []
+        for change in changes:
+            if not isinstance(change, dict) or "text" not in change:
+                raise ValueError("each change needs a 'text' field")
+            item: dict[str, Any] = {"text": str(change["text"])}
+            if isinstance(change.get("range"), dict):
+                item["range"] = change["range"]
+            if isinstance(change.get("rangeLength"), int):
+                item["rangeLength"] = change["rangeLength"]
+            normalized.append(item)
+        self.transport.send_notification(
+            "textDocument/didChange",
+            {
+                "textDocument": {"uri": uri, "version": version},
+                "contentChanges": normalized,
+            },
+        )
+
+    def code_action(
+        self,
+        file_path: Path | str,
+        line: int,
+        character: int,
+        end_line: int | None = None,
+        end_character: int | None = None,
+        diagnostics: list[dict[str, Any]] | None = None,
+        timeout: float = 10.0,
+    ) -> list[dict[str, Any]]:
+        """Request textDocument/codeAction for a range."""
+        uri = path_to_uri(Path(file_path).resolve())
+        params = {
+            "textDocument": {"uri": uri},
+            "range": {
+                "start": {"line": int(line), "character": int(character)},
+                "end": {
+                    "line": int(end_line if end_line is not None else line),
+                    "character": int(end_character if end_character is not None else character),
+                },
+            },
+            "context": {"diagnostics": list(diagnostics or [])},
+        }
+        result = self.transport.send_request("textDocument/codeAction", params, timeout=timeout)
+        return result if isinstance(result, list) else []
+
+    def rename(
+        self,
+        file_path: Path | str,
+        line: int,
+        character: int,
+        new_name: str,
+        timeout: float = 10.0,
+    ) -> dict[str, Any]:
+        """Request textDocument/rename and return the WorkspaceEdit."""
+        if not str(new_name).strip():
+            raise ValueError("new_name is required")
+        uri = path_to_uri(Path(file_path).resolve())
+        params = {
+            "textDocument": {"uri": uri},
+            "position": {"line": int(line), "character": int(character)},
+            "newName": str(new_name),
+        }
+        result = self.transport.send_request("textDocument/rename", params, timeout=timeout)
+        return result if isinstance(result, dict) else {}
+
+    def apply_workspace_edit(self, edit: dict[str, Any]) -> list[str]:
+        """Apply a WorkspaceEdit, refusing any file outside the workspace root.
+
+        Edits are applied against the original document text in descending
+        offset order so earlier positions stay valid. Returns the changed paths.
+        """
+        root = (self.workspace_root or Path.cwd()).resolve()
+        edits: dict[Path, list[dict[str, Any]]] = {}
+        changes = edit.get("changes") if isinstance(edit, dict) else None
+        if isinstance(changes, dict):
+            for uri, text_edits in changes.items():
+                edits.setdefault(Path(uri_to_path(str(uri))).resolve(), []).extend(text_edits or [])
+        document_changes = edit.get("documentChanges") if isinstance(edit, dict) else None
+        for change in document_changes or []:
+            if not isinstance(change, dict) or change.get("kind") != "edit":
+                continue
+            uri = (change.get("textDocument") or {}).get("uri")
+            if uri:
+                edits.setdefault(Path(uri_to_path(str(uri))).resolve(), []).extend(change.get("edits") or [])
+
+        applied: list[str] = []
+        for path, text_edits in edits.items():
+            if not path.is_relative_to(root):
+                raise PermissionError(f"workspace edit targets a file outside the workspace: {path}")
+            if not path.is_file():
+                raise FileNotFoundError(str(path))
+            original = path.read_text(encoding="utf-8")
+            lines = original.splitlines(keepends=True)
+            spans = [
+                (
+                    _position_offset(lines, item["range"]["start"]["line"], item["range"]["start"]["character"]),
+                    _position_offset(lines, item["range"]["end"]["line"], item["range"]["end"]["character"]),
+                    str(item.get("newText", "")),
+                )
+                for item in text_edits
+                if isinstance(item, dict) and isinstance(item.get("range"), dict)
+            ]
+            updated = original
+            for start, end, new_text in sorted(spans, reverse=True):
+                updated = updated[:start] + new_text + updated[end:]
+            path.write_text(updated, encoding="utf-8")
+            applied.append(str(path))
+        return applied
 
     def did_close(self, file_path: Path | str) -> None:
         """Send textDocument/didClose notification."""

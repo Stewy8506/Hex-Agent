@@ -171,6 +171,59 @@ class LSPManager:
             logger.debug("LSP get_definition error: %s", exc)
             return []
 
+    def code_action(
+        self,
+        file_path: Path | str,
+        line: int,
+        character: int,
+        *,
+        end_line: int | None = None,
+        end_character: int | None = None,
+        diagnostics: list[dict[str, Any]] | None = None,
+        timeout: float = 10.0,
+    ) -> list[dict[str, Any]]:
+        """Query code actions for a 1-based range."""
+        try:
+            client = self.get_client_for_file(file_path, auto_start=True, timeout=timeout)
+            if not client:
+                return []
+            start_line = max(0, line - 1) if line > 0 else 0
+            start_char = max(0, character - 1) if character > 0 else 0
+            stop_line = max(0, (end_line if end_line is not None else line) - 1)
+            stop_char = max(0, (end_character if end_character is not None else character) - 1)
+            return client.code_action(
+                file_path,
+                start_line,
+                start_char,
+                end_line=stop_line,
+                end_character=stop_char,
+                diagnostics=diagnostics,
+                timeout=timeout,
+            )
+        except Exception as exc:
+            logger.debug("LSP code_action error: %s", exc)
+            return []
+
+    def rename(
+        self,
+        file_path: Path | str,
+        line: int,
+        character: int,
+        new_name: str,
+        timeout: float = 10.0,
+    ) -> dict[str, Any]:
+        """Request a rename workspace edit for a 1-based position."""
+        try:
+            client = self.get_client_for_file(file_path, auto_start=True, timeout=timeout)
+            if not client:
+                return {}
+            start_line = max(0, line - 1) if line > 0 else 0
+            start_char = max(0, character - 1) if character > 0 else 0
+            return client.rename(file_path, start_line, start_char, new_name, timeout=timeout)
+        except Exception as exc:
+            logger.debug("LSP rename error: %s", exc)
+            return {}
+
     def get_references(
         self,
         file_path: Path | str,
