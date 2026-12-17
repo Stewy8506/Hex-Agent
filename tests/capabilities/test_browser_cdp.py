@@ -1,0 +1,139 @@
+"""Tests for CDP browser automation against a fake local CDP websocket server."""
+
+from __future__ import annotations
+
+import base64
+import json
+import threading
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from harness_core.capabilities.browser import HeadlessBrowserSession
+from harness_core.capabilities.browser_cdp import CDPBrowserSession, CDPError, CDPSession
+from websockets.sync.server import serve
+
+
+def _fake_handler(ws) -> None:
+    for raw in ws:
+        message = json.loads(raw)
+        method = message.get("method")
+        params = message.get("params") or {}
+        if method == "Never.respond":
+            continue
+        if method == "Unknown.fail":
+            ws.send(json.dumps({"id": message["id"], "error": {"code": -32601, "message": "no such method"}}))
+            continue
+        if method == "Runtime.evaluate":
+            expression = str(params.get("expression", ""))
+            if "document.readyState" in expression:
+                value = "complete"
+            elif "location.href" in expression:
+                value = {"url": "https://example.com/", "title": "Example"}
+            elif "document.body" in expression:
+                value = "hello page"
+            elif "querySelector" in expression and "el.click" in expression:
+                value = "CLICKED"
+            elif "querySelector" in expression and "el.value" in expression:
+                value = "TYPED"
+            else:
+                value = expression
+            result = {"result": {"type": "string", "value": value}}
+        elif method == "Page.captureScreenshot":
+            result = {"data": base64.b64encode(b"\x89PNG-fake").decode("ascii")}
+        elif method == "Accessibility.getFullAXTree":
+            result = {"nodes": [{"role": {"value": "button"}, "name": {"value": "OK"}}]}
+        else:
+            result = {}
+        ws.send(json.dumps({"id": message["id"], "result": result}))
+
+
+class _CDPServerCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = serve(_fake_handler, "127.0.0.1", 0)
+        cls.endpoint = f"ws://127.0.0.1:{cls.server.socket.getsockname()[1]}/devtools/page/1"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+
+
+class TestCDPBrowserSession(_CDPServerCase):
+    def setUp(self) -> None:
+        self.session = CDPBrowserSession(self.endpoint, timeout=5)
+        self.session.connect()
+        self._tmp = TemporaryDirectory()
+
+    def tearDown(self) -> None:
+        self.session.close()
+        self._tmp.cleanup()
+
+    def test_evaluate_returns_value(self) -> None:
+        result = self.session.evaluate("1 + 1")
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(result.content, "1 + 1")
+
+    def test_navigate_waits_and_reports(self) -> None:
+        result = self.session.navigate("https://example.com")
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(result.url, "https://example.com/")
+        self.assertEqual(result.title, "Example")
+        self.assertEqual(result.content, "hello page")
+
+    def test_click_and_type(self) -> None:
+        click = self.session.click("#go")
+        self.assertTrue(click.ok, click.error)
+        self.assertEqual(click.content, "CLICKED")
+        typed = self.session.type("#name", "hex")
+        self.assertTrue(typed.ok, typed.error)
+        self.assertEqual(typed.content, "TYPED")
+
+    def test_screenshot_writes_file(self) -> None:
+        target = Path(self._tmp.name) / "shot.png"
+        result = self.session.screenshot(target)
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(Path(result.screenshot_path).read_bytes(), b"\x89PNG-fake")
+
+    def test_snapshot_accessibility_tree(self) -> None:
+        result = self.session.snapshot()
+        self.assertTrue(result.ok, result.error)
+        self.assertIn("button: OK", result.content)
+
+    def test_error_response_raises_cdp_error(self) -> None:
+        with self.assertRaises(CDPError):
+            self.session.session.call("Unknown.fail")
+
+    def test_timeout_is_bounded(self) -> None:
+        session = CDPSession(self.endpoint, timeout=0.3)
+        session.connect()
+        try:
+            with self.assertRaises(TimeoutError):
+                session.call("Never.respond")
+        finally:
+            session.close()
+
+    def test_call_before_connect_raises(self) -> None:
+        fresh = CDPSession(self.endpoint, timeout=2)
+        try:
+            with self.assertRaises(ConnectionError):
+                fresh.call("Page.enable")
+        finally:
+            fresh.close()
+
+
+class TestBrowserSessionCDPDelegation(_CDPServerCase):
+    def test_unsupported_actions_delegate_when_attached(self) -> None:
+        browser = HeadlessBrowserSession("task-cdp")
+        try:
+            before = browser.click("#go")
+            self.assertFalse(before.ok)
+            attached = browser.attach_cdp(self.endpoint, timeout=5)
+            self.assertTrue(attached.ok)
+            self.assertTrue(browser.click("#go").ok)
+            self.assertTrue(browser.type("#name", "hex").ok)
+            self.assertTrue(browser.evaluate("2 + 2").ok)
+        finally:
+            browser.close()

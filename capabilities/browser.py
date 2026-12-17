@@ -131,6 +131,7 @@ class HeadlessBrowserSession:
         self.text_content = ""
         self.elements: list[dict[str, Any]] = []
         self.history: list[str] = []
+        self._cdp: Any | None = None
         self._lock = threading.Lock()
 
     def navigate(self, url: str) -> BrowserActionResult:
@@ -222,22 +223,46 @@ class HeadlessBrowserSession:
             ),
         )
 
+    def attach_cdp(self, endpoint: str, timeout: float | None = None) -> BrowserActionResult:
+        """Attach a CDP automation backend (ws:// endpoint) to this session.
+
+        Once attached, click/type/evaluate/screenshot drive a real browser
+        instead of reporting the HTML-only limitation.
+        """
+        from harness_core.capabilities.browser_cdp import CDPBrowserSession
+
+        with self._lock:
+            if self._cdp is not None:
+                self._cdp.close()
+            session = CDPBrowserSession(endpoint, timeout=timeout or self.timeout)
+            session.connect()
+            self._cdp = session
+        return BrowserActionResult(action="attach", content=endpoint, ok=True)
+
     def click(self, selector: str) -> BrowserActionResult:
-        """Clicks require a rendering engine; report the limitation instead of faking it."""
+        """Click via CDP when attached; otherwise report the limitation."""
+        if self._cdp is not None:
+            return self._cdp.click(selector)
         return self._unsupported(BrowserAction.CLICK, f"selector '{selector}' was not dispatched")
 
     def type(self, selector: str, text: str) -> BrowserActionResult:
-        """Typing requires a rendering engine; no input state is mutated."""
+        """Type via CDP when attached; otherwise no input state is mutated."""
+        if self._cdp is not None:
+            return self._cdp.type(selector, text)
         return self._unsupported(BrowserAction.TYPE, f"no text was entered into '{selector}'")
 
     def screenshot(self, output_path: Path | str | None = None) -> BrowserActionResult:
-        """No image can be captured without a renderer; use snapshot for page text."""
+        """Capture a screenshot via CDP when attached; otherwise explain the limitation."""
+        if self._cdp is not None:
+            return self._cdp.screenshot(output_path)
         return self._unsupported(
             BrowserAction.SCREENSHOT, "use action='snapshot' for the parsed page text instead"
         )
 
     def evaluate(self, script: str) -> BrowserActionResult:
-        """Arbitrary JavaScript is not executed by this capability."""
+        """Evaluate JavaScript via CDP when attached; otherwise refuse."""
+        if self._cdp is not None:
+            return self._cdp.evaluate(script)
         return self._unsupported(
             BrowserAction.EVALUATE, f"script was not executed: {str(script)[:80]}"
         )
@@ -245,6 +270,9 @@ class HeadlessBrowserSession:
     def close(self) -> None:
         """Terminate the browser session."""
         with self._lock:
+            if self._cdp is not None:
+                self._cdp.close()
+                self._cdp = None
             self.raw_html = ""
             self.elements.clear()
             self.text_content = ""
