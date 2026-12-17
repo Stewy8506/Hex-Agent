@@ -249,3 +249,31 @@ never import plugin namespaces, and plugins may only import the public API
 (`harness_core.extensions.plugin_api`, `harness_core.extensions.manifest`,
 `harness_core.extensions.catalog`, `harness_core.providers.profile`,
 `harness_core.providers.registry`).
+
+## MCP Server Trust, Health and Secret Hygiene
+
+MCP servers are executable processes, so HEX treats them as a trust boundary
+(`harness_core.mcp_security`):
+
+- **Fingerprints**: a server is identified by a SHA-256 over its executable
+  identity - command, args, URL and the *names* of env vars/headers. Rotating a
+  secret does not invalidate an approval; changing what runs does.
+- **Trust records**: `MCPTrustStore` (`$HEX_HOME/mcp_trust.json`) stores
+  approvals, optional per-server tool allowlists and an env-var reference for
+  OAuth tokens (never the token itself). `require_trusted()` fails closed for an
+  unknown or changed server. Enforcement in the startup path is opt-in until
+  the `hex mcp` approval command lands with the P7 CLI work.
+- **Tool allowlists**: `MCPClientAdapter(allowed_tools=...)` filters discovery;
+  skipped tools are reported in `skipped_tools`.
+- **Sampling and elicitation**: server-initiated requests are routed to
+  handlers registered with `set_sampling_handler` / `set_elicitation_handler`.
+  The initialize handshake advertises those capabilities only when a handler
+  exists; unsupported requests receive JSON-RPC `-32601`.
+- **Circuit breaker**: `CircuitBreaker` (`harness_core.mcp_health`) opens after
+  repeated failures, rejects calls while open, allows one half-open probe after
+  the cooldown and closes on success. Pass one as
+  `MCPClientAdapter(circuit_breaker=...)`.
+- **Secret masking**: `mask_secrets()` redacts credential-bearing values while
+  preserving `${secret:name}` references. `get_manifest_data()` returns a
+  masked server config, so display, telemetry and support bundles never see
+  raw values.
