@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, urlparse
 from harness_core.client.dashboard import DASHBOARD_HTML
 from harness_core.core.models import TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
+from harness_core.storage.cow import compute_workspace_diff
 from harness_core.storage.db import ClaimTransactionError, ConcurrencyFenceError
 
 from harness_core.i18n import t
@@ -66,6 +67,27 @@ class HarnessAPIApp:
         self.auth_token = auth_token
         self.start_time = time.time()
         self.is_draining = False
+
+    def _task_diff(self, task_id: str) -> str:
+        """Unified diff between the base checkpoint and the latest attempt workspace."""
+        checkpoint = self.orch.ledger.get_latest_checkpoint(task_id)
+        attempts = self.orch.ledger.list_attempts(task_id)
+        if not attempts:
+            return ""
+        default_ws = getattr(self.orch, "default_workspace", None)
+        attempt_ws = attempts[-1].get("workspace_path")
+        if not attempt_ws or not Path(attempt_ws).is_dir():
+            attempt_ws = str(default_ws) if default_ws else ""
+        if not attempt_ws:
+            return ""
+        snapshot = checkpoint.get("snapshot_path") if checkpoint else None
+        if snapshot and Path(str(snapshot)).is_dir():
+            base_dir = str(snapshot)
+        else:
+            base_dir = str(default_ws) if default_ws else ""
+        if not base_dir or base_dir == attempt_ws:
+            return ""
+        return compute_workspace_diff(base_dir, attempt_ws)
 
     def handle_request(
         self,
@@ -254,7 +276,7 @@ class HarnessAPIApp:
                     created = self.orch.submit_and_run(req, auto_execute=bool(body.get("auto_execute", True)))
                     return (HTTPStatus.CREATED, created, "application/json")
 
-            m_task_sub = re.fullmatch(r"/v1/tasks/([^/:]+)(?:/(events|proof|artifacts))?", route)
+            m_task_sub = re.fullmatch(r"/v1/tasks/([^/:]+)(?:/(events|proof|artifacts|diff))?", route)
             if method == "GET" and m_task_sub:
                 task_id, sub = m_task_sub.group(1), m_task_sub.group(2)
                 task = self.orch.ledger.get_task(task_id)
@@ -262,6 +284,8 @@ class HarnessAPIApp:
                     return (HTTPStatus.NOT_FOUND, {"error": f"Task not found: {task_id}"}, "application/json")
                 if sub is None:
                     return (HTTPStatus.OK, task, "application/json")
+                if sub == "diff":
+                    return (HTTPStatus.OK, {"task_id": task_id, "diff": self._task_diff(task_id)}, "application/json")
                 if sub == "events":
                     events = self.orch.ledger.list_events(task_id)
                     calls = self.orch.ledger.list_tool_calls(task_id)

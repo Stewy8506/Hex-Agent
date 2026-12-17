@@ -319,10 +319,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     async function selectTask(taskId) {
       currentTaskId = taskId;
       document.getElementById("selectedTaskBadge").textContent = taskId;
-      const [task, eventsData, proofData] = await Promise.all([
+      const [task, eventsData, proofData, diffData] = await Promise.all([
         api(`/v1/tasks/${taskId}`),
         api(`/v1/tasks/${taskId}/events`),
         api(`/v1/tasks/${taskId}/proof`),
+        api(`/v1/tasks/${taskId}/diff`),
       ]);
       document.getElementById("taskActions").innerHTML = `
         <button class="btn-secondary" onclick="taskAction('${taskId}', 'pause')">⏸ Pause</button>
@@ -333,11 +334,34 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       detail.innerHTML = `
         <div class="kv"><span>Goal:</span> <strong>${task.goal}</strong></div>
         <div class="kv"><span>Status:</span> ${statusBadge(task.status)} | <span>Execution Mode:</span> <code>${task.execution_mode}</code> | <span>CoW Tree SHA:</span> <code>${task.active_workspace_tree_sha || 'none'}</code></div>
+        <h3 style="font-size:0.85rem;margin:12px 0 6px;color:var(--muted);">Workspace Diff</h3>
+        <pre id="diffView"></pre>
+        <h3 style="font-size:0.85rem;margin:12px 0 6px;color:var(--muted);">Live Events (SSE)</h3>
+        <pre id="liveEvents">waiting for events...</pre>
         <h3 style="font-size:0.85rem;margin:12px 0 6px;color:var(--muted);">Proof-Carrying Artifact Bundle (FR-018)</h3>
         <pre>${JSON.stringify(proofData, null, 2)}</pre>
         <h3 style="font-size:0.85rem;margin:12px 0 6px;color:var(--muted);">Append-Only Event Stream &amp; Memoized Call Journal (FR-010, FR-015)</h3>
         <pre>${JSON.stringify(eventsData, null, 2)}</pre>
       `;
+      document.getElementById("diffView").textContent = diffData.diff || "(no workspace diff)";
+      subscribeTaskEvents(taskId);
+    }
+
+    let eventSource = null;
+
+    function subscribeTaskEvents(taskId) {
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+      if (!window.EventSource) return;
+      const tokenParam = HEX_TOKEN ? `&token=${encodeURIComponent(HEX_TOKEN)}` : "";
+      eventSource = new EventSource(`/v1/tasks/${taskId}/events?stream=true${tokenParam}`);
+      eventSource.onmessage = (event) => {
+        const stream = document.getElementById("liveEvents");
+        if (!stream) return;
+        stream.textContent = event.data + "\n" + stream.textContent;
+      };
     }
 
     async function submitTask() {
