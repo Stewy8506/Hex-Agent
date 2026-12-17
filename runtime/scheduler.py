@@ -10,6 +10,7 @@ import contextlib
 import json
 import logging
 import os
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -303,7 +304,7 @@ class ScheduledJob:
 class TaskScheduler:
     """Persistent scheduler managing scheduled jobs, due task execution, and alerts."""
 
-    def __init__(self, storage_path: Path | str | None = None) -> None:
+    def __init__(self, storage_path: Path | str | None = None, lock_timeout: float = 10.0) -> None:
         if storage_path is not None:
             self.storage_path = Path(storage_path)
         else:
@@ -316,6 +317,19 @@ class TaskScheduler:
                     self.storage_path = Path(data_dir) / "schedules.json"
                 else:
                     self.storage_path = Path.home() / ".hex" / "schedules.json"
+        self.lock_timeout = float(lock_timeout)
+
+    def _with_jobs_lock(self, mutator: Any) -> Any:
+        """Run a load-modify-save mutation under the scheduler tick lock."""
+        lock_path = self.storage_path.with_name(self.storage_path.name + ".lock")
+        deadline = time.monotonic() + self.lock_timeout
+        while True:
+            with _tick_lock(lock_path) as acquired:
+                if acquired:
+                    return mutator()
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Could not acquire the scheduler lock {lock_path}")
+            time.sleep(0.05)
 
     def load_jobs(self) -> list[ScheduledJob]:
         """Safely loads scheduled jobs from the JSON storage file."""
@@ -362,20 +376,28 @@ class TaskScheduler:
             enabled=True,
             next_run=next_run,
         )
-        jobs = self.load_jobs()
-        jobs.append(job)
-        self.save_jobs(jobs)
-        return job
+
+        def _mutate() -> ScheduledJob:
+            jobs = self.load_jobs()
+            jobs.append(job)
+            self.save_jobs(jobs)
+            return job
+
+        return self._with_jobs_lock(_mutate)
 
     def remove_job(self, job_id: str) -> bool:
         """Removes a scheduled job by job_id. Returns True if removed, False if not found."""
-        jobs = self.load_jobs()
-        initial_count = len(jobs)
-        jobs = [j for j in jobs if j.job_id != job_id]
-        if len(jobs) < initial_count:
-            self.save_jobs(jobs)
-            return True
-        return False
+
+        def _mutate() -> bool:
+            jobs = self.load_jobs()
+            initial_count = len(jobs)
+            jobs = [j for j in jobs if j.job_id != job_id]
+            if len(jobs) < initial_count:
+                self.save_jobs(jobs)
+                return True
+            return False
+
+        return self._with_jobs_lock(_mutate)
 
     def list_jobs(self, include_disabled: bool = True) -> list[ScheduledJob]:
         """Lists all registered scheduled jobs."""

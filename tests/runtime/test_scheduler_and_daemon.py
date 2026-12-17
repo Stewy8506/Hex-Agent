@@ -763,3 +763,44 @@ class TestCliScheduleAndDaemon(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSchedulerMutationLocking(unittest.TestCase):
+    """Mutations must share the tick lock so a concurrent tick cannot clobber them."""
+
+    def setUp(self) -> None:
+        self.tmp_path = Path(tempfile.mkdtemp())
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp_path, ignore_errors=True)
+
+    def test_add_and_remove_take_the_tick_lock(self) -> None:
+        from contextlib import contextmanager
+
+        scheduler = TaskScheduler(self.tmp_path / "schedules.json")
+        entered: list[Path] = []
+
+        @contextmanager
+        def recording_lock(lock_path):
+            entered.append(Path(lock_path))
+            yield True
+
+        with patch("harness_core.runtime.scheduler._tick_lock", recording_lock):
+            job = scheduler.add_job("*/5 * * * *", "goal")
+            self.assertTrue(scheduler.remove_job(job.job_id))
+
+        self.assertEqual(len(entered), 2)
+        self.assertEqual(entered[0], self.tmp_path / "schedules.json.lock")
+
+    def test_mutation_times_out_when_lock_is_held(self) -> None:
+        from contextlib import contextmanager
+
+        scheduler = TaskScheduler(self.tmp_path / "schedules.json", lock_timeout=0.05)
+
+        @contextmanager
+        def busy_lock(lock_path):
+            yield False
+
+        with patch("harness_core.runtime.scheduler._tick_lock", busy_lock):
+            with self.assertRaises(TimeoutError):
+                scheduler.add_job("*/5 * * * *", "goal")
