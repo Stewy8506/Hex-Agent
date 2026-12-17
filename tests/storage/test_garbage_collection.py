@@ -375,3 +375,62 @@ auto_vacuum = false
         self.assertEqual(cfg_toml["workspace_ttl"], "48h")
         self.assertEqual(cfg_toml["cas_ttl"], "14d")
         self.assertFalse(cfg_toml["auto_vacuum"])
+
+
+class TestGarbageCollectionFailsClosed(unittest.TestCase):
+    """A ledger error must never turn into 'nothing is protected, delete everything'."""
+
+    def setUp(self) -> None:
+        self._temp_dir = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._temp_dir.name)
+        self.data_dir = self.tmp_path / "data"
+        for sub in ("active_workspaces", "cow_snapshots", "cas", "cas_artifacts"):
+            (self.data_dir / sub).mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self) -> None:
+        self._temp_dir.cleanup()
+
+    def _old_dir(self, root: Path, name: str) -> Path:
+        path = root / name
+        path.mkdir(parents=True)
+        (path / "file.txt").write_text("payload", encoding="utf-8")
+        old = time.time() - 30 * 86400
+        os.utime(path, (old, old))
+        return path
+
+    def test_workspace_sweep_aborts_when_ledger_query_fails(self) -> None:
+        ws_dir = self._old_dir(self.data_dir / "active_workspaces", "ws_tsk_deadbeef_1")
+        snap_dir = self._old_dir(self.data_dir / "cow_snapshots", "snap_tsk_deadbeef_step1")
+        ledger = MagicMock()
+        ledger.get_terminal_unpinned_tasks_older_than.side_effect = RuntimeError("database is locked")
+        gc = GarbageCollector(data_dir=self.data_dir, ledger=ledger)
+        report = gc.run_sweep(skip_vacuum=True)
+        self.assertIn("workspaces", report.skipped_sweeps)
+        self.assertTrue(report.errors)
+        self.assertTrue(ws_dir.exists())
+        self.assertTrue(snap_dir.exists())
+        self.assertEqual(report.workspaces_deleted, 0)
+
+    def test_cas_sweep_aborts_when_mark_phase_fails(self) -> None:
+        cas_file = self.data_dir / "cas" / ("a" * 64 + ".tar.gz")
+        cas_file.write_text("blob", encoding="utf-8")
+        old = time.time() - 30 * 86400
+        os.utime(cas_file, (old, old))
+        ledger = MagicMock()
+        ledger.get_terminal_unpinned_tasks_older_than.return_value = []
+        ledger.conn = None  # backend that cannot enumerate protected tasks
+        ledger.get_active_or_pinned_cas_hashes.side_effect = RuntimeError("mark query failed")
+        gc = GarbageCollector(data_dir=self.data_dir, ledger=ledger)
+        report = gc.run_sweep(skip_vacuum=True)
+        self.assertIn("workspaces", report.skipped_sweeps)
+        self.assertIn("cas", report.skipped_sweeps)
+        self.assertTrue(cas_file.exists())
+        self.assertEqual(report.cas_blobs_deleted, 0)
+
+    def test_no_ledger_collects_only_unowned_orphans(self) -> None:
+        owned = self._old_dir(self.data_dir / "active_workspaces", "ws_tsk_cafebabe_1")
+        orphan = self._old_dir(self.data_dir / "active_workspaces", "orphan_ws")
+        report = GarbageCollector(data_dir=self.data_dir, ledger=None).run_sweep(skip_vacuum=True)
+        self.assertEqual(report.skipped_sweeps, ["workspaces:task-owned", "cas"])
+        self.assertTrue(owned.exists())
+        self.assertFalse(orphan.exists())

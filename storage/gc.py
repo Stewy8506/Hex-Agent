@@ -117,6 +117,7 @@ class GCReport:
     vacuum_mode: str = "none"
     duration_ms: int = 0
     errors: list[str] = field(default_factory=list)
+    skipped_sweeps: list[str] = field(default_factory=list)
     details: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -138,6 +139,7 @@ class GCReport:
             "vacuum_mode": self.vacuum_mode,
             "duration_ms": self.duration_ms,
             "errors": self.errors,
+            "skipped_sweeps": self.skipped_sweeps,
             "details": self.details,
         }
 
@@ -246,26 +248,37 @@ class GarbageCollector:
         expired_tasks: set[str] = set()
         pinned_or_active_tasks: set[str] = set()
 
-        if self.ledger is not None:
+        ledger_available = self.ledger is not None
+        if ledger_available:
             try:
                 # 1. Query expired terminal tasks
                 terminal_unpinned = self.ledger.get_terminal_unpinned_tasks_older_than(cutoff_iso)
                 expired_tasks = {t["task_id"] for t in terminal_unpinned if t.get("task_id")}
 
                 # 2. Query pinned or active tasks (explicitly protected)
-                if hasattr(self.ledger, "conn") and self.ledger.conn is not None:
-                    with self.ledger._lock:
-                        prot_rows = self.ledger.conn.execute(
-                            """
-                            SELECT task_id FROM tasks
-                            WHERE pinned = 1
-                               OR status NOT IN ('SUCCEEDED', 'COMPLETED', 'FAILED', 'ABANDONED')
-                            """
-                        ).fetchall()
-                        pinned_or_active_tasks = {r["task_id"] for r in prot_rows if r["task_id"]}
+                if not (hasattr(self.ledger, "conn") and self.ledger.conn is not None):
+                    logger.warning("Skipping workspace/snapshot GC: backend cannot enumerate protected tasks")
+                    report.skipped_sweeps.append("workspaces")
+                    return
+                with self.ledger._lock:
+                    prot_rows = self.ledger.conn.execute(
+                        """
+                        SELECT task_id FROM tasks
+                        WHERE pinned = 1
+                           OR status NOT IN ('SUCCEEDED', 'COMPLETED', 'FAILED', 'ABANDONED')
+                        """
+                    ).fetchall()
+                    pinned_or_active_tasks = {r["task_id"] for r in prot_rows if r["task_id"]}
             except Exception as exc:
-                logger.warning("Error querying ledger during workspace GC: %s", exc)
+                logger.warning("Ledger query failed during workspace GC; skipping sweep: %s", exc)
                 report.errors.append(f"Ledger query error: {exc}")
+                report.skipped_sweeps.append("workspaces")
+                return
+        else:
+            # Without a ledger nothing can be proven protected: only unowned
+            # orphan directories (no task id) may be collected.
+            logger.warning("Workspace GC without a ledger: collecting unowned orphans only")
+            report.skipped_sweeps.append("workspaces:task-owned")
 
         now = time.time()
 
@@ -285,6 +298,8 @@ class GarbageCollector:
                 # Never delete pinned or active task workspaces
                 if tid and tid in pinned_or_active_tasks:
                     continue
+                if not ledger_available and tid is not None:
+                    continue  # cannot prove protection without a ledger
 
                 mtime = entry.stat().st_mtime
                 age_seconds = now - mtime
@@ -317,6 +332,8 @@ class GarbageCollector:
                 # Never delete pinned or active task snapshots
                 if tid and tid in pinned_or_active_tasks:
                     continue
+                if not ledger_available and tid is not None:
+                    continue  # cannot prove protection without a ledger
 
                 mtime = entry.stat().st_mtime
                 age_seconds = now - mtime
@@ -349,12 +366,17 @@ class GarbageCollector:
         """Reference-counted mark-and-sweep for cas/ and cas_artifacts/."""
         # MARK PHASE: Collect active and recent hashes
         marked_hashes: set[str] = set()
-        if self.ledger is not None:
-            try:
-                marked_hashes = self.ledger.get_active_or_pinned_cas_hashes(cutoff_iso)
-            except Exception as exc:
-                logger.warning("Error collecting CAS active hashes: %s", exc)
-                report.errors.append(f"CAS mark error: {exc}")
+        if self.ledger is None:
+            logger.warning("Skipping CAS GC: no ledger to prove what is referenced")
+            report.skipped_sweeps.append("cas")
+            return
+        try:
+            marked_hashes = self.ledger.get_active_or_pinned_cas_hashes(cutoff_iso)
+        except Exception as exc:
+            logger.warning("CAS mark phase failed; skipping CAS sweep: %s", exc)
+            report.errors.append(f"CAS mark error: {exc}")
+            report.skipped_sweeps.append("cas")
+            return
 
         now = time.time()
 
