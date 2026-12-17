@@ -1,0 +1,6 @@
+{
+  "acp.method_not_found": "Método no encontrado: {method}",
+  "web.unauthorized": "No autorizado",
+  "gateway.unpaired_sender": "Mensaje de {platform} descartado: remitente {sender} no emparejado",
+  "gateway.no_pairing_store": "El adaptador {platform} no tiene almacén de emparejamiento; se deniega el remitente {sender}"
+}

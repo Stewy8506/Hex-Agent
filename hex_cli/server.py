@@ -31,6 +31,8 @@ from harness_core.core.models import TaskSubmitRequest
 from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.storage.db import ClaimTransactionError, ConcurrencyFenceError
 
+from harness_core.i18n import t
+
 logger = logging.getLogger(__name__)
 
 PUBLIC_ROUTES = frozenset({"/livez", "/healthz"})
@@ -85,7 +87,7 @@ class HarnessAPIApp:
             if self.auth_token is not None and route not in PUBLIC_ROUTES:
                 token = _extract_auth_token(headers, query)
                 if not hmac.compare_digest(token, self.auth_token):
-                    return (HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized"}, "application/json")
+                    return (HTTPStatus.UNAUTHORIZED, {"error": t("web.unauthorized")}, "application/json")
 
             # Dashboard root
             if method == "GET" and route == "/":

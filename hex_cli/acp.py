@@ -60,6 +60,7 @@ from harness_core.client.acp_history import (
 from harness_core.client.acp_sessions import ACPSessionsMixin
 
 from harness_core.extensions.errors import ExtensionRevisionConflict
+from harness_core.i18n import t as _i18n_t
 
 logger = logging.getLogger(__name__)
 
@@ -451,8 +452,8 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
                 "error": {
                     "code": -32601,
                     "message": (
-                        f"Method not found: {method}. This is HEX's private "
-                        "ACP dialect (hex-private-acp/1). Supported methods: "
+                        _i18n_t("acp.method_not_found", method=method)
+                        + ". This is HEX's private ACP dialect (hex-private-acp/1). Supported methods: "
                         + ", ".join(_SUPPORTED_METHODS)
                     ),
                 },

@@ -156,7 +156,7 @@ harness_core = "harness_core"
 "harness_core.tools" = "tools"
 
 [tool.setuptools.package-data]
-harness_core = ["migrations/*.sql"]
+harness_core = ["migrations/*.sql", "locales/*.json"]
 "harness_core.client" = ["command_catalog.json"]
 "harness_core.resources.skills" = [
     "builtin/**/*",

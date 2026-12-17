@@ -44,6 +44,7 @@ def _isolate_hex_user_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("USERPROFILE", str(fake_home))
     monkeypatch.setenv("HEX_HOME", str(fake_hex_home))
     monkeypatch.setenv("HEX_PROJECTS_REGISTRY", str(fake_hex_home / "projects.json"))
+    monkeypatch.setenv("HEX_LANG", "en")
 
 
 def _is_local_address(address: Any) -> bool:

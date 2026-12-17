@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from harness_core.i18n import t
+
 logger = logging.getLogger(__name__)
 
 MAX_DELIVERY_ATTEMPTS = 3
@@ -319,16 +321,14 @@ class GatewayAdapter(ABC):
         """Pairing check; a missing pairing store means deny."""
         if self.pairing is None:
             logger.warning(
-                "SECURITY_AUDIT: %s adapter has no pairing store; denying sender %s",
-                self.platform,
-                message.sender_id,
+                "SECURITY_AUDIT: %s",
+                t("gateway.no_pairing_store", platform=self.platform, sender=message.sender_id),
             )
             return False
         if not self.pairing.is_paired(self.platform, message.sender_id):
             logger.warning(
-                "SECURITY_AUDIT: dropped %s message from unpaired sender %s",
-                self.platform,
-                message.sender_id,
+                "SECURITY_AUDIT: %s",
+                t("gateway.unpaired_sender", platform=self.platform, sender=message.sender_id),
             )
             return False
         return True

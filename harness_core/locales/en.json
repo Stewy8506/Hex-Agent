@@ -1,0 +1,6 @@
+{
+  "acp.method_not_found": "Method not found: {method}",
+  "web.unauthorized": "Unauthorized",
+  "gateway.unpaired_sender": "Dropped {platform} message from unpaired sender {sender}",
+  "gateway.no_pairing_store": "{platform} adapter has no pairing store; denying sender {sender}"
+}
