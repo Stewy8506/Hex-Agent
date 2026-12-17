@@ -17,6 +17,7 @@ import logging
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -528,6 +529,128 @@ class DockerPodmanSandbox:
         )
 
 
+class SSHSandbox:
+    """Execute commands on a remote host over the OpenSSH client.
+
+    Remote isolation, not local filesystem confinement: the command runs on the
+    remote machine. The remote host must already have the workspace at the
+    mapped path. Every remote fragment is ``shlex``-quoted.
+    """
+
+    backend_name = "ssh"
+
+    def __init__(
+        self,
+        host: str,
+        user: str = "",
+        port: int = 22,
+        remote_root: Path | str | None = None,
+        ssh_binary: str = "ssh",
+        connect_timeout: int = 10,
+        strict_host_key_checking: str = "accept-new",
+        allowed_root: Path | str | None = None,
+    ) -> None:
+        if not str(host or "").strip():
+            raise ValueError("SSH host is required")
+        if strict_host_key_checking not in ("yes", "accept-new", "no"):
+            raise ValueError("strict_host_key_checking must be yes, accept-new or no")
+        self.host = str(host).strip()
+        self.user = str(user or "").strip()
+        self.port = int(port)
+        self.remote_root = Path(remote_root).resolve() if remote_root else None
+        self.ssh_binary = ssh_binary
+        self.connect_timeout = max(1, int(connect_timeout))
+        self.strict_host_key_checking = strict_host_key_checking
+        self.allowed_root = Path(allowed_root).resolve() if allowed_root else None
+
+    @classmethod
+    def from_env(cls, allowed_root: Path | str | None = None) -> SSHSandbox:
+        host = os.environ.get("HEX_SSH_HOST", "").strip()
+        if not host:
+            raise ValueError("HEX_SSH_HOST is not set")
+        port_raw = os.environ.get("HEX_SSH_PORT", "22").strip() or "22"
+        try:
+            port = int(port_raw)
+        except ValueError as exc:
+            raise ValueError(f"HEX_SSH_PORT must be an integer, got {port_raw!r}") from exc
+        return cls(
+            host=host,
+            user=os.environ.get("HEX_SSH_USER", "").strip(),
+            port=port,
+            remote_root=os.environ.get("HEX_SSH_ROOT") or None,
+            allowed_root=allowed_root,
+        )
+
+    @classmethod
+    def is_available(cls) -> bool:
+        return shutil.which("ssh") is not None
+
+    def _remote_cwd(self, cwd: Path | str) -> str:
+        local = Path(cwd).resolve()
+        if self.allowed_root is not None and not local.is_relative_to(self.allowed_root):
+            raise PermissionError(f"cwd outside the allowed root: {local}")
+        if self.remote_root is None:
+            return local.as_posix()
+        relative = local.relative_to(self.allowed_root) if self.allowed_root is not None else Path(local.name)
+        return (self.remote_root / relative).as_posix()
+
+    def build_ssh_command(
+        self,
+        cmd: list[str],
+        cwd: Path | str,
+        env: dict[str, str] | None = None,
+    ) -> list[str]:
+        """Build the argv for one remote command (quoted, non-interactive)."""
+        remote_cwd = self._remote_cwd(cwd)
+        env_prefix = ""
+        if env:
+            assignments = " ".join(f"{key}={shlex.quote(str(value))}" for key, value in sorted(env.items()))
+            env_prefix = f"env {assignments} "
+        remote = (
+            f"cd {shlex.quote(remote_cwd)} && exec {env_prefix}"
+            f"{shlex.join([str(part) for part in cmd])}"
+        )
+        target = f"{self.user}@{self.host}" if self.user else self.host
+        return [
+            self.ssh_binary,
+            "-o", "BatchMode=yes",
+            "-o", f"StrictHostKeyChecking={self.strict_host_key_checking}",
+            "-o", f"ConnectTimeout={self.connect_timeout}",
+            "-p", str(self.port),
+            target,
+            "--",
+            remote,
+        ]
+
+    def execute(
+        self,
+        cmd: list[str],
+        cwd: Path | str,
+        env: dict[str, str] | None = None,
+        timeout: float = 30.0,
+    ) -> SandboxResult:
+        """Run *cmd* on the remote host with process-group timeout semantics."""
+        if not cmd:
+            raise ValueError("cmd must not be empty")
+        remote_env = {
+            str(key): str(value)
+            for key, value in (env or {}).items()
+            if not SENSITIVE_ENV_PATTERN.search(str(key))
+        }
+        ssh_cmd = self.build_ssh_command(cmd, cwd, env=remote_env)
+        local_cwd = Path(cwd)
+        if not local_cwd.is_dir():
+            local_cwd = Path.cwd()
+        return _run_confined_subprocess(
+            ssh_cmd,
+            local_cwd,
+            sanitize_environment(),
+            timeout,
+            backend_name=self.backend_name,
+            confined=True,
+        )
+
+
 def get_default_sandbox(
     workspace_dir: Path | str | None = None,
     require_confinement: bool = False,
@@ -547,6 +670,12 @@ def get_default_sandbox(
         require_confinement = os.environ.get("HEX_REQUIRE_CONFINEMENT", "").strip().lower() in (
             "1", "true", "yes", "on",
         )
+
+    ssh_host = os.environ.get("HEX_SSH_HOST", "").strip()
+    backend = os.environ.get("HEX_SANDBOX_BACKEND", "").strip().lower()
+    if (backend == "ssh" or ssh_host) and SSHSandbox.is_available():
+        logger.info("Selected SSHSandbox for remote execution on %s", ssh_host or "<HEX_SSH_HOST>")
+        return SSHSandbox.from_env(allowed_root=workspace_dir)
 
     if BubblewrapSandbox.is_available():
         logger.info("Selected BubblewrapSandbox for container isolation")
