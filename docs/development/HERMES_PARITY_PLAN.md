@@ -167,7 +167,7 @@ Acceptance: updater rollback test; dry-run apply to a temp install; release work
 | P2 Provider platform | [P02-provider-platform.md](hermes-parity/P02-provider-platform.md) | done | `7bb41ae` + docs | ProviderProfile registry/discovery; 26 built-ins wrapped; 78 provider tests pass; doctor reports sources |
 | P3 Plugin platform | [P03-plugin-platform.md](hermes-parity/P03-plugin-platform.md) | done | `3114a1c` + docs | Manifest v2, PluginContext/Host, catalog validator, boundary lint; 57 extension tests; full suite 203 files PASS |
 | P4 Skill lifecycle | [P04-skill-lifecycle.md](hermes-parity/P04-skill-lifecycle.md) | done | `68fcc30` `6b7feef` `f772eb4` + docs | Usage telemetry, curator (dry-run non-mutating), backups/rollback, hub, codec + SkillSpector fixes; 98 skill tests; full suite 206 files PASS |
-| P5 MCP depth | pending | | | |
+| P5 MCP depth | [P05-mcp-depth.md](hermes-parity/P05-mcp-depth.md) | done | `38ba444` + docs | Trust records/fingerprints, sampling+elicitation routing, allowlists, circuit breaker, secret masking; 18 new tests; full suite 207 files PASS |
 | P6 Messaging breadth | pending | | | |
 | P7 Client surfaces & i18n | pending | | | |
 | P8 State & runtime durability | pending | | | |
