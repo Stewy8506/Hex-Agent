@@ -349,3 +349,76 @@ class TestWindowsProcessTrees(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProcessRegistryRetention(unittest.TestCase):
+    """Bounded retention and checkpoint recovery for background processes."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _insert_finished(self, registry: ProcessRegistry, count: int) -> None:
+        for i in range(count):
+            session = ProcessSession(id=f"p{i}", command="true", cwd=".")
+            session.mark_finished(0)
+            with registry._lock:
+                registry._evict_finished_locked()
+                registry._processes[session.id] = session
+
+    def test_retention_caps_finished_sessions(self) -> None:
+        registry = ProcessRegistry(checkpoint_path=None)
+        self._insert_finished(registry, 100)
+        self.assertLessEqual(len(registry._processes), ProcessRegistry.MAX_RETAINED_SESSIONS)
+
+    def test_running_sessions_are_never_evicted(self) -> None:
+        registry = ProcessRegistry(checkpoint_path=None)
+        running = ProcessSession(id="live", command="sleep", cwd=".")
+        with registry._lock:
+            registry._processes[running.id] = running
+        self._insert_finished(registry, 100)
+        self.assertIn("live", registry._processes)
+
+    def test_prune_finished_keeps_running(self) -> None:
+        registry = ProcessRegistry(checkpoint_path=None)
+        self._insert_finished(registry, 3)
+        running = ProcessSession(id="live", command="sleep", cwd=".")
+        with registry._lock:
+            registry._processes[running.id] = running
+        self.assertEqual(registry.prune_finished(), 3)
+        self.assertEqual(registry.stats()["running"], 1)
+        self.assertEqual(registry.stats()["total"], 1)
+
+    def test_recovery_marks_dead_pids_failed_and_keeps_live_ones(self) -> None:
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        checkpoint = self.tmp / "processes.json"
+        ProcessRegistry(checkpoint_path=checkpoint)._write_checkpoint(
+            [
+                {"id": "dead", "pid": dead.pid, "status": "running"},
+                {"id": "live", "pid": os.getpid(), "status": "running"},
+            ]
+        )
+        recovered = ProcessRegistry(checkpoint_path=checkpoint).recover_checkpoint()
+        by_id = {entry["id"]: entry for entry in recovered}
+        self.assertFalse(by_id["dead"]["alive"])
+        self.assertEqual(by_id["dead"]["status"], "failed")
+        self.assertTrue(by_id["live"]["alive"])
+        self.assertEqual(by_id["live"]["status"], "running")
+
+    def test_spawn_writes_checkpoint(self) -> None:
+        checkpoint = self.tmp / "processes.json"
+        registry = ProcessRegistry(checkpoint_path=checkpoint)
+        try:
+            session = registry.spawn("echo hello", use_pty=False)
+            deadline = time.time() + 5
+            while session.status == ProcessStatus.RUNNING and time.time() < deadline:
+                registry.poll(session.id)
+                time.sleep(0.01)
+            data = json.loads(checkpoint.read_text(encoding="utf-8"))
+            self.assertEqual([entry["id"] for entry in data["sessions"]], [session.id])
+        finally:
+            registry.cleanup_all()

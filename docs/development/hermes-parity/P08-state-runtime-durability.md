@@ -72,7 +72,9 @@ next save creates a fresh valid file; valid registries are untouched.
   oldest finished (COMPLETED/FAILED/KILLED) sessions first. RUNNING sessions are never evicted.
 - A `prune_finished()` helper for explicit maintenance and `stats()` for the doctor.
 - Recovery: persist a small checkpoint of live sessions (id, command, cwd, pid, status) and
-  reconcile on startup: sessions whose pid is gone are marked FAILED, live ones are adopted.
+  reconcile on startup: sessions whose pid is gone are marked FAILED, live ones are reported as
+  orphans. They are deliberately **not** adopted into the writable registry: this process does
+  not own their handles and must never signal a pid it did not spawn.
   (Checkpoint file under `$HEX_HOME/processes.json`, atomic writes.)
 
 Tests: inserting 100 finished sessions keeps <= 64 and never drops a RUNNING one; a stale

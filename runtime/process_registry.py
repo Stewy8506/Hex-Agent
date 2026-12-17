@@ -13,6 +13,7 @@ from __future__ import annotations
 import atexit
 import codecs
 import enum
+import json
 import logging
 import os
 import re
@@ -23,6 +24,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from harness_core.runtime.windows_job import close_windows_job, close_windows_process, spawn_windows_process
@@ -44,6 +46,25 @@ class ProcessStatus(str, enum.Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     KILLED = "killed"
+
+
+def _pid_alive(pid: Any) -> bool:
+    """Best-effort liveness probe that never signals the target on POSIX."""
+    try:
+        pid_int = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid_int <= 0:
+        return False
+    try:
+        os.kill(pid_int, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 class CircularOutputBuffer:
@@ -174,10 +195,114 @@ class ProcessSession:
 class ProcessRegistry:
     """Thread-safe background process supervisor with PTY and ring buffer stream management."""
 
-    def __init__(self) -> None:
+    MAX_RETAINED_SESSIONS = 64
+    CHECKPOINT_VERSION = 1
+
+    def __init__(self, checkpoint_path: Path | str | None = None) -> None:
         self._processes: dict[str, ProcessSession] = {}
         self._lock = threading.RLock()
+        self._checkpoint_path = Path(checkpoint_path) if checkpoint_path else None
         self._atexit_hook = atexit.register(self.cleanup_all)
+
+    def _evict_finished_locked(self) -> int:
+        """Drop the oldest finished sessions above the retention cap (lock held)."""
+        excess = len(self._processes) - self.MAX_RETAINED_SESSIONS + 1
+        if excess <= 0:
+            return 0
+        finished = sorted(
+            (session for session in self._processes.values() if session.status != ProcessStatus.RUNNING),
+            key=lambda session: session.finished_at or session.started_at,
+        )
+        for session in finished[:excess]:
+            self._processes.pop(session.id, None)
+        return min(excess, len(finished))
+
+    def prune_finished(self) -> int:
+        """Remove every finished session; returns how many were dropped."""
+        with self._lock:
+            finished = [session for session in self._processes.values() if session.status != ProcessStatus.RUNNING]
+            for session in finished:
+                self._processes.pop(session.id, None)
+        if finished:
+            self._checkpoint()
+        return len(finished)
+
+    def stats(self) -> dict[str, int]:
+        """Count tracked sessions by status (for doctor/diagnostics)."""
+        with self._lock:
+            sessions = list(self._processes.values())
+        counts: dict[str, int] = {"total": len(sessions), "running": 0, "completed": 0, "failed": 0, "killed": 0}
+        for session in sessions:
+            key = session.status.value if isinstance(session.status, ProcessStatus) else str(session.status)
+            counts[key] = counts.get(key, 0) + 1
+        return counts
+
+    def _write_checkpoint(self, sessions: list[dict[str, Any]]) -> None:
+        if self._checkpoint_path is None:
+            return
+        payload = {"version": self.CHECKPOINT_VERSION, "updated_at": time.time(), "sessions": sessions}
+        try:
+            self._checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self._checkpoint_path.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            os.replace(temporary, self._checkpoint_path)
+        except OSError as exc:
+            logger.debug("Could not write the process checkpoint: %s", exc)
+
+    def _checkpoint(self) -> None:
+        """Persist a small metadata snapshot of tracked sessions."""
+        if self._checkpoint_path is None:
+            return
+        with self._lock:
+            sessions = [
+                {
+                    "id": session.id,
+                    "command": session.command,
+                    "cwd": session.cwd,
+                    "pid": session.pid,
+                    "status": (
+                        session.status.value
+                        if isinstance(session.status, ProcessStatus)
+                        else str(session.status)
+                    ),
+                    "started_at": session.started_at,
+                    "finished_at": session.finished_at,
+                }
+                for session in self._processes.values()
+            ]
+        self._write_checkpoint(sessions)
+
+    def recover_checkpoint(self) -> list[dict[str, Any]]:
+        """Reconcile the persisted checkpoint at startup.
+
+        Entries whose pid is gone are marked failed. Live pids are reported but
+        never adopted into the writable registry: this process does not own
+        their handles and must not signal them.
+        """
+        if self._checkpoint_path is None or not self._checkpoint_path.is_file():
+            return []
+        try:
+            payload = json.loads(self._checkpoint_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("Ignoring unreadable process checkpoint %s: %s", self._checkpoint_path, exc)
+            return []
+        raw_sessions = payload.get("sessions", []) if isinstance(payload, dict) else []
+        reconciled: list[dict[str, Any]] = []
+        for entry in raw_sessions:
+            if not isinstance(entry, dict):
+                continue
+            alive = _pid_alive(entry.get("pid"))
+            entry = {**entry, "alive": alive}
+            if not alive and entry.get("status") == "running":
+                entry["status"] = "failed"
+                logger.warning(
+                    "Process %s (pid %s) from a previous run is gone; marked failed",
+                    entry.get("id"),
+                    entry.get("pid"),
+                )
+            reconciled.append(entry)
+        self._write_checkpoint(reconciled)
+        return reconciled
 
     def spawn(
         self,
@@ -296,7 +421,9 @@ class ProcessRegistry:
         )
 
         with self._lock:
+            self._evict_finished_locked()
             self._processes[session.id] = session
+        self._checkpoint()
 
         reader_thread = threading.Thread(
             target=self._reader_loop,
@@ -402,6 +529,7 @@ class ProcessRegistry:
                 session.mark_finished(exit_code, status)
             else:
                 session.mark_finished(exit_code, session.status)
+            self._checkpoint()
 
     def get(self, process_id: str) -> ProcessSession:
         """Retrieve process session by ID, or raise KeyError."""
@@ -422,6 +550,7 @@ class ProcessRegistry:
                 if session.status == ProcessStatus.RUNNING:
                     status = ProcessStatus.COMPLETED if ret == 0 else ProcessStatus.FAILED
                     session.mark_finished(ret, status)
+                self._checkpoint()
         return session.to_dict()
 
     def read_output(
@@ -524,6 +653,7 @@ class ProcessRegistry:
         if exit_code is None:
             exit_code = -9
         session.mark_finished(exit_code, ProcessStatus.KILLED)
+        self._checkpoint()
 
         # Signal stop event and join reader thread
         session._stop_event.set()
@@ -596,13 +726,20 @@ _GLOBAL_REGISTRY: ProcessRegistry | None = None
 _GLOBAL_REGISTRY_LOCK = threading.Lock()
 
 
+def _default_process_checkpoint_path() -> Path:
+    home = os.getenv("HEX_HOME") or str(Path.home() / ".hex")
+    return Path(home) / "processes.json"
+
+
 def get_process_registry() -> ProcessRegistry:
     """Retrieve the singleton ProcessRegistry instance."""
     global _GLOBAL_REGISTRY
     if _GLOBAL_REGISTRY is None:
         with _GLOBAL_REGISTRY_LOCK:
             if _GLOBAL_REGISTRY is None:
-                _GLOBAL_REGISTRY = ProcessRegistry()
+                registry = ProcessRegistry(checkpoint_path=_default_process_checkpoint_path())
+                registry.recover_checkpoint()
+                _GLOBAL_REGISTRY = registry
     return _GLOBAL_REGISTRY
 
 
