@@ -372,3 +372,37 @@ class TestResumeTaskReactRouting(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestCompactionCheckpointLineage(unittest.TestCase):
+    """Successive checkpoints form an inspectable parent chain."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.ledger = LedgerStore(self.tmp / "ledger.db")
+        self.task = self.ledger.submit_task(TaskSubmitRequest(goal="lineage"))
+
+    def tearDown(self) -> None:
+        self.ledger.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_checkpoints_form_a_parent_chain(self) -> None:
+        task_id = self.task["task_id"]
+        first = self.ledger.save_compaction_checkpoint(task_id, "summary one", 10)
+        second = self.ledger.save_compaction_checkpoint(task_id, "summary two", 20)
+        third = self.ledger.save_compaction_checkpoint(task_id, "summary three", 30)
+
+        lineage = self.ledger.list_compaction_checkpoints(task_id)
+        self.assertEqual(
+            [row["turn_id"] for row in lineage],
+            [first["turn_id"], second["turn_id"], third["turn_id"]],
+        )
+        metas = [row["metadata"] for row in lineage]
+        self.assertIsNone(metas[0]["parent_checkpoint_id"])
+        self.assertEqual(metas[1]["parent_checkpoint_id"], first["turn_id"])
+        self.assertEqual(metas[2]["parent_checkpoint_id"], second["turn_id"])
+        self.assertEqual(
+            [meta["covered_turn_range"] for meta in metas],
+            [[0, 10], [11, 20], [21, 30]],
+        )
+        # The newest checkpoint still drives reconstruction.
+        self.assertEqual(self.ledger.load_compaction_checkpoint(task_id)["turn_id"], third["turn_id"])

@@ -540,7 +540,18 @@ class LedgerDialogueMixin:
         Raw rows are left active for forensic/rewind completeness; the cut boundary
         alone decides what reconstruction skips.
         """
-        meta = {"type": "compaction_checkpoint", "cut_turn_index": int(cut_turn_index)}
+        previous = self.load_compaction_checkpoint(task_id)
+        previous_meta = (previous or {}).get("metadata") or {}
+        previous_cut = previous_meta.get("cut_turn_index")
+        meta = {
+            "type": "compaction_checkpoint",
+            "cut_turn_index": int(cut_turn_index),
+            "parent_checkpoint_id": (previous or {}).get("turn_id"),
+            "covered_turn_range": [
+                int(previous_cut) + 1 if previous_cut is not None else 0,
+                int(cut_turn_index),
+            ],
+        }
         meta.update(metadata or {})
         row = self.record_dialogue_turn(
             task_id=task_id,
@@ -574,6 +585,18 @@ class LedgerDialogueMixin:
         if not checkpoints:
             return None
         return max(
+            checkpoints,
+            key=lambda r: (int(r.get("turn_index") or 0), str(r.get("created_at") or "")),
+        )
+
+    def list_compaction_checkpoints(self, task_id: str) -> list[dict[str, Any]]:
+        """Return the compaction checkpoint lineage for a task, oldest first."""
+        checkpoints = [
+            r
+            for r in self.get_active_dialogue(task_id)
+            if (r.get("metadata") or {}).get("type") == "compaction_checkpoint"
+        ]
+        return sorted(
             checkpoints,
             key=lambda r: (int(r.get("turn_index") or 0), str(r.get("created_at") or "")),
         )
