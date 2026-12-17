@@ -768,6 +768,35 @@ class HexDoctor(SystemDiagnostics):
 
         return results
 
+    def check_provider_profiles(self) -> list[DoctorCheckResult]:
+        """Report registered provider profiles and user plugin sources."""
+        from harness_core.providers.profile import default_provider_plugins_dir, list_profiles
+
+        profiles = list_profiles()
+        counts: dict[str, int] = {}
+        for profile in profiles:
+            counts[profile.source] = counts.get(profile.source, 0) + 1
+        plugin_dir = default_provider_plugins_dir()
+        plugin_count = len(list(plugin_dir.glob("*.py"))) if plugin_dir.is_dir() else 0
+        summary = ", ".join(f"{source}: {count}" for source, count in sorted(counts.items())) or "none"
+        has_builtins = bool(counts.get("builtin"))
+        return [
+            DoctorCheckResult(
+                name="Provider Profiles",
+                category="providers",
+                status="ok" if has_builtins else "error",
+                message=(
+                    f"{len(profiles)} registered ({summary}); "
+                    f"{plugin_count} user plugin file(s) in {plugin_dir}"
+                ),
+                remediation=(
+                    None
+                    if has_builtins
+                    else "Provider registry failed to initialize; run 'hex doctor' from a clean install."
+                ),
+            )
+        ]
+
     def run_diagnostics(self, fix: bool = False, live: bool = False) -> DoctorReport:
         """Run complete diagnostic suite with optional self-healing and live pings."""
         all_checks: list[DoctorCheckResult] = []
@@ -781,6 +810,7 @@ class HexDoctor(SystemDiagnostics):
         all_checks.extend(self.check_storage())
         all_checks.extend(self.check_directories_and_config())
         all_checks.extend(self.check_audio_devices())
+        all_checks.extend(self.check_provider_profiles())
 
         if fix:
             fix_results = self.apply_fixes(all_checks)

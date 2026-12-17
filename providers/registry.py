@@ -542,6 +542,39 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
 
 PROVIDER_REGISTRY: dict[str, ProviderSpec] = {p.id: p for p in PROVIDER_SPECS}
 
+# Profile registry (P2): every built-in spec is wrapped in a ProviderProfile so
+# user plugins under $HEX_HOME/providers or entry points can extend/override
+# providers at runtime. Imported after the specs: profile has no runtime
+# dependency on this module.
+from .profile import GLOBAL_PROFILES, ProviderProfile  # noqa: E402
+
+for _spec in PROVIDER_SPECS:
+    if GLOBAL_PROFILES.get(_spec.id) is None:
+        GLOBAL_PROFILES.register(ProviderProfile(spec=_spec))
+del _spec
+
+_USER_PROFILES_LOADED = False
+
+
+def _ensure_user_provider_profiles() -> None:
+    """Load ``$HEX_HOME/providers`` once, lazily, on first provider resolution.
+
+    Skipped under ``HEX_TESTING`` so per-test ``HEX_HOME`` redirection can never
+    leak plugins across tests; tests drive ``load_provider_profiles`` explicitly.
+    """
+    global _USER_PROFILES_LOADED
+    if _USER_PROFILES_LOADED:
+        return
+    _USER_PROFILES_LOADED = True
+    if os.environ.get("HEX_TESTING"):
+        return
+    from .profile import default_provider_plugins_dir, load_user_provider_profiles
+
+    plugin_dir = default_provider_plugins_dir()
+    if plugin_dir.is_dir():
+        load_user_provider_profiles(plugin_dir)
+
+
 CATEGORY_LABELS: dict[str, str] = {
     "featured": "Frontier & Multi-Model Providers (Antigravity, OpenRouter, Claude, GPT-4o, Gemini, DeepSeek, Grok)",
     "fast_cloud": "High-Speed Open-Weight Cloud (Groq, Mistral, Together, Cerebras, Fireworks, NVIDIA NIM, Qwen)",
@@ -555,6 +588,7 @@ def get_provider_spec(provider_id: str | None) -> ProviderSpec | None:
     """Retrieve ProviderSpec by normalized ID or return None."""
     if not provider_id:
         return None
+    _ensure_user_provider_profiles()
     norm = str(provider_id).strip().lower()
     # Support common aliases
     alias_map = {
@@ -572,6 +606,9 @@ def get_provider_spec(provider_id: str | None) -> ProviderSpec | None:
         "ai_gateway": "ai-gateway",
     }
     resolved_id = alias_map.get(norm, norm)
+    profile = GLOBAL_PROFILES.get(resolved_id)
+    if profile is not None:
+        return profile.spec
     return PROVIDER_REGISTRY.get(resolved_id)
 
 
