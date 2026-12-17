@@ -6,10 +6,18 @@ on:
   pull_request:
     branches: [ "main" ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     name: Code Health & Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -26,14 +34,39 @@ jobs:
       - name: Run code-health ratchet and ruff
         run: python scripts/check.py --require-ruff
 
+  rust:
+    name: Rust protocol & TUI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Build native Rust TUI
+        run: cargo build -p hex-tui
+
+      - name: Test Rust protocol and TUI crates
+        run: cargo test -p hex-protocol -p hex-tui
+
   test:
-    name: Test Suite (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }}, shard ${{ matrix.shard }}/2)
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
+        shard: [1, 2]
 
     steps:
       - name: Check out repository
@@ -50,46 +83,43 @@ jobs:
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install -e ".[full]"
 
-      - name: Build native Rust TUI
-        run: cargo build -p hex-tui
-
-      - name: Test Rust protocol and TUI crates
-        run: cargo test -p hex-protocol -p hex-tui
-
       - name: Configure Git Committer
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           git config --global --add safe.directory "*"
 
-      # pytest collects both pytest-style functions and unittest.TestCase
-      # classes; unittest discovery silently skipped the pytest-style modules.
-      - name: Run test suite
+      # bash is available on every GitHub runner (including Windows via Git Bash),
+      # and the failure-summary logic below is bash. Declaring the shell keeps the
+      # Windows legs from being handed to PowerShell.
+      - name: Run test suite (shard ${{ matrix.shard }}/2)
+        shell: bash
         env:
           HEX_TESTING: "1"
         run: |
           set -o pipefail
-          python -m pytest tests -v 2>&1 | tee test_run.log || {
-            echo "### ❌ Test Suite Failed" >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-            tail -n 120 test_run.log >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
+          python scripts/run_tests.py tests -j 4 --shard ${{ matrix.shard }}/2 2>&1 | tee test_run.log || {
+            echo "### ❌ Test Suite Failed" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 120 test_run.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
             fail_msg=$(grep -E "^FAILED" test_run.log | head -n 35 | tr '\n' ' ')
             echo "::error title=Test Failure::${fail_msg:-Test suite failed. Check step summary.}"
             exit 1
           }
 
       - name: Verify CLI Entrypoint
+        shell: bash
         env:
           HEX_TESTING: "1"
         run: |
           which hex || echo "hex binary not found in PATH"
           hex --help
           if ! hex doctor 2>&1 | tee doctor_run.log; then
-            echo "### ❌ Hex Doctor Report (Degraded)" >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-            cat doctor_run.log >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
+            echo "### ❌ Hex Doctor Report (Degraded)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            cat doctor_run.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
             err_msg=$(grep -E "✗|FAILED|Error|error" doctor_run.log | head -n 5 | tr '\n' ' ')
             echo "::error title=Hex Doctor Issue::${err_msg:-Hex Doctor reported errors}"
             exit 1
