@@ -164,7 +164,7 @@ Acceptance: updater rollback test; dry-run apply to a temp install; release work
 | Phase | Plan | Build | Verify | Commit |
 | :--- | :--- | :--- | :--- | :--- |
 | P1 Verification foundation | [P01-verification-foundation.md](hermes-parity/P01-verification-foundation.md) | done | `60417f5` `476bf7f` `db219dc` `ddd02d7` | isolated runner, fences, CI hardening, broadened lint + mypy + lock + coverage; full suite 200 files PASS |
-| P2 Provider platform | pending | | | |
+| P2 Provider platform | [P02-provider-platform.md](hermes-parity/P02-provider-platform.md) | done | `7bb41ae` + docs | ProviderProfile registry/discovery; 26 built-ins wrapped; 78 provider tests pass; doctor reports sources |
 | P3 Plugin platform | pending | | | |
 | P4 Skill lifecycle | pending | | | |
 | P5 MCP depth | pending | | | |
