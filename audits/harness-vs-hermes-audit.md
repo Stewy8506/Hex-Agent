@@ -521,7 +521,7 @@ against the same Hermes snapshot as the original audit.
 | :--- | :--- | :--- | :--- |
 | First-party Python source | ~96k LOC, 184 files | **~109k LOC** | ~1.10M LOC, 3,284 files |
 | Rust source | 36.4k LOC | 36.4k LOC | none |
-| Test files / functions | 198 / 2,182 | **243 / 2,609** | 7,851 / 56,731 |
+| Test files / functions | 198 / 2,182 | **245 / 2,628** | 7,851 / 56,731 |
 | Line coverage | not measured | **79%** (ratchet floor 77) | not published |
 | Providers | 26 | **55** (full Hermes roster) | 44 unique |
 | Messaging platforms | 2 | **26** | 26 |
