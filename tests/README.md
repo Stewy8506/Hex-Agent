@@ -57,3 +57,24 @@ scrubbed from the environment. Host-specific tests use `@pytest.mark.platforms(.
 instead of bare `skipif`.
 
 Rust tests stay with their crates. Run `cargo test -p hex-protocol` and, from the sibling desktop repository, `cargo test -p hex-desktop`. The desktop's GPUI tests verify protocol and interaction logic; native visual quality remains manual QA.
+
+## Coverage
+
+The coverage floor is a ratchet in `[tool.coverage.report]` (`fail_under`): it may only
+rise. Measure locally with a serial run (the per-file runner would fragment coverage data
+across subprocesses):
+
+```bash
+python -m pytest tests --cov --cov-report=term
+python -m pytest tests --cov --cov-report=term --cov-fail-under=75   # what CI enforces
+```
+
+CI runs the same command in the `Coverage ratchet` job. When you add meaningful tests,
+raise the floor in `pyproject.toml` and `.github/workflows/ci.yml` together.
+
+### Known instrumentation flake
+
+A full serial run under coverage can flake on a handful of process-registry tests
+(empty PTY/pipe output under load, ~0.3% of the suite). The canonical gate is the
+per-file runner (`scripts/run_tests.py`), which is green, and the plain serial run is
+green; only the instrumented run is affected.

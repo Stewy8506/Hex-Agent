@@ -550,7 +550,9 @@ class ProcessRegistry:
             ret = session.process.poll()
             if ret is not None:
                 if session._reader_thread and session._reader_thread.is_alive():
-                    session._reader_thread.join(timeout=0.2)
+                    # Let the reader drain the remaining output before the
+                    # caller sees the terminal status (bounded, not a hang).
+                    session._reader_thread.join(timeout=2.0)
                 if session.status == ProcessStatus.RUNNING:
                     status = ProcessStatus.COMPLETED if ret == 0 else ProcessStatus.FAILED
                     session.mark_finished(ret, status)

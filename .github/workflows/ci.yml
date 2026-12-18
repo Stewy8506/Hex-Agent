@@ -218,3 +218,25 @@ jobs:
         env:
           HEX_TEST_PG_DSN: postgresql://hex:hex@127.0.0.1:5432/hex_test
         run: python -m pytest tests/storage/test_postgres_live.py tests/storage/test_db_dual_driver.py -q
+
+  coverage:
+    name: Coverage ratchet
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -e ".[full,documents]" -c constraints.txt
+
+      - name: Measure coverage (floor enforced)
+        run: python -m pytest tests -q --cov --cov-report=term --cov-fail-under=75
