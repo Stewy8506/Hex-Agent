@@ -119,7 +119,7 @@ hex acp
 - Project listing, creation, switching, and removal; provider credential/endpoint metadata management; Teams status, scopes, queue, approvals, replication health/pruning; and authenticated device-to-device vault push/pull/status/activation.
 - Provider credential and vault responses contain provider IDs, endpoints, and transfer metadata only—never secret values. The backend, telemetry, logs, and support bundles also never receive provider-key values.
 
-The server method inventory is authoritative in `hex_cli/acp.py`; the typed Rust convenience surface is documented in [`crates/hex-protocol/README.md`](../../crates/hex-protocol/README.md). Python exposes some sync, signaling, telemetry, support, and notification RPCs that do not yet have named `AcpClient` convenience methods; generic `send_request` remains available for those methods.
+The server method inventory is authoritative in `hex_cli/acp.py`; the typed Rust convenience surface is documented in [`crates/hex-protocol/README.md`](https://github.com/Stewy8506/Harness/blob/main/crates/hex-protocol/README.md). Python exposes some sync, signaling, telemetry, support, and notification RPCs that do not yet have named `AcpClient` convenience methods; generic `send_request` remains available for those methods.
 
 ## Standard ACP Compatibility Mode
 

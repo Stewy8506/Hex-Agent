@@ -245,10 +245,10 @@ This is a physical relocation, not a new public API. The `harness_core/` anchor 
 - `hex_platform/hardware.py` and `hex_platform/diagnostics.py` contain host hardware profiling and diagnostic helpers. Configuration loading lives in `harness_core/config_loader.py`; its `update_config_yaml_model()` remains the shared model-selection writer used by onboarding and orchestration.
 - `storage/project_init.py` contains project stack detection and `.hex` initialization. `tools/filesystem.py` contains filesystem tool implementations behind the existing gateway. The relocation does not split the large orchestration or storage engines wholesale; domain responsibilities are unchanged.
 - Packaged skill data lives under `skills/builtin/` and `optional-skills/`, distinct from the Python engine in `skill_engine/`. Package mappings and package-data declarations preserve the canonical resource namespace.
-- The Cargo workspace remains at the `Harness` repository root for `crates/hex-protocol/` and `crates/hex-tui/`. The desktop crate lives in the sibling [`Hex-App`](../../../Hex-App/README.md) repository, path-depends on `../Harness/crates/hex-protocol`, and discovers the sibling engine at runtime. Run `cargo run -p hex-desktop` or `cargo test -p hex-desktop` from `Hex-App`; set `HEX_REPO_ROOT` for non-sibling layouts.
+- The Cargo workspace remains at the `Harness` repository root for `crates/hex-protocol/` and `crates/hex-tui/`. The desktop crate lives in the sibling ``Hex-App`` repository, path-depends on `../Harness/crates/hex-protocol`, and discovers the sibling engine at runtime. Run `cargo run -p hex-desktop` or `cargo test -p hex-desktop` from `Hex-App`; set `HEX_REPO_ROOT` for non-sibling layouts.
 - Python tests remain grouped by subsystem under `tests/<subsystem>/`; ACP/client coverage lives in `tests/client/`, and packaging/install coverage in `tests/packaging/`. Shared fixtures remain in `tests/fixtures/`; Rust tests stay with their crates.
 
-Development requires an editable install from the repository root: `python -m pip install -e ".[full]"`. Reinstall after the relocation to refresh setuptools' editable mappings; a raw repository-root or former source-directory `PYTHONPATH` cannot replace the package mapping. See [Contributing](../../CONTRIBUTING.md) for setup.
+Development requires an editable install from the repository root: `python -m pip install -e ".[full]"`. Reinstall after the relocation to refresh setuptools' editable mappings; a raw repository-root or former source-directory `PYTHONPATH` cannot replace the package mapping. See [Contributing](https://github.com/Stewy8506/Harness/blob/main/CONTRIBUTING.md) for setup.
 
 Root manifests, installers, and `assets/` stay in place. Documentation lives under `docs/{architecture,guides,reference,development,research}/`; design references and their relative assets live together under `docs/design/mockups/`.
 
@@ -453,7 +453,7 @@ Task execution continuously produces CoW snapshots, CAS delta tarballs, and proo
 
 ## 12. Cloud Control, Personal Sync & Teams
 
-The [`cloud/`](../../cloud/README.md) package contains signed `hex-backend` clients, signaling and peer transports, personal sync, Teams coordination, and the provider-key vault. The normative delivered Teams design is [`TEAMS_ARCHITECTURE.md`](../../TEAMS_ARCHITECTURE.md); original Iroh/Jujutsu proposals are not the shipped transport or replication format.
+The [`cloud/`](https://github.com/Stewy8506/Harness/blob/main/cloud/README.md) package contains signed `hex-backend` clients, signaling and peer transports, personal sync, Teams coordination, and the provider-key vault. The normative delivered Teams design is [`TEAMS_ARCHITECTURE.md`](https://github.com/Stewy8506/Harness/blob/main/TEAMS_ARCHITECTURE.md); original Iroh/Jujutsu proposals are not the shipped transport or replication format.
 
 ### 12.1 Control-plane services
 

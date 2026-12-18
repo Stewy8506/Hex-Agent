@@ -2,7 +2,7 @@
 
 Status: complete (P1-P10 delivered)
 Target: `benchmarks/hermes-agent` snapshot `71b6765` (2026-11-12) — Hermes Agent by Nous Research (MIT)
-Evidence base: [`audits/harness-vs-hermes-audit.md`](../../audits/harness-vs-hermes-audit.md)
+Evidence base: [`audits/harness-vs-hermes-audit.md`](https://github.com/Stewy8506/Harness/blob/main/audits/harness-vs-hermes-audit.md)
 Assumption: "Our app" is HEX, the harness in this repository.
 
 ## Goal

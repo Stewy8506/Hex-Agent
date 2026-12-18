@@ -1,6 +1,6 @@
 # Operator Runbook: Autonomous AI Harness (HEX)
 
-Canonical operational guidance for running, monitoring, administering, and troubleshooting HEX Agent and its optional `hex-backend` control plane. For product scope, see [ROADMAP.md](../../ROADMAP.md); for Teams internals, see [TEAMS_ARCHITECTURE.md](../../TEAMS_ARCHITECTURE.md); for backend/client integration, see [BACKEND_PLAN.md](../../BACKEND_PLAN.md).
+Canonical operational guidance for running, monitoring, administering, and troubleshooting HEX Agent and its optional `hex-backend` control plane. For product scope, see [ROADMAP.md](https://github.com/Stewy8506/Harness/blob/main/ROADMAP.md); for Teams internals, see [TEAMS_ARCHITECTURE.md](https://github.com/Stewy8506/Harness/blob/main/TEAMS_ARCHITECTURE.md); for backend/client integration, see [BACKEND_PLAN.md](https://github.com/Stewy8506/Harness/blob/main/BACKEND_PLAN.md).
 
 ---
 
@@ -498,4 +498,4 @@ python -m pytest tests/ -v
 cargo test --manifest-path crates/hex-tui/Cargo.toml
 ```
 
-For desktop verification, use the commands in [Hex-App/docs/testing.md](../../../Hex-App/docs/testing.md). Automated tests cover protocol, state, motion math, and headless GPUI behavior. Interactive Metal rendering, live Python ACP subprocess behavior, native window interactions, and Windows/Linux runtime behavior still require manual QA; this runbook does not claim those were visually verified.
+For desktop verification, use the commands in `Hex-App/docs/testing.md`. Automated tests cover protocol, state, motion math, and headless GPUI behavior. Interactive Metal rendering, live Python ACP subprocess behavior, native window interactions, and Windows/Linux runtime behavior still require manual QA; this runbook does not claim those were visually verified.

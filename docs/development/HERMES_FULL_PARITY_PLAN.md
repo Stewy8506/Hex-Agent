@@ -2,7 +2,7 @@
 
 Status: planned
 Target: the audited Hermes Agent snapshot (`benchmarks/hermes-agent`, `71b6765`) plus its documented product surface
-Evidence base: [`audits/harness-vs-hermes-audit.md`](../../audits/harness-vs-hermes-audit.md) (re-audit at `ce10efa`)
+Evidence base: [`audits/harness-vs-hermes-audit.md`](https://github.com/Stewy8506/Harness/blob/main/audits/harness-vs-hermes-audit.md) (re-audit at `ce10efa`)
 Predecessor: [`HERMES_PARITY_PLAN.md`](HERMES_PARITY_PLAN.md) (P1-P10, delivered)
 
 ## What "100% on par" means here

@@ -2,7 +2,7 @@
 
 **Status:** DX1–DX4, AN1–AN4, registered-project navigation, the Teams workspace, and the native Extensions manager are implemented. The mockups remain the visual reference, but native pixel parity and interaction quality still require manual QA.
 
-This document replaces the former staged parity plan. Historical mockup artifacts remain in [`docs/design/mockups-desktop/`](../design/mockups-desktop/); current behavior is documented in [`ROADMAP.md`](../../ROADMAP.md), the sibling `../Hex-App/docs/` directory, [`ANIMATIONS_PLAN.md`](../../ANIMATIONS_PLAN.md), and [`TEAMS_ARCHITECTURE.md`](../../TEAMS_ARCHITECTURE.md).
+This document replaces the former staged parity plan. Historical mockup artifacts remain in [`docs/design/mockups-desktop/`](../design/mockups-desktop/); current behavior is documented in [`ROADMAP.md`](https://github.com/Stewy8506/Harness/blob/main/ROADMAP.md), the sibling `../Hex-App/docs/` directory, [`ANIMATIONS_PLAN.md`](https://github.com/Stewy8506/Harness/blob/main/ANIMATIONS_PLAN.md), and [`TEAMS_ARCHITECTURE.md`](https://github.com/Stewy8506/Harness/blob/main/TEAMS_ARCHITECTURE.md).
 
 ## Delivered Work
 
@@ -31,7 +31,7 @@ The live application is the source-built GPUI client in `../Hex-App`:
 - `src/ui/teams.rs` implements the live Teams workspace and dispatch surface.
 - `src/ui/motion/` implements the spring registry, per-window frame driver, reveal/control helpers, interpolation, ambient loops, and reduced-motion policy.
 
-The app communicates with Harness over ACP JSON-RPC 2.0 on stdio. Team peer transport and replication are runtime responsibilities, not a direct desktop UI-feed network protocol. See [`TEAMS_ARCHITECTURE.md`](../../TEAMS_ARCHITECTURE.md) for the implemented transport and trust model.
+The app communicates with Harness over ACP JSON-RPC 2.0 on stdio. Team peer transport and replication are runtime responsibilities, not a direct desktop UI-feed network protocol. See [`TEAMS_ARCHITECTURE.md`](https://github.com/Stewy8506/Harness/blob/main/TEAMS_ARCHITECTURE.md) for the implemented transport and trust model.
 
 ## Visual Reference
 
@@ -47,7 +47,7 @@ The shipped client implements those tokens and components, with responsive compa
 
 ## Motion Delivery
 
-Motion is documented in [`ANIMATIONS_PLAN.md`](../../ANIMATIONS_PLAN.md) and `../Hex-App/docs/motion-architecture.md`.
+Motion is documented in [`ANIMATIONS_PLAN.md`](https://github.com/Stewy8506/Harness/blob/main/ANIMATIONS_PLAN.md) and `../Hex-App/docs/motion-architecture.md`.
 
 - `SMOOTH`: 0.45s, critically damped.
 - `SNAPPY`: 0.18s, critically damped.
