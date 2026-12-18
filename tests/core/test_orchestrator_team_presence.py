@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from agent.orchestrator import HarnessOrchestrator
+from harness_core.core.orchestrator import HarnessOrchestrator
 
 
 class HarnessOrchestratorTeamPresenceTests(unittest.TestCase):

@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from hex_cli.acp import CONFIG_REVISION_CONFLICT, CONFIG_SCHEMA, ACPServer
+from harness_core.client.acp import CONFIG_REVISION_CONFLICT, CONFIG_SCHEMA, ACPServer
 
 SAMPLE_CONFIG = """\
 model:

@@ -32,7 +32,7 @@ class TestConsoleCompressHonesty(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp_dir = tempfile.TemporaryDirectory()
         self.orch = HarnessOrchestrator(":memory:", default_workspace=Path(self.tmp_dir.name))
-        from hex_cli.tui import HexConsole
+        from harness_core.client.tui import HexConsole
 
         self.console = HexConsole(
             self.orch,
@@ -88,7 +88,7 @@ class TestACPCompressorHonesty(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp_dir = tempfile.TemporaryDirectory()
         self.orch = HarnessOrchestrator(":memory:", default_workspace=Path(self.tmp_dir.name))
-        from hex_cli.acp import ACPServer
+        from harness_core.client.acp import ACPServer
 
         self.server = ACPServer(orchestrator=self.orch, workspace_root=Path(self.tmp_dir.name))
 

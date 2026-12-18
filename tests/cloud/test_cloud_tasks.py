@@ -112,7 +112,7 @@ class CloudTaskCliTests(unittest.TestCase):
         with patch("harness_core.config_loader.load_hex_environment"), \
              patch.dict(os.environ, {"HEX_CLOUD_WORKER_API_KEY": WORKER_SECRET}), \
              redirect_stdout(stdout), redirect_stderr(stderr):
-            from hex_cli.cli import main
+            from harness_core.client.cli import main
 
             code = main(argv)
         return code, stdout.getvalue(), stderr.getvalue()

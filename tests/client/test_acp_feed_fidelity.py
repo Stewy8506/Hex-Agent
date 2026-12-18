@@ -12,10 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness_core.tools.filesystem import DIFF_MAX_LINES, unified_diff_bounded
-
-from harness_core.gateway import ToolGateway
-from hex_cli.acp import (
+from harness_core.client.acp import (
     _MAX_ATTACHMENT_BYTES,
     _MAX_ATTACHMENT_TOTAL_BYTES,
     _MAX_ATTACHMENTS,
@@ -24,6 +21,9 @@ from hex_cli.acp import (
     _render_attachments,
     _ThinkSplitter,
 )
+from harness_core.tools.filesystem import DIFF_MAX_LINES, unified_diff_bounded
+
+from harness_core.gateway import ToolGateway
 
 
 class ThinkSplitterTests(unittest.TestCase):

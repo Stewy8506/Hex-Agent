@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
-from hex_cli.acp import _SUPPORTED_METHODS, ACPServer
+from harness_core.client.acp import _SUPPORTED_METHODS, ACPServer
 
 
 class _Runtime:

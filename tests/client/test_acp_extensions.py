@@ -9,11 +9,11 @@ from unittest.mock import patch
 
 from harness_core.client.acp import ACPServer
 from harness_core.cognition.skillspector import SkillSpectorScanner
+from harness_core.storage.db import LedgerStore
 
 from harness_core.extensions.lifecycle import ExtensionManager
 from harness_core.extensions.store import ExtensionStore
 from harness_core.gateway import ToolGateway
-from storage.db import LedgerStore
 
 
 class TestAcpExtensions(unittest.TestCase):

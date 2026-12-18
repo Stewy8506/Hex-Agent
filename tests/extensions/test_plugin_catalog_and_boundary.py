@@ -140,3 +140,17 @@ def test_boundary_lint_cli_exit_codes(tmp_path: Path, capsys) -> None:
 
     _write(tmp_path, "agent/bad.py", "import hex_plugin_x\n")
     assert main(["--repo-root", str(tmp_path), "--json"]) == 1
+
+
+def test_lint_core_flags_mapped_root_imports(tmp_path: Path) -> None:
+    _write(tmp_path, "agent/bad.py", "from providers.registry import get_provider_spec\n")
+    _write(tmp_path, "tests/test_bad.py", "import storage.db\n")
+    _write(
+        tmp_path,
+        "agent/ok.py",
+        "from harness_core.providers.registry import get_provider_spec\nimport cloud.session\n",
+    )
+    violations = lint_core(tmp_path)
+    assert len(violations) == 2, violations
+    assert any("providers.registry" in item for item in violations)
+    assert any("storage.db" in item for item in violations)

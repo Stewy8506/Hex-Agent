@@ -13,10 +13,10 @@ import unittest
 from pathlib import Path
 
 import yaml
+from harness_core.client.acp import CONFIG_SCHEMA, ACPServer
+from harness_core.storage.gc import GarbageCollector, GCReport
 
 from harness_core.config_loader import load_retention_config
-from hex_cli.acp import CONFIG_SCHEMA, ACPServer
-from storage.gc import GarbageCollector, GCReport
 
 
 def _req(id_, method, params=None):

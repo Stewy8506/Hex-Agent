@@ -301,10 +301,10 @@ class TestMarketplaceLifecycle(unittest.TestCase):
         self.data = self.hex_home / "data"
         self.data.mkdir(parents=True)
         from harness_core.cognition.skillspector import SkillSpectorScanner
+        from harness_core.storage.db import LedgerStore
 
         from harness_core.extensions.store import ExtensionStore
         from harness_core.gateway import ToolGateway
-        from storage.db import LedgerStore
 
         self.ledger = LedgerStore(self.data / "ledger.db")
         self.gateway = ToolGateway(self.ledger)

@@ -9,13 +9,12 @@ import unittest
 from pathlib import Path
 
 import yaml
-
-from capabilities.webhooks import (
+from harness_core.capabilities.webhooks import (
     DEFAULT_NOTIFICATION_CATEGORIES,
     WebhookConfig,
     notification_categories,
 )
-from hex_cli.acp import ACPServer
+from harness_core.client.acp import ACPServer
 
 
 def _req(id_, method, params=None):

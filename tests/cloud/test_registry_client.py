@@ -257,7 +257,7 @@ class RegistryCliTests(unittest.TestCase):
     def _run(self, argv: list[str]) -> tuple[int, str, str]:
         stdout, stderr = io.StringIO(), io.StringIO()
         with patch("harness_core.config_loader.load_hex_environment"), redirect_stdout(stdout), redirect_stderr(stderr):
-            from hex_cli.cli import main
+            from harness_core.client.cli import main
 
             code = main(argv)
         return code, stdout.getvalue(), stderr.getvalue()

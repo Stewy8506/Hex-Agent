@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from hex_cli.acp import ACPServer
+from harness_core.client.acp import ACPServer
 
 TASK_ROW = {
     "task_id": "tsk_abc123",

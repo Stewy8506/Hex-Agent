@@ -46,6 +46,29 @@ PLUGIN_NAMESPACE_PREFIXES = (
     "harness_core.extensions.plugins",
 )
 
+# Source-root directories that are also installed as ``harness_core.*``.
+# Importing them by their filesystem name loads a second module identity
+# (only possible in a source checkout), so first-party code must use the
+# canonical ``harness_core.*`` path. ``cloud`` is a genuine top-level package
+# and is intentionally absent.
+MAPPED_ROOT_PACKAGES = {
+    "agent": "harness_core.core",
+    "capabilities": "harness_core.capabilities",
+    "cognition": "harness_core.cognition",
+    "gateways": "harness_core.gateways",
+    "hex_cli": "harness_core.client",
+    "hex_platform": "harness_core.platform",
+    "lsp": "harness_core.lsp",
+    "models": "harness_core.models",
+    "providers": "harness_core.providers",
+    "runtime": "harness_core.runtime",
+    "skill_engine": "harness_core.skills",
+    "storage": "harness_core.storage",
+    "tools": "harness_core.tools",
+}
+
+SCAN_DIRS = CORE_DIRS + ("tests",)
+
 PUBLIC_PLUGIN_API = frozenset(
     {
         "harness_core.extensions.plugin_api",
@@ -96,9 +119,10 @@ def _is_plugin_namespace(module: str) -> bool:
 
 
 def lint_core(repo_root: Path) -> list[str]:
-    """Return violations where first-party core imports a plugin namespace."""
+    """Return violations where first-party code imports a plugin namespace or
+    a mapped source-root package instead of its ``harness_core.*`` identity."""
     violations: list[str] = []
-    for directory in CORE_DIRS:
+    for directory in SCAN_DIRS:
         base = repo_root / directory
         if not base.is_dir():
             continue
@@ -111,6 +135,14 @@ def lint_core(repo_root: Path) -> list[str]:
                 if _is_plugin_namespace(module):
                     violations.append(
                         f"{path.relative_to(repo_root)}:{lineno}: core imports plugin namespace '{module}'"
+                    )
+                    continue
+                root_name = module.split(".")[0]
+                if root_name in MAPPED_ROOT_PACKAGES:
+                    canonical = MAPPED_ROOT_PACKAGES[root_name]
+                    violations.append(
+                        f"{path.relative_to(repo_root)}:{lineno}: import '{module}' shadows the "
+                        f"installed package; use '{canonical}'"
                     )
     return violations
 

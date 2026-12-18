@@ -234,7 +234,7 @@ class TeamApprovalBridge:
         return woken
 
     def request_approval(self, request: Any) -> Any:
-        from capabilities.gateways.reaction_listener import ApprovalDecision
+        from harness_core.capabilities.gateways.reaction_listener import ApprovalDecision
 
         runtime = self.runtime_for_task(request.task_id)
         loop = getattr(runtime, "_loop", None) if runtime is not None else None

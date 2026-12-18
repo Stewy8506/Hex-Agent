@@ -9,13 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from harness_core.cognition.skillspector import SkillSpectorScanner
+from harness_core.storage.db import LedgerStore
 
 from harness_core.extensions.lifecycle import ExtensionError, ExtensionManager
 from harness_core.extensions.manifest import ExtensionManifestError
 from harness_core.extensions.marketplace import OFFICIAL_REGISTRY_URL, MarketplaceError
 from harness_core.extensions.secrets import ExtensionSecretError
 from harness_core.gateway import ToolGateway
-from storage.db import LedgerStore
 
 
 def _print(value: Any, as_json: bool) -> None:

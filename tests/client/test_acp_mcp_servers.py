@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from hex_cli.acp import ACPServer
+from harness_core.client.acp import ACPServer
 
 GLOBAL_CONFIG = """\
 model:

@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from harness_core.capabilities.proof import SignedProofArtifact
 from harness_core.storage.cow import (
     IGNORE_DIRS,
     PublicationConflictError,
@@ -27,7 +28,6 @@ from harness_core.storage.cow import (
 )
 from harness_core.storage.ledger_sync import _same_event, _synced_task_values, _validate_chain, _validate_turns
 
-from capabilities.proof import SignedProofArtifact
 from cloud.cognition_sync import _validate_manifest
 from cloud.team_mesh import SignedTurnCommitBundle, canonical_json_bytes
 

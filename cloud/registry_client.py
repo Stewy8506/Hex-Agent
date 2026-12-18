@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from storage.cow import is_sensitive_workspace_path
+from harness_core.storage.cow import is_sensitive_workspace_path
 
 from .auth_client import HexAuthClient
 from .updater import ServerKeyring, verify_signed_envelope

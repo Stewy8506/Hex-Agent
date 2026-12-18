@@ -6,9 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from harness_core.client.cli import build_parser
+from harness_core.cognition.prompt_builder import build_skills_index
 from harness_core.cognition.skillspector import SkillSpectorScanner
+from harness_core.storage.db import LedgerStore
 
-from cognition.prompt_builder import build_skills_index
 from harness_core.extensions.lifecycle import (
     ExtensionActivationError,
     ExtensionConflictError,
@@ -18,8 +20,6 @@ from harness_core.extensions.manifest import ExtensionManifestError, load_manife
 from harness_core.extensions.secrets import set_secret
 from harness_core.extensions.store import ExtensionStore
 from harness_core.gateway import ToolGateway
-from hex_cli.cli import build_parser
-from storage.db import LedgerStore
 
 
 class FakeTransport:
