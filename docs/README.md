@@ -25,6 +25,7 @@
 | [guides/BROWSER_AND_VISION.md](guides/BROWSER_AND_VISION.md) | Accessibility snapshots and multimodal image inspection |
 | [guides/SKILL_LIFECYCLE.md](guides/SKILL_LIFECYCLE.md) | Skill usage telemetry, curator lifecycle, backups/rollback, and the skills hub |
 | [guides/GATEWAYS.md](guides/GATEWAYS.md) | Gateway adapter contract, pairing, delivery ledger, and platform configuration |
+| [reference/PLUGIN_API.md](reference/PLUGIN_API.md) | Plugin manifest v2, kinds and permissions, hook bus, isolation, catalog and boundary rules |
 | [reference/ACP_INTEGRATION.md](reference/ACP_INTEGRATION.md) | Stdio JSON-RPC integration, session/update contract, and editor/desktop configuration |
 | [reference/SUPPORTED_MODELS.md](reference/SUPPORTED_MODELS.md) | Provider catalog, curated model IDs, environment variables, credential pool, and keychain behavior |
 | [development/CONTRIBUTING.md](../CONTRIBUTING.md) | Repository setup, tests, benchmarks, and contribution checks |

@@ -277,3 +277,9 @@ MCP servers are executable processes, so HEX treats them as a trust boundary
   preserving `${secret:name}` references. `get_manifest_data()` returns a
   masked server config, so display, telemetry and support bundles never see
   raw values.
+
+## Plugin API Reference
+
+The full contract for executable plugins (manifest v2, kinds and permissions,
+hook bus, host-process isolation, catalog format and boundary rules) lives in
+[PLUGIN_API.md](../reference/PLUGIN_API.md).
