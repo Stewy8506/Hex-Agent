@@ -228,3 +228,20 @@ def test_example_plugin_exercises_every_kind() -> None:
     summary = record.contributions.summary()
     assert all(count >= 1 for count in summary.values()), summary
     assert host.dispatch_hook("session_start", {"x": 1})[0]["plugin"] == "plugin-demo"
+
+
+def test_extended_kind_requires_its_permission(tmp_path: Path) -> None:
+    _write_manifest(tmp_path, permissions=["hooks:subscribe"], kinds=["browser"])
+    with pytest.raises(ExtensionManifestError, match="browser:register"):
+        load_manifest(tmp_path)
+
+
+def test_host_exposes_extended_contributions() -> None:
+    host = PluginHost()
+    host.load(EXAMPLE_PLUGIN)
+    assert host.browsers()
+    assert host.context_engines()
+    assert host.image_generators()
+    assert host.video_generators()
+    assert host.delegators()
+    assert host.cron_providers()

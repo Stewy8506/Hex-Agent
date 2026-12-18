@@ -24,6 +24,12 @@ _ALLOWED_PERMISSIONS = {
     "providers:register",
     "platforms:register",
     "memory:register",
+    "browser:register",
+    "context:register",
+    "image:register",
+    "video:register",
+    "delegation:register",
+    "cron:register",
 }
 _SENSITIVE_ENV_RE = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)", re.IGNORECASE)
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -40,6 +46,12 @@ PLUGIN_KINDS: dict[str, str] = {
     "platform": "platforms:register",
     "memory": "memory:register",
     "theme": "theme",
+    "browser": "browser:register",
+    "context-engine": "context:register",
+    "image-generation": "image:register",
+    "video-generation": "video:register",
+    "delegation": "delegation:register",
+    "cron": "cron:register",
 }
 
 
@@ -163,7 +175,7 @@ def _validate_plugin_section(value: Any, root: Path, permissions: set[str]) -> d
         return None
     if not isinstance(value, dict):
         raise ExtensionManifestError("Extension plugin section must be an object.")
-    _exact_fields(value, {"apiVersion", "entry", "kinds"}, "Plugin")
+    _exact_fields(value, {"apiVersion", "entry", "kinds", "isolation"}, "Plugin")
     api_version = value.get("apiVersion")
     if isinstance(api_version, bool) or api_version != _PLUGIN_API_VERSION:
         raise ExtensionManifestError(f"Plugin apiVersion must be {_PLUGIN_API_VERSION}.")
@@ -192,7 +204,13 @@ def _validate_plugin_section(value: Any, root: Path, permissions: set[str]) -> d
         required = PLUGIN_KINDS[kind]
         if required not in permissions:
             raise ExtensionManifestError(f"Plugin kind '{kind}' requires the '{required}' permission.")
-    return {"apiVersion": _PLUGIN_API_VERSION, "entry": entry, "kinds": sorted(kinds)}
+    isolation = value.get("isolation", "in_process")
+    if isolation not in ("in_process", "subprocess"):
+        raise ExtensionManifestError("Plugin isolation must be 'in_process' or 'subprocess'.")
+    normalized: dict[str, Any] = {"apiVersion": _PLUGIN_API_VERSION, "entry": entry, "kinds": sorted(kinds)}
+    if isolation != "in_process":
+        normalized["isolation"] = isolation
+    return normalized
 
 
 def load_manifest(root: Path | str) -> dict[str, Any]:

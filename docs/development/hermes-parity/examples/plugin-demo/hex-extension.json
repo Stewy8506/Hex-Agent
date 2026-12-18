@@ -11,11 +11,31 @@
     "providers:register",
     "platforms:register",
     "memory:register",
-    "theme"
+    "theme",
+    "browser:register",
+    "context:register",
+    "image:register",
+    "video:register",
+    "delegation:register",
+    "cron:register"
   ],
   "plugin": {
     "apiVersion": 2,
     "entry": "plugin.py",
-    "kinds": ["hook", "tool", "command", "provider", "platform", "memory", "theme"]
+    "kinds": [
+      "hook",
+      "tool",
+      "command",
+      "provider",
+      "platform",
+      "memory",
+      "theme",
+      "browser",
+      "context-engine",
+      "image-generation",
+      "video-generation",
+      "delegation",
+      "cron"
+    ]
   }
 }

@@ -38,6 +38,12 @@ class PluginKind(str, Enum):
     PLATFORM = "platform"
     MEMORY = "memory"
     THEME = "theme"
+    BROWSER = "browser"
+    CONTEXT_ENGINE = "context-engine"
+    IMAGE_GENERATION = "image-generation"
+    VIDEO_GENERATION = "video-generation"
+    DELEGATION = "delegation"
+    CRON = "cron"
 
 
 KIND_PERMISSIONS: dict[PluginKind, str] = {kind: PLUGIN_KINDS[kind.value] for kind in PluginKind}
@@ -104,6 +110,12 @@ class PluginContributions:
     platforms: dict[str, Callable[..., Any]] = field(default_factory=dict)
     memory_providers: dict[str, Callable[..., Any]] = field(default_factory=dict)
     themes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    browsers: dict[str, Callable[..., Any]] = field(default_factory=dict)
+    context_engines: dict[str, Callable[..., Any]] = field(default_factory=dict)
+    image_generators: dict[str, Callable[..., Any]] = field(default_factory=dict)
+    video_generators: dict[str, Callable[..., Any]] = field(default_factory=dict)
+    delegators: dict[str, Callable[..., Any]] = field(default_factory=dict)
+    cron_providers: dict[str, Callable[..., Any]] = field(default_factory=dict)
 
     def summary(self) -> dict[str, int]:
         return {
@@ -114,6 +126,12 @@ class PluginContributions:
             "platforms": len(self.platforms),
             "memory": len(self.memory_providers),
             "themes": len(self.themes),
+            "browsers": len(self.browsers),
+            "context_engines": len(self.context_engines),
+            "image_generators": len(self.image_generators),
+            "video_generators": len(self.video_generators),
+            "delegators": len(self.delegators),
+            "cron_providers": len(self.cron_providers),
         }
 
 
@@ -246,6 +264,47 @@ class PluginContext:
         self._contributions.themes[theme_id] = dict(theme)
         return theme_id
 
+    def _register(self, kind: PluginKind, bucket: dict[str, Any], name: Any, value: Any, what: str) -> str:
+        """Shared registration path for the extended kinds."""
+        self._require(kind)
+        key = self._namespaced(name, what)
+        if key in bucket:
+            raise PluginRegistrationError(f"{what} '{key}' is already registered")
+        if not callable(value):
+            raise PluginRegistrationError(f"{what} must be callable")
+        bucket[key] = value
+        return key
+
+    def register_browser(self, name: str, factory: Callable[..., Any]) -> str:
+        """Register a browser backend factory (kind: browser)."""
+        return self._register(PluginKind.BROWSER, self._contributions.browsers, name, factory, "browser")
+
+    def register_context_engine(self, name: str, engine: Callable[..., Any]) -> str:
+        """Register a context assembly engine (kind: context-engine)."""
+        return self._register(
+            PluginKind.CONTEXT_ENGINE, self._contributions.context_engines, name, engine, "context engine"
+        )
+
+    def register_image_generator(self, name: str, generator: Callable[..., Any]) -> str:
+        """Register an image generator (kind: image-generation)."""
+        return self._register(
+            PluginKind.IMAGE_GENERATION, self._contributions.image_generators, name, generator, "image generator"
+        )
+
+    def register_video_generator(self, name: str, generator: Callable[..., Any]) -> str:
+        """Register a video generator (kind: video-generation)."""
+        return self._register(
+            PluginKind.VIDEO_GENERATION, self._contributions.video_generators, name, generator, "video generator"
+        )
+
+    def register_delegator(self, name: str, factory: Callable[..., Any]) -> str:
+        """Register a subagent delegator factory (kind: delegation)."""
+        return self._register(PluginKind.DELEGATION, self._contributions.delegators, name, factory, "delegator")
+
+    def register_cron_provider(self, name: str, factory: Callable[..., Any]) -> str:
+        """Register a scheduled-job provider (kind: cron)."""
+        return self._register(PluginKind.CRON, self._contributions.cron_providers, name, factory, "cron provider")
+
 
 def _load_entry_module(root: Path, entry: str, plugin_id: str) -> Any:
     """Import the plugin entry module, confined to the extension root."""
@@ -273,6 +332,7 @@ class PluginHost:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._plugins: dict[str, PluginRecord] = {}
+        self._isolated: dict[str, Any] = {}
 
     def load(self, root: Path | str, *, enabled: bool = True, hex_home: Path | None = None) -> PluginRecord:
         """Validate an extension, import its entry module and call ``register(ctx)``."""
@@ -285,6 +345,8 @@ class PluginHost:
         with self._lock:
             if plugin_id in self._plugins:
                 raise PluginRegistrationError(f"plugin '{plugin_id}' is already loaded")
+        if section.get("isolation") == "subprocess":
+            return self._load_isolated(plugin_id, root_path, manifest, enabled=enabled)
         contributions = PluginContributions()
         context = PluginContext(plugin_id, manifest["permissions"], contributions, hex_home=hex_home)
         module = _load_entry_module(root_path, section["entry"], plugin_id)
@@ -305,6 +367,75 @@ class PluginHost:
             self._plugins[plugin_id] = record
         return record
 
+    @staticmethod
+    def _isolated_proxy(process: Any, key: str) -> Callable[..., Any]:
+        def proxy(*args: Any, **kwargs: Any) -> Any:
+            return process.invoke(key, args, kwargs)
+
+        return proxy
+
+    def _load_isolated(
+        self,
+        plugin_id: str,
+        root: Path,
+        manifest: dict[str, Any],
+        *,
+        enabled: bool,
+    ) -> PluginRecord:
+        """Load a plugin through the subprocess runner and proxy its callables."""
+        from .plugin_isolation import IsolatedPluginProcess
+
+        process = IsolatedPluginProcess(plugin_id, root)
+        try:
+            registrations = process.start()
+        except Exception:
+            process.close()
+            raise
+        contributions = PluginContributions()
+        for message in registrations:
+            kind = message.get("kind")
+            key = str(message.get("key") or "")
+            if kind == "hook":
+                contributions.hooks.append(
+                    HookSubscription(
+                        str(message.get("hook") or ""),
+                        self._isolated_proxy(process, key),
+                        int(message.get("priority", 100)),
+                    )
+                )
+            elif kind == "tool":
+                name = f"plugin:{plugin_id}:{message.get('name')}"
+                contributions.tools[name] = PluginTool(
+                    name,
+                    str(message.get("description", "")),
+                    self._isolated_proxy(process, key),
+                    message.get("schema"),
+                )
+            elif kind == "command":
+                name = f"plugin:{plugin_id}:{message.get('name')}"
+                contributions.commands[name] = PluginCommand(
+                    name,
+                    self._isolated_proxy(process, key),
+                    str(message.get("help", "")),
+                )
+            elif kind == "theme":
+                theme = message.get("theme")
+                if isinstance(theme, dict) and theme.get("id"):
+                    contributions.themes[str(theme["id"])] = theme
+        record = PluginRecord(
+            plugin_id=plugin_id,
+            version=manifest["version"],
+            kinds=tuple(manifest["plugin"]["kinds"]),
+            permissions=frozenset(manifest["permissions"]),
+            contributions=contributions,
+            root=root,
+            enabled=enabled,
+        )
+        with self._lock:
+            self._plugins[plugin_id] = record
+            self._isolated[plugin_id] = process
+        return record
+
     def _record(self, plugin_id: str) -> PluginRecord:
         with self._lock:
             record = self._plugins.get(plugin_id)
@@ -320,7 +451,11 @@ class PluginHost:
 
     def unload(self, plugin_id: str) -> bool:
         with self._lock:
-            return self._plugins.pop(plugin_id, None) is not None
+            record = self._plugins.pop(plugin_id, None)
+            process = self._isolated.pop(plugin_id, None)
+        if process is not None:
+            process.close()
+        return record is not None
 
     def _enabled(self) -> list[PluginRecord]:
         with self._lock:
@@ -347,41 +482,48 @@ class PluginHost:
                 logger.warning("plugin '%s' hook '%s' failed: %s", plugin_id, hook, exc)
         return results
 
-    def tools(self) -> dict[str, PluginTool]:
-        merged: dict[str, PluginTool] = {}
-        for record in self._enabled():
-            merged.update(record.contributions.tools)
-        return merged
-
-    def commands(self) -> dict[str, PluginCommand]:
-        merged: dict[str, PluginCommand] = {}
-        for record in self._enabled():
-            merged.update(record.contributions.commands)
-        return merged
-
-    def providers(self) -> dict[str, Any]:
+    def _merged(self, attribute: str) -> dict[str, Any]:
+        """Merge one contribution bucket across every enabled plugin."""
         merged: dict[str, Any] = {}
         for record in self._enabled():
-            merged.update(record.contributions.providers)
+            merged.update(getattr(record.contributions, attribute))
         return merged
+
+    def tools(self) -> dict[str, PluginTool]:
+        return self._merged("tools")
+
+    def commands(self) -> dict[str, PluginCommand]:
+        return self._merged("commands")
+
+    def providers(self) -> dict[str, Any]:
+        return self._merged("providers")
 
     def platforms(self) -> dict[str, Callable[..., Any]]:
-        merged: dict[str, Callable[..., Any]] = {}
-        for record in self._enabled():
-            merged.update(record.contributions.platforms)
-        return merged
+        return self._merged("platforms")
 
     def memory_providers(self) -> dict[str, Callable[..., Any]]:
-        merged: dict[str, Callable[..., Any]] = {}
-        for record in self._enabled():
-            merged.update(record.contributions.memory_providers)
-        return merged
+        return self._merged("memory_providers")
 
     def themes(self) -> dict[str, dict[str, Any]]:
-        merged: dict[str, dict[str, Any]] = {}
-        for record in self._enabled():
-            merged.update(record.contributions.themes)
-        return merged
+        return self._merged("themes")
+
+    def browsers(self) -> dict[str, Callable[..., Any]]:
+        return self._merged("browsers")
+
+    def context_engines(self) -> dict[str, Callable[..., Any]]:
+        return self._merged("context_engines")
+
+    def image_generators(self) -> dict[str, Callable[..., Any]]:
+        return self._merged("image_generators")
+
+    def video_generators(self) -> dict[str, Callable[..., Any]]:
+        return self._merged("video_generators")
+
+    def delegators(self) -> dict[str, Callable[..., Any]]:
+        return self._merged("delegators")
+
+    def cron_providers(self) -> dict[str, Callable[..., Any]]:
+        return self._merged("cron_providers")
 
     def invoke_tool(self, name: str, *args: Any, **kwargs: Any) -> Any:
         tool = self.tools().get(name)
@@ -398,6 +540,7 @@ class PluginHost:
     def list_plugins(self) -> list[dict[str, Any]]:
         with self._lock:
             records = list(self._plugins.values())
+            isolated = set(self._isolated)
         return [
             {
                 "id": record.plugin_id,
@@ -405,6 +548,7 @@ class PluginHost:
                 "kinds": list(record.kinds),
                 "permissions": sorted(record.permissions),
                 "enabled": record.enabled,
+                "isolation": "subprocess" if record.plugin_id in isolated else "in_process",
                 "contributions": record.contributions.summary(),
             }
             for record in records

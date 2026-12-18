@@ -25,3 +25,9 @@ def register(ctx: PluginContext) -> None:
             "colors": {"accent": "#7aa7ff", "background": "#09090b"},
         }
     )
+    ctx.register_browser("demo-browser", lambda **kwargs: None)
+    ctx.register_context_engine("demo-context", lambda messages, budget: messages)
+    ctx.register_image_generator("demo-image", lambda prompt: b"")
+    ctx.register_video_generator("demo-video", lambda prompt: b"")
+    ctx.register_delegator("demo-delegate", lambda goal: None)
+    ctx.register_cron_provider("demo-cron", lambda: [])
