@@ -472,6 +472,12 @@ class HarnessOrchestrator(ReActRunnerMixin, DagExecutorMixin, ReflectionMixin):
             cloud_model_id=os.getenv("HEX_CLOUD_MODEL_ID"),
             compressor_mode=os.getenv("HEX_COMPRESSOR_MODE") or os.getenv("HARNESS_COMPRESSOR_MODE"),
         )
+        # Services capture the router at construction; a project switch must
+        # rebind every consumer or vision/delegation keep using the old one.
+        if hasattr(self, "gateway"):
+            self.gateway.router = self.router
+        if hasattr(self, "subagent_manager"):
+            self.subagent_manager.router = self.router
 
         # 4. Touch active in project registry
         try:

@@ -109,6 +109,8 @@ class TestUXAuditRepairs(unittest.TestCase):
         self.assertEqual(orch.graphify.workspace_root, proj_b)
         self.assertEqual(orch.lsp_manager.workspace_root, proj_b)
         self.assertEqual(orch.gateway.graphify.workspace_root, proj_b)
+        self.assertIs(orch.gateway.router, orch.router)
+        self.assertIs(orch.subagent_manager.router, orch.router)
         self.assertEqual(sw["project_id"], "ProjectB")
         self.assertEqual(sw["workspace_root"], str(proj_b))
         self.assertEqual(orch.router.cloud_model_id, "claude-opus-4-6-thinking")
