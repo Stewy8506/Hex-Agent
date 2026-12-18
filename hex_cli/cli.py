@@ -451,11 +451,11 @@ def build_parser(default_dir: str | None = None) -> argparse.ArgumentParser:
     p_notifications_set.add_argument("--base-url", default=argparse.SUPPRESS, help="hex-backend base URL override")
     p_notifications_set.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit raw JSON output")
 
-    p_update = sub.add_parser("update", help="Check hex-backend for signed component updates and rollout verdicts")
-    p_update.add_argument("--channel", default=None, help="Release channel (default: HEX_CLOUD_CHANNEL or stable)")
-    p_update.add_argument("--manifest", action="store_true", help="Print the signed release manifest for the channel")
-    p_update.add_argument("--base-url", default=None, help="hex-backend base URL override (default: HEX_BACKEND_URL or http://127.0.0.1:8787)")
-    p_update.add_argument("--json", action="store_true", help="Emit raw JSON output")
+    from harness_core.client.provider_cli import add_provider_parser
+    from harness_core.client.update_cli import add_update_parser
+
+    add_update_parser(sub)
+    add_provider_parser(sub)
 
     p_sync = sub.add_parser("sync", help="Inspect personal sync state or run an encrypted peer exchange")
     p_sync_sub = p_sync.add_subparsers(dest="sync_cmd", required=False)
@@ -1051,10 +1051,10 @@ def _main_impl(argv: list[str] | None = None, *, process_handoff: bool = False) 
 
         return run_notification_command(args)
 
-    if args.cmd == "update":
-        from harness_core.client.commands.update import run_update_command
+    if args.cmd in ("update", "provider"):
+        from harness_core.client.ops_cli import dispatch_ops_command
 
-        return run_update_command(args)
+        return dispatch_ops_command(args)
 
     if args.cmd == "sync":
         from harness_core.client.commands.sync import run_sync_command
