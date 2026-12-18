@@ -450,3 +450,112 @@ ADAPTER_MODULES.extend(
         "qq_bot",
     ]
 )
+
+
+class FakeA2ATransport:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+        self.response = {
+            "result": {
+                "id": "task-1",
+                "contextId": "ctx-1",
+                "artifacts": [{"parts": [{"kind": "text", "text": "answer"}]}],
+            }
+        }
+
+    def send_rpc(self, url: str, body: dict) -> dict:
+        self.calls.append((url, body))
+        return self.response
+
+
+class FakeBlueBubblesTransport:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
+
+    def post_text(self, chat_guid: str, text: str) -> dict:
+        self.sent.append((chat_guid, text))
+        return {"data": {"guid": "msg-1"}}
+
+
+class FakeSimplexTransport:
+    def __init__(self) -> None:
+        self.events = [
+            {
+                "resp": {
+                    "type": "newChatItems",
+                    "chatItems": [
+                        {
+                            "chatInfo": {"contact": {"contactId": 7}},
+                            "chatItem": {"meta": {"itemId": 1}, "content": {"msgContent": {"text": "hello"}}},
+                        }
+                    ],
+                }
+            }
+        ]
+        self.commands: list[str] = []
+
+    def send_command(self, command: str) -> str:
+        self.commands.append(command)
+        return command
+
+    def receive(self, timeout: float = 1.0) -> list[dict]:
+        items, self.events = self.events, []
+        return items
+
+
+class TestBatchB6Adapters(unittest.TestCase):
+    def _tmp(self):
+        import tempfile
+
+        return tempfile.TemporaryDirectory()
+
+    def test_a2a(self) -> None:
+        from harness_core.capabilities.gateways.a2a_bot import A2ABotGateway, A2AConfig
+
+        transport = FakeA2ATransport()
+        with self._tmp() as tmp:
+            adapter = A2ABotGateway(transport, config=A2AConfig(base_url="https://peer.example", context_id="ctx-1"), pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            from harness_core.capabilities.gateways.sdk import OutgoingMessage
+
+            adapter.pairing.pair("a2a", "ctx-1")
+            payload = {"result": {"id": "task-1", "contextId": "ctx-1", "artifacts": [{"parts": [{"kind": "text", "text": "answer"}]}]}}
+            self.assertEqual(len(adapter.handle_event(payload)), 1)
+            self.assertEqual(adapter.handle_event(payload)[0].text, "answer")
+            remote = adapter.send(OutgoingMessage(platform="a2a", chat_id="ctx-1", text="question"))
+            self.assertEqual(remote, "task-1")
+            url, body = transport.calls[0]
+            self.assertEqual(url, "https://peer.example")
+            self.assertEqual(body["method"], "SendMessage")
+            self.assertEqual(body["params"]["message"]["parts"][0], {"kind": "text", "text": "question"})
+            self.assertEqual(adapter.last_reply, ["answer"])
+
+    def test_bluebubbles(self) -> None:
+        from harness_core.capabilities.gateways.bluebubbles_bot import BlueBubblesBotGateway, BlueBubblesConfig
+
+        transport = FakeBlueBubblesTransport()
+        with self._tmp() as tmp:
+            adapter = BlueBubblesBotGateway(transport, config=BlueBubblesConfig(chat_guid="iMessage;-;a@b"), pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            payload = {"type": "new-message", "data": {"guid": "m1", "text": "hi", "handle": {"address": "a@b"}, "chats": [{"guid": "iMessage;-;a@b"}]}}
+            adapter.pairing.pair("bluebubbles", "a@b")
+            received: list = []
+            adapter.on_message = received.append
+            self.assertEqual(adapter.dispatch_event(payload), 1)
+            self.assertEqual(adapter.send(received[0]), "msg-1")
+            self.assertEqual(transport.sent, [("iMessage;-;a@b", "hi")])
+
+    def test_simplex(self) -> None:
+        from harness_core.capabilities.gateways.simplex_bot import SimplexBotGateway, build_send_command
+
+        transport = FakeSimplexTransport()
+        with self._tmp() as tmp:
+            adapter = SimplexBotGateway(transport, pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            messages = adapter.poll()
+            self.assertEqual(messages[0].sender_id, "7")
+            self.assertEqual(messages[0].text, "hello")
+            adapter.send(messages[0])
+            self.assertTrue(transport.commands[0].startswith("/_send 7 json "))
+            self.assertIn("hello", transport.commands[0])
+        self.assertIn("json", build_send_command("@7", "text"))
+
+
+ADAPTER_MODULES.extend(["a2a_bot", "bluebubbles_bot", "simplex_bot"])

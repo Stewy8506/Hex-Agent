@@ -64,6 +64,9 @@ outage; `prune(days)` clears old finished rows. The ledger survives restarts.
 | WeCom | `WECOM_WEBHOOK_URL` | group robot webhook |
 | Weixin | `WEIXIN_APP_ID`, `WEIXIN_APP_SECRET`, `WEIXIN_OPEN_ID` | customer-service messages |
 | QQ | `QQ_APP_ID`, `QQ_BOT_TOKEN` | QQ Bot API |
+| A2A | `A2A_BASE_URL`, `A2A_RPC_URL`, `A2A_CONTEXT_ID` | Agent-to-Agent JSON-RPC (SendMessage) |
+| BlueBubbles | `BLUEBUBBLES_SERVER_URL`, `BLUEBUBBLES_PASSWORD`, `BLUEBUBBLES_CHAT_GUID` | iMessage server REST + webhooks |
+| SimpleX | `SIMPLEX_WS_URL` | simplex-chat daemon (WebSocket JSON commands/events) |
 
 `GatewayManager(..., slack_gateway=..., email_gateway=...)` supervises the SDK
 adapters alongside Telegram/Discord (`poll_once`, background polling thread,
