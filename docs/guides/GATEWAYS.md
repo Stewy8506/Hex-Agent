@@ -49,6 +49,12 @@ outage; `prune(days)` clears old finished rows. The ledger survives restarts.
 | Discord | `DISCORD_BOT_TOKEN` | send-only ingress |
 | Slack | `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID` | polls `conversations.history`, sends `chat.postMessage` |
 | Email | `EmailConfig(address=...)` | injected IMAP/SMTP transport, parses RFC822 bodies |
+| IRC | `IRC_SERVER`, `IRC_PORT`, `IRC_NICK`, `IRC_CHANNEL` | line-protocol polling over an injected transport |
+| Matrix | `MATRIX_HOMESERVER`, `MATRIX_ACCESS_TOKEN`, `MATRIX_ROOM_ID`, `MATRIX_USER_ID` | room messages via the client-server API |
+| WhatsApp Cloud | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_VERIFY_TOKEN` | webhook ingress (`handle_webhook`), Graph API egress |
+| Signal | `SIGNAL_ACCOUNT`, `SIGNAL_CLI_PATH` | `signal-cli`-shaped transport |
+| Mattermost | `MATTERMOST_URL`, `MATTERMOST_TOKEN`, `MATTERMOST_CHANNEL_ID` | REST posts |
+| ntfy | `NTFY_BASE_URL`, `NTFY_TOPIC`, `NTFY_TOKEN` | JSON poll + publish |
 
 `GatewayManager(..., slack_gateway=..., email_gateway=...)` supervises the SDK
 adapters alongside Telegram/Discord (`poll_once`, background polling thread,
