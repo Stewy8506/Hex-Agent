@@ -239,4 +239,4 @@ jobs:
           python -m pip install -e ".[full,documents]" -c constraints.txt
 
       - name: Measure coverage (floor enforced)
-        run: python -m pytest tests -q --cov --cov-report=term --cov-fail-under=75
+        run: python -m pytest tests -q --cov --cov-report=term --cov-fail-under=77

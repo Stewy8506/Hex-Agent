@@ -66,7 +66,7 @@ across subprocesses):
 
 ```bash
 python -m pytest tests --cov --cov-report=term
-python -m pytest tests --cov --cov-report=term --cov-fail-under=75   # what CI enforces
+python -m pytest tests --cov --cov-report=term --cov-fail-under=77   # what CI enforces
 ```
 
 CI runs the same command in the `Coverage ratchet` job. When you add meaningful tests,

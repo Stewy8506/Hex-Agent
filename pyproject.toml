@@ -107,8 +107,8 @@ source = [
 [tool.coverage.report]
 show_missing = true
 skip_empty = true
-# Ratchet floor (measured 78% at F12). Raise it as depth grows; never lower it.
-fail_under = 75
+# Ratchet floor (measured 79% after the F12 depth pass). Raise it as depth grows; never lower it.
+fail_under = 77
 
 [tool.setuptools]
 include-package-data = false

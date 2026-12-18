@@ -32,6 +32,10 @@ def _fake_handler(ws) -> None:
                 value = {"url": "https://example.com/", "title": "Example"}
             elif "document.body" in expression:
                 value = "hello page"
+            elif "no-value" in expression:
+                result = {"result": {"type": "object", "description": "Object"}}
+                ws.send(json.dumps({"id": message["id"], "result": result}))
+                continue
             elif "querySelector" in expression and "el.click" in expression:
                 value = "CLICKED"
             elif "querySelector" in expression and "el.value" in expression:
@@ -137,3 +141,24 @@ class TestBrowserSessionCDPDelegation(_CDPServerCase):
             self.assertTrue(browser.evaluate("2 + 2").ok)
         finally:
             browser.close()
+
+
+    def _cdp_session(self) -> CDPBrowserSession:
+        session = CDPBrowserSession(self.endpoint, timeout=5)
+        session.connect()
+        self.addCleanup(session.close)
+        return session
+
+    def test_evaluate_description_fallback(self) -> None:
+        result = self._cdp_session().evaluate("no-value")
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(result.content, "Object")
+
+    def test_run_reports_operation_errors(self) -> None:
+        from unittest.mock import patch
+
+        session = self._cdp_session()
+        with patch.object(session.session, "call", side_effect=CDPError("rpc failed")):
+            result = session.evaluate("1 + 1")
+        self.assertFalse(result.ok)
+        self.assertIn("rpc failed", str(result.error))
