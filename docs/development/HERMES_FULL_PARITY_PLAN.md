@@ -159,7 +159,7 @@ F11 platform/docs runs alongside; F12 last.
 | Phase | Status | Commits | Notes |
 | :--- | :--- | :--- | :--- |
 | F1 Correctness & security | done | `3970eb6` `7b88295` `8485904` `a8bf111` `cb847cb` `1c6e64f` `a32e4c2` | All seven slices; PostgreSQL CI lane added (locally unverifiable: no server) |
-| F2 ACP conformance | pending | | |
+| F2 ACP conformance | done | `573f0eb` `d840fc8` `b9a6bec` | Server→client requests, fs/terminal capabilities, standard permission requests, standard session/load + plan mapping, golden transcript; full suite 222 files PASS |
 | F3 Provider ecosystem | pending | | |
 | F4 Plugin ecosystem | pending | | |
 | F5 Messaging matrix | pending | | |
