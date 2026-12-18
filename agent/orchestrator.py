@@ -764,22 +764,7 @@ class HarnessOrchestrator(ReActRunnerMixin, DagExecutorMixin, ReflectionMixin):
             media_type="application/gzip",
             sensitivity="internal",
         )
-        now = utcnow_iso()
-        with self.ledger._lock:
-            if self.ledger.backend_type == "postgres":
-                self.ledger._run_sync(
-                    self.ledger._execute_pg,
-                    "UPDATE tasks SET active_workspace_tree_sha = $1, updated_at = $2 WHERE task_id = $3",
-                    tree_sha,
-                    now,
-                    task_id,
-                )
-            else:
-                self.ledger.conn.execute(
-                    "UPDATE tasks SET active_workspace_tree_sha = ?, updated_at = ? WHERE task_id = ?",
-                    (tree_sha, now, task_id),
-                )
-                self.ledger.conn.commit()
+        self.ledger.set_active_workspace_tree_sha(task_id, tree_sha)
 
         return {
             "artifact": artifact,

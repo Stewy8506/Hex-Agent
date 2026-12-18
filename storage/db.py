@@ -357,6 +357,92 @@ class LedgerStore(
         return d
 
     # ------------------------------------------------------------------
+    # Backend-portable SQL helpers (same '?' placeholders on both backends)
+    # ------------------------------------------------------------------
+
+    def execute_sql(self, sql: str, params: tuple[Any, ...] | list[Any] = ()) -> int:
+        """Execute a write statement on either backend; returns the affected count."""
+        if self.backend_type == "postgres":
+            return self._run_sync(self.execute_sql_async, sql, tuple(params))
+        with self._lock:
+            cursor = self.conn.execute(sql, tuple(params))
+            self.conn.commit()
+            return int(cursor.rowcount or 0)
+
+    async def execute_sql_async(self, sql: str, params: tuple[Any, ...] = ()) -> int:
+        pool = await self.get_pool()
+        async with pool.acquire() as conn:
+            status = await conn.execute(self.normalize_query(sql), *params)
+        return int(str(status).split()[-1]) if status else 0
+
+    def execute_many_sql(self, statements: list[tuple[str, tuple[Any, ...]]]) -> int:
+        """Execute several write statements in one transaction (both backends)."""
+        if not statements:
+            return 0
+        if self.backend_type == "postgres":
+            return self._run_sync(self.execute_many_sql_async, statements)
+        with self._lock:
+            total = 0
+            try:
+                for sql, params in statements:
+                    total += int(self.conn.execute(sql, tuple(params)).rowcount or 0)
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+            return total
+
+    async def execute_many_sql_async(self, statements: list[tuple[str, tuple[Any, ...]]]) -> int:
+        pool = await self.get_pool()
+        total = 0
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                for sql, params in statements:
+                    status = await conn.execute(self.normalize_query(sql), *params)
+                    total += int(str(status).split()[-1]) if status else 0
+        return total
+
+    def fetch_all_sql(self, sql: str, params: tuple[Any, ...] | list[Any] = ()) -> list[dict[str, Any]]:
+        """Fetch every row as a dict on either backend."""
+        if self.backend_type == "postgres":
+            return self._run_sync(self.fetch_all_sql_async, sql, tuple(params))
+        with self._lock:
+            rows = self.conn.execute(sql, tuple(params)).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            item = self._row_to_dict(row)
+            if item is not None:
+                result.append(item)
+        return result
+
+    async def fetch_all_sql_async(self, sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+        pool = await self.get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(self.normalize_query(sql), *params)
+        return [dict(row) for row in rows]
+
+    def fetch_one_sql(self, sql: str, params: tuple[Any, ...] | list[Any] = ()) -> dict[str, Any] | None:
+        """Fetch one row as a dict on either backend."""
+        if self.backend_type == "postgres":
+            return self._run_sync(self.fetch_one_sql_async, sql, tuple(params))
+        with self._lock:
+            row = self.conn.execute(sql, tuple(params)).fetchone()
+        return self._row_to_dict(row)
+
+    async def fetch_one_sql_async(self, sql: str, params: tuple[Any, ...] = ()) -> dict[str, Any] | None:
+        pool = await self.get_pool()
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(self.normalize_query(sql), *params)
+        return dict(row) if row is not None else None
+
+    def set_active_workspace_tree_sha(self, task_id: str, tree_sha: str) -> int:
+        """Record a task's active workspace tree SHA on either backend."""
+        return self.execute_sql(
+            "UPDATE tasks SET active_workspace_tree_sha = ?, updated_at = ? WHERE task_id = ?",
+            (tree_sha, utcnow_iso(), task_id),
+        )
+
+    # ------------------------------------------------------------------
     # Task Intake & State Machine (FR-001..FR-006, FR-010..FR-013)
     # ------------------------------------------------------------------
 

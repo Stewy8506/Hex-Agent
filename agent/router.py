@@ -976,35 +976,32 @@ class GovernedMemoryService:
         if sanitized_correction:
             prov["correction"] = sanitized_correction
 
-        with self.ledger._lock:
-            self.ledger.conn.execute(
-                """
-                INSERT INTO memories (
-                    memory_id, scope, project_id, subject, content,
-                    provenance_json, confidence, sensitivity, status,
-                    expires_at, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    mem_id,
-                    scope,
-                    project_id,
-                    subject,
-                    sanitized_content,
-                    canonical_json(prov),
-                    confidence,
-                    sensitivity,
-                    status,
-                    expires_at,
-                    now,
-                    now,
-                ),
-            )
-            self.ledger.conn.commit()
-            row = self.ledger.conn.execute(
-                "SELECT * FROM memories WHERE memory_id = ?", (mem_id,)
-            ).fetchone()
-            saved = self.ledger._row_to_dict(row)  # type: ignore[return-value]
+        self.ledger.execute_sql(
+            """
+            INSERT INTO memories (
+                memory_id, scope, project_id, subject, content,
+                provenance_json, confidence, sensitivity, status,
+                expires_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                mem_id,
+                scope,
+                project_id,
+                subject,
+                sanitized_content,
+                canonical_json(prov),
+                confidence,
+                sensitivity,
+                status,
+                expires_at,
+                now,
+                now,
+            ),
+        )
+        saved = self.ledger.fetch_one_sql("SELECT * FROM memories WHERE memory_id = ?", (mem_id,))
+        if saved is None:
+            raise RuntimeError(f"memory {mem_id!r} was not persisted")
 
         # Mirror non-personal AST-linked outcomes into Graphify's work-memory reflection store
         if (
@@ -1025,7 +1022,7 @@ class GovernedMemoryService:
             except Exception:
                 pass
 
-        return saved  # type: ignore[return-value]
+        return saved
 
     def retrieve_memories(
         self,
@@ -1039,10 +1036,9 @@ class GovernedMemoryService:
         workspace_dir: Path | str | None = None,
     ) -> list[dict[str, Any]]:
         """Enforces cross-project isolation, checks AST code-hash staleness, and ranks by symbol overlap."""
-        with self.ledger._lock:
-            rows = self.ledger.conn.execute(
-                "SELECT * FROM memories WHERE status = 'active' ORDER BY updated_at DESC"
-            ).fetchall()
+        rows = self.ledger.fetch_all_sql(
+            "SELECT * FROM memories WHERE status = 'active' ORDER BY updated_at DESC"
+        )
 
         results: list[dict[str, Any]] = []
         q_lower = query.lower().strip()
@@ -1050,7 +1046,7 @@ class GovernedMemoryService:
         target_sym_set = {s.strip() for s in (target_symbols or []) if s.strip()}
 
         for r in rows:
-            item = self.ledger._row_to_dict(r)
+            item = r
             if not item:
                 continue
             scope = item["scope"]
@@ -1138,16 +1134,12 @@ class GovernedMemoryService:
         return "\n\n".join(sections)
 
     def forget_memory(self, memory_id: str) -> dict[str, Any]:
-        with self.ledger._lock:
-            now = utcnow_iso()
-            self.ledger.conn.execute(
-                "UPDATE memories SET status = 'expired', content = '[FORGOTTEN]', updated_at = ? WHERE memory_id = ?",
-                (now, memory_id),
-            )
-            self.ledger.conn.commit()
-            row = self.ledger.conn.execute(
-                "SELECT * FROM memories WHERE memory_id = ?", (memory_id,)
-            ).fetchone()
-            if not row:
-                raise KeyError(f"Memory not found: {memory_id}")
-            return self.ledger._row_to_dict(row)  # type: ignore[return-value]
+        now = utcnow_iso()
+        self.ledger.execute_sql(
+            "UPDATE memories SET status = 'expired', content = '[FORGOTTEN]', updated_at = ? WHERE memory_id = ?",
+            (now, memory_id),
+        )
+        row = self.ledger.fetch_one_sql("SELECT * FROM memories WHERE memory_id = ?", (memory_id,))
+        if row is None:
+            raise KeyError(f"Memory not found: {memory_id}")
+        return row

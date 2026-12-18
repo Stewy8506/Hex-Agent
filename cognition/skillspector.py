@@ -454,19 +454,16 @@ def get_approved_skill_hash(
     # 1. Check ledger database if provided
     if ledger is not None and hasattr(ledger, "conn"):
         try:
-            with ledger._lock:
-                row = ledger.conn.execute(
-                    """
-                    SELECT bundle_sha256, status FROM skills
-                    WHERE disk_path = ? OR name = ? OR skill_id = ?
-                    ORDER BY created_at DESC LIMIT 1
-                    """,
-                    (target_str, target_path.name if target_path.is_dir() else target_str, target_str),
-                ).fetchone()
-                if row:
-                    data = ledger._row_to_dict(row)
-                    if data and data.get("status") in ("active", "pinned"):
-                        return data.get("bundle_sha256")
+            data = ledger.fetch_one_sql(
+                """
+                SELECT bundle_sha256, status FROM skills
+                WHERE disk_path = ? OR name = ? OR skill_id = ?
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                (target_str, target_path.name if target_path.is_dir() else target_str, target_str),
+            )
+            if data and data.get("status") in ("active", "pinned"):
+                return data.get("bundle_sha256")
         except Exception:
             pass
 
@@ -837,9 +834,10 @@ class SkillSpectorScanner:
         if not self.ledger:
             raise ValueError("LedgerStore is required to persist and register skills in the database.")
         now = utcnow_iso()
-        with self.ledger._lock:
-            self.ledger.conn.execute(
-                """
+        self.ledger.execute_many_sql(
+            [
+                (
+                    """
                 INSERT INTO skill_scans (
                     scan_id, skill_id, revision_id, bundle_sha256, scanner_version,
                     semantic_model_id, risk_score, severity, matched_rules_json,
@@ -847,25 +845,25 @@ class SkillSpectorScanner:
                     gate_decision, scanned_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (
-                    report.scan_id,
-                    skill_id,
-                    revision_id,
-                    bundle_sha256,
-                    report.scanner_version,
-                    report.semantic_model_id,
-                    report.risk_score,
-                    report.severity,
-                    canonical_json(report.matched_rules),
-                    canonical_json(report.osv_vulns),
-                    1 if report.semantic_alignment_passed else 0,
-                    report.semantic_notes,
-                    report.gate_decision,
-                    report.scanned_at,
+                    (
+                        report.scan_id,
+                        skill_id,
+                        revision_id,
+                        bundle_sha256,
+                        report.scanner_version,
+                        report.semantic_model_id,
+                        report.risk_score,
+                        report.severity,
+                        canonical_json(report.matched_rules),
+                        canonical_json(report.osv_vulns),
+                        1 if report.semantic_alignment_passed else 0,
+                        report.semantic_notes,
+                        report.gate_decision,
+                        report.scanned_at,
+                    ),
                 ),
-            )
-            self.ledger.conn.execute(
-                """
+                (
+                    """
                 INSERT INTO skills (
                     skill_id, revision_id, name, purpose, description, disk_path,
                     git_commit_sha, bundle_sha256, risk_class, allowed_tools_json,
@@ -876,41 +874,37 @@ class SkillSpectorScanner:
                     status=excluded.status,
                     latest_scan_id=excluded.latest_scan_id
                 """,
-                (
-                    skill_id,
-                    revision_id,
-                    name,
-                    purpose,
-                    description,
-                    disk_path,
-                    bundle_sha256,
-                    risk_class,
-                    canonical_json(allowed_tools),
-                    status,
-                    report.scan_id,
-                    now,
+                    (
+                        skill_id,
+                        revision_id,
+                        name,
+                        purpose,
+                        description,
+                        disk_path,
+                        bundle_sha256,
+                        risk_class,
+                        canonical_json(allowed_tools),
+                        status,
+                        report.scan_id,
+                        now,
+                    ),
                 ),
-            )
-            self.ledger.conn.commit()
+            ]
+        )
 
     def verify_skill_runtime_integrity(self, skill_id: str) -> dict[str, Any]:
         """FR-039e / Section 12.2: Verifies on-disk SHA-256 matches the passing skill_scans record."""
         if not self.ledger:
             raise ValueError("LedgerStore is required to verify skill runtime integrity.")
-        with self.ledger._lock:
-            row = self.ledger.conn.execute(
-                "SELECT * FROM skills WHERE skill_id = ? ORDER BY created_at DESC LIMIT 1",
-                (skill_id,),
-            ).fetchone()
-            if not row:
-                raise KeyError(f"Skill not found: {skill_id}")
-            skill = self.ledger._row_to_dict(row)  # type: ignore[assignment]
-            assert skill is not None
-
-            scan_row = self.ledger.conn.execute(
-                "SELECT * FROM skill_scans WHERE scan_id = ?", (skill["latest_scan_id"],)
-            ).fetchone()
-            scan = self.ledger._row_to_dict(scan_row)
+        skill = self.ledger.fetch_one_sql(
+            "SELECT * FROM skills WHERE skill_id = ? ORDER BY created_at DESC LIMIT 1",
+            (skill_id,),
+        )
+        if not skill:
+            raise KeyError(f"Skill not found: {skill_id}")
+        scan = self.ledger.fetch_one_sql(
+            "SELECT * FROM skill_scans WHERE scan_id = ?", (skill["latest_scan_id"],)
+        )
 
         if skill["status"] != "active" and skill["status"] != "pinned":
             raise PermissionError(
@@ -1142,37 +1136,27 @@ class SkillSpectorScanner:
     def verify_mcp_manifest_integrity(self, server_id: str, manifest_sha256: str) -> bool:
         """FR-039e: Verifies external MCP server manifest SHA-256 matches an active passing audit scan."""
         skill_id = f"mcp_{server_id}"
-        with self.ledger._lock:
-            row = self.ledger.conn.execute(
-                "SELECT * FROM skills WHERE skill_id = ? ORDER BY created_at DESC LIMIT 1",
-                (skill_id,),
-            ).fetchone()
-            if not row:
-                return False
-            skill = self.ledger._row_to_dict(row)
-            if not skill:
-                return False
-            if skill.get("status") != "active":
-                return False
-            if skill.get("bundle_sha256") != manifest_sha256:
-                return False
+        skill = self.ledger.fetch_one_sql(
+            "SELECT * FROM skills WHERE skill_id = ? ORDER BY created_at DESC LIMIT 1",
+            (skill_id,),
+        )
+        if not skill:
+            return False
+        if skill.get("status") != "active":
+            return False
+        if skill.get("bundle_sha256") != manifest_sha256:
+            return False
 
-            scan_id = skill.get("latest_scan_id")
-            if not scan_id:
-                return False
-            scan_row = self.ledger.conn.execute(
-                "SELECT * FROM skill_scans WHERE scan_id = ?",
-                (scan_id,),
-            ).fetchone()
-            if not scan_row:
-                return False
-            scan = self.ledger._row_to_dict(scan_row)
-            if not scan:
-                return False
-            if scan.get("gate_decision") != "ALLOW":
-                return False
-            if scan.get("bundle_sha256") != manifest_sha256:
-                return False
+        scan_id = skill.get("latest_scan_id")
+        if not scan_id:
+            return False
+        scan = self.ledger.fetch_one_sql("SELECT * FROM skill_scans WHERE scan_id = ?", (scan_id,))
+        if not scan:
+            return False
+        if scan.get("gate_decision") != "ALLOW":
+            return False
+        if scan.get("bundle_sha256") != manifest_sha256:
+            return False
 
         return True
 
