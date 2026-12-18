@@ -271,6 +271,25 @@ class SubagentManager:
         self._active_subagents: dict[str, SubagentRecord] = {}
         self._lock = threading.Lock()
 
+    MAX_RETAINED_RECORDS = 100
+
+    def _prune_records_locked(self) -> int:
+        """Drop the oldest finished records above the retention cap (lock held)."""
+        excess = len(self._active_subagents) - self.MAX_RETAINED_RECORDS
+        if excess <= 0:
+            return 0
+        terminal = sorted(
+            (
+                record
+                for record in self._active_subagents.values()
+                if record.status not in (SubagentStatus.PENDING, SubagentStatus.RUNNING)
+            ),
+            key=lambda record: record.ended_at or record.started_at,
+        )
+        for record in terminal[:excess]:
+            self._active_subagents.pop(record.subagent_id, None)
+        return min(excess, len(terminal))
+
     def spawn_subagent(
         self,
         *,
@@ -347,6 +366,7 @@ class SubagentManager:
 
             with self._lock:
                 self._active_subagents[subagent_id] = record
+                self._prune_records_locked()
         except BaseException:
             self._spawn_slots.release()
             raise

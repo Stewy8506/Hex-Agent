@@ -215,6 +215,30 @@ SKIN_REGISTRY: dict[str, TUISkin] = {
         spinner_faces=("-", "\\", "|", "/"),
         prompt_symbol=">",
     ),
+    "light": TUISkin(
+        name="light",
+        description="Light background theme for bright terminals and print",
+        banner_gradient=(
+            (60, 90, 140),
+            (70, 110, 160),
+            (90, 130, 180),
+            (110, 150, 200),
+            (140, 175, 215),
+            (170, 200, 230),
+        ),
+        border_rgb=(90, 110, 140),
+        heading_rgb=(30, 60, 110),
+        accent_rgb=(30, 90, 160),
+        category_rgb=(70, 100, 140),
+        text_rgb=(30, 30, 40),
+        muted_rgb=(110, 115, 125),
+        success_rgb=(20, 120, 60),
+        warn_rgb=(150, 100, 0),
+        danger_rgb=(170, 30, 30),
+        status_bg_rgb=(225, 230, 240),
+        spinner_faces=("◐", "◓", "◑", "◒"),
+        prompt_symbol="❯",
+    ),
 }
 
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import os
 import platform
 import re
@@ -56,6 +57,8 @@ from .base import (
     normalize_tool_definitions,
     sanitize_messages_secrets,
 )
+
+logger = logging.getLogger(__name__)
 
 ANTIGRAVITY_PROD_ENDPOINT = "https://cloudcode-pa.googleapis.com"
 ANTIGRAVITY_DAILY_ENDPOINT = "https://daily-cloudcode-pa.googleapis.com"
@@ -633,10 +636,7 @@ class AntigravityOAuthManager:
             return
         else:
             default_hex = Path(os.getenv("HEX_CONFIG_DIR") or (Path.home() / ".hex"))
-            target_paths = [
-                default_hex / "credentials.env",
-                Path.cwd() / ".hex" / "credentials.env",
-            ]
+            target_paths = [default_hex / "credentials.env"]
             if self.auth_file:
                 cand = self.auth_file.parent / "credentials.env"
                 if cand not in target_paths:
@@ -882,8 +882,8 @@ class AntigravityOAuthManager:
         self.auth_file.write_text(json.dumps(cred.to_dict(), indent=2) + "\n", encoding="utf-8")
         try:
             os.chmod(self.auth_file, 0o600)
-        except Exception:
-            pass
+        except OSError as exc:
+            logger.warning("Could not restrict permissions on %s: %s", self.auth_file, exc)
         return self.auth_file
 
     def _http_request(

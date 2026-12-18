@@ -223,6 +223,11 @@ def launch_hex_tui(
     else:
         found = find_hex_tui_binary(root, release=release_mode)
         if found is None:
+            if getattr(args, "check", False):
+                # --check is headless: report failure instead of falling through
+                # to the interactive console (the CLI returns this code).
+                print(native_missing_message("hex-tui"), file=sys.stderr)
+                return 1
             raise FileNotFoundError(native_missing_message("hex-tui"))
         bin_path = found
     cmd = build_tui_cmd_args(args, bin_path)

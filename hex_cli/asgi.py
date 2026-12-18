@@ -7,6 +7,7 @@ supporting HTTP request handling, SSE event streaming, and ASGI lifespan protoco
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -34,7 +35,11 @@ class HarnessASGIAdapter:
     def api_app(self) -> HarnessAPIApp:
         if self._api_app is None:
             if self._orchestrator is None:
-                d = self.data_dir or (Path.home() / ".autonomous_harness")
+                d = self.data_dir or Path(
+                    os.environ.get("HEX_DATA_DIR")
+                    or os.environ.get("HARNESS_DATA_DIR")
+                    or (Path.home() / ".hex" / "data")
+                )
                 self._orchestrator = HarnessOrchestrator(d)
             self._api_app = HarnessAPIApp(self._orchestrator, auth_token=self.auth_token)
         return self._api_app
@@ -181,7 +186,3 @@ def get_asgi_app(
         auth_token=resolve_auth_token(auth_token),
         data_dir=data_dir,
     )
-
-
-# Module-level ASGI application entrypoint
-app = get_asgi_app()

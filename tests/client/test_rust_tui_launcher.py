@@ -342,3 +342,23 @@ class TestRustTuiLauncher(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCheckModeNeverFallsBack(unittest.TestCase):
+    """--check is headless: a missing cockpit reports failure, not a console."""
+
+    def _args(self, check: bool) -> SimpleNamespace:
+        return SimpleNamespace(check=check, project=None, workspace=None, model=None, provider=None)
+
+    def test_check_mode_returns_failure_when_binary_missing(self):
+        with patch("harness_core.client.tui_launcher.find_hex_tui_binary", return_value=None), patch(
+            "harness_core.client.tui_launcher.find_repo_root", return_value=Path("/fixture")
+        ):
+            self.assertEqual(launch_hex_tui(self._args(True)), 1)
+
+    def test_interactive_mode_still_raises(self):
+        with patch("harness_core.client.tui_launcher.find_hex_tui_binary", return_value=None), patch(
+            "harness_core.client.tui_launcher.find_repo_root", return_value=Path("/fixture")
+        ):
+            with self.assertRaises(FileNotFoundError):
+                launch_hex_tui(self._args(False))

@@ -335,3 +335,17 @@ class TestUXAuditRepairs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_cancel_event_registry_is_bounded(self):
+        """Cancel events for terminal tasks are pruned once the registry is large."""
+        orch = HarnessOrchestrator(self.data_dir, default_workspace=self.ws_dir)
+        with patch.object(
+            orch.ledger,
+            "get_task",
+            side_effect=lambda tid: {"task_id": tid, "status": "RUNNING" if tid == "active" else "SUCCEEDED"},
+        ):
+            orch._cancel_event("active")
+            for index in range(300):
+                orch._cancel_event(f"t{index}")
+        self.assertIn("active", orch._cancel_events)
+        self.assertLessEqual(len(orch._cancel_events), orch.MAX_CANCEL_EVENTS)

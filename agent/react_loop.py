@@ -730,16 +730,20 @@ class ReActLoop:
             ]
         return definitions
 
-    def _caller_accepts_tools(self) -> bool:
-        """Return True if model_caller accepts a 'tools' keyword argument."""
+    def _caller_accepts(self, name: str) -> bool:
+        """Return True if model_caller accepts a keyword argument called *name*."""
         try:
             sig = inspect.signature(self.model_caller)
         except (TypeError, ValueError):
             return False
         for param in sig.parameters.values():
-            if param.name == "tools" or param.kind == inspect.Parameter.VAR_KEYWORD:
+            if param.name == name or param.kind == inspect.Parameter.VAR_KEYWORD:
                 return True
         return False
+
+    def _caller_accepts_tools(self) -> bool:
+        """Return True if model_caller accepts a 'tools' keyword argument."""
+        return self._caller_accepts("tools")
 
     def _invoke_caller(self, messages: list[dict[str, Any]]) -> Any:
         """Invoke configured model_caller trying multiple parameter signatures."""
@@ -748,6 +752,10 @@ class ReActLoop:
 
         tools = self._active_tool_definitions()
         call_kwargs: dict[str, Any] = {"tools": tools} if (tools and self._caller_accepts_tools()) else {}
+        if self._caller_accepts("temperature"):
+            call_kwargs["temperature"] = self.config.temperature
+        if self._caller_accepts("stop"):
+            call_kwargs["stop"] = list(self.config.stop_sequences)
 
         res: Any = None
         # Try passing messages list directly

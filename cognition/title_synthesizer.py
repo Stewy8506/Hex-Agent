@@ -326,6 +326,8 @@ class SessionTitleSynthesizer:
 
         t = threading.Thread(target=_worker, name=f"title-synth-{task_id[:8]}", daemon=True)
         t.start()
+        # Keep only live workers so a long session cannot accumulate threads.
+        self._active_threads = [item for item in self._active_threads if item.is_alive()]
         self._active_threads.append(t)
 
         if wait:

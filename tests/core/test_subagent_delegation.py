@@ -280,3 +280,33 @@ class TestSubagentDelegation(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRecordRetention(unittest.TestCase):
+    """Finished subagent records are bounded so a long session cannot grow forever."""
+
+    def test_retention_cap_drops_oldest_finished(self):
+        import threading
+        from types import SimpleNamespace
+
+        manager = SubagentManager.__new__(SubagentManager)
+        manager._active_subagents = {}
+        manager._lock = threading.Lock()
+        with patch.object(SubagentManager, "MAX_RETAINED_RECORDS", 5):
+            for index in range(10):
+                manager._active_subagents[f"done{index}"] = SimpleNamespace(
+                    subagent_id=f"done{index}",
+                    status=SubagentStatus.COMPLETED,
+                    ended_at=float(index),
+                    started_at=0.0,
+                )
+            manager._active_subagents["live"] = SimpleNamespace(
+                subagent_id="live",
+                status=SubagentStatus.RUNNING,
+                ended_at=None,
+                started_at=1.0,
+            )
+            removed = manager._prune_records_locked()
+        self.assertEqual(removed, 6)
+        self.assertEqual(len(manager._active_subagents), 5)
+        self.assertIn("live", manager._active_subagents)

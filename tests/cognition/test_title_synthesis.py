@@ -257,3 +257,18 @@ def test_start_screen_resume_query_retrieval(temp_ledger: LedgerStore):
     goals_by_id = {r["task_id"]: r["goal"] for r in rows}
     assert goals_by_id[task_a["task_id"]] == "Synthesized Title A"
     assert goals_by_id[task_b["task_id"]] == "User Title B"
+
+
+def test_finished_title_threads_are_pruned(tmp_path):
+    """The thread registry keeps only live workers."""
+    from harness_core.core.models import TaskSubmitRequest
+
+    ledger = LedgerStore(tmp_path / "ledger.db")
+    try:
+        task = ledger.submit_task(TaskSubmitRequest(goal="title"))
+        synth = SessionTitleSynthesizer(model_caller=lambda prompt: "A Precise Title", ledger=ledger)
+        for _ in range(5):
+            synth.synthesize_async(task["task_id"], "prompt", wait=True)
+        assert len(synth._active_threads) <= 1
+    finally:
+        ledger.close()

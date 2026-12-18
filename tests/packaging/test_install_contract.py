@@ -164,7 +164,9 @@ class TestLauncherResolution(unittest.TestCase):
             tui_launcher.subprocess, "run", side_effect=AssertionError("implicit build attempted")
         ) as run_mock:
             with self.assertRaises(FileNotFoundError) as ctx:
-                tui_launcher.launch_hex_tui(_launcher_args(), self.fake_root)
+                # Non-check mode keeps the interactive fallback contract;
+                # --check returns 1 instead (covered in the launcher tests).
+                tui_launcher.launch_hex_tui(_launcher_args(check=False), self.fake_root)
         run_mock.assert_not_called()
         message = str(ctx.exception)
         self.assertIn("install.sh", message)

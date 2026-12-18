@@ -772,3 +772,28 @@ class TestCLIReActFlags(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReActCallerWiring(unittest.TestCase):
+    """Configured generation parameters reach callers that accept them."""
+
+    def test_temperature_and_stop_sequences_reach_the_caller(self) -> None:
+        received: dict[str, Any] = {}
+
+        def caller(messages, temperature=None, stop=None):
+            received.update({"temperature": temperature, "stop": stop})
+            return "done"
+
+        loop = ReActLoop(
+            model_caller=caller,
+            config=ReActConfig(temperature=0.7, stop_sequences=["STOP"]),
+        )
+        self.assertEqual(loop._call_model([{"role": "user", "content": "hi"}]), "done")
+        self.assertEqual(received, {"temperature": 0.7, "stop": ["STOP"]})
+
+    def test_caller_without_kwargs_still_works(self) -> None:
+        def caller(messages):
+            return "done"
+
+        loop = ReActLoop(model_caller=caller, config=ReActConfig(temperature=0.7))
+        self.assertEqual(loop._call_model([{"role": "user", "content": "hi"}]), "done")

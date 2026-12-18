@@ -344,10 +344,33 @@ class HarnessOrchestrator(ReActRunnerMixin, DagExecutorMixin, ReflectionMixin):
                     logger.warning("Could not reconcile orphaned task %s: %s", task_id, exc)
         return reconciled
 
+    MAX_CANCEL_EVENTS = 256
+
+    def _prune_cancel_events_locked(self, exclude: str) -> int:
+        """Drop cancel events for terminal tasks once the registry is large."""
+        removed = 0
+        for tid in list(self._cancel_events):
+            if tid == exclude:
+                continue
+            if len(self._cancel_events) - removed <= self.MAX_CANCEL_EVENTS // 2:
+                break
+            try:
+                task = self.ledger.get_task(tid)
+            except Exception as exc:
+                logger.debug("Could not check task %s for cancel-event pruning: %s", tid, exc)
+                continue
+            status = str((task or {}).get("status") or "")
+            if task is None or status in ("SUCCEEDED", "FAILED", "CANCELED", "ABANDONED", "COMPLETED"):
+                self._cancel_events.pop(tid, None)
+                removed += 1
+        return removed
+
     def _cancel_event(self, task_id: str) -> threading.Event:
         with self._cancel_events_lock:
             ev = self._cancel_events.get(task_id)
             if ev is None:
+                if len(self._cancel_events) >= self.MAX_CANCEL_EVENTS:
+                    self._prune_cancel_events_locked(exclude=task_id)
                 ev = threading.Event()
                 self._cancel_events[task_id] = ev
             return ev

@@ -101,9 +101,8 @@ async fn main() -> Result<()> {
     // Restore terminal on exit
     restore_terminal(&mut terminal)?;
 
-    if let Err(e) = app_res {
-        eprintln!("HEX TUI Error: {:?}", e);
-    }
+    // Propagate interactive failures with a non-zero exit, like --check does.
+    app_res?;
 
     Ok(())
 }
