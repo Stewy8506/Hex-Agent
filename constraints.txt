@@ -1,7 +1,7 @@
 # Dependency lock for HEX (universal resolution).
 # Regenerate after changing pyproject dependencies:
-#   uv pip compile pyproject.toml --extra full --universal --no-header -o constraints.txt
-# CI installs with: pip install -e '.[full]' -c constraints.txt
+#   uv pip compile pyproject.toml --extra full --extra documents --universal --no-header -o constraints.txt
+# CI installs with: pip install -e '.[full,documents]' -c constraints.txt
 # Never edit by hand.
 
 aioice==0.15.1
@@ -130,6 +130,8 @@ pyopenssl==26.5.1
     # via
     #   aioquic
     #   aiortc
+pypdf==6.21.4
+    # via hex-ai (pyproject.toml)
 pytest==9.2.0
     # via
     #   hex-ai (pyproject.toml)

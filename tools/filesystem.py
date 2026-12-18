@@ -63,6 +63,44 @@ def unified_diff_bounded(
     return "\n".join(diff_lines)
 
 
+DOCUMENT_SUFFIXES = frozenset({".pdf", ".docx"})
+
+
+def _extract_document_text(path: Path) -> str:
+    """Extract readable text from PDF/DOCX without shelling out.
+
+    PDF needs the optional ``documents`` extra (pypdf); DOCX uses the stdlib.
+    """
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        try:
+            from pypdf import PdfReader
+        except ImportError as exc:
+            raise RuntimeError(
+                "PDF extraction requires the 'documents' extra: pip install 'hex-ai[documents]'"
+            ) from exc
+        reader = PdfReader(str(path))
+        return "\n".join(
+            f"--- page {index + 1} ---\n{page.extract_text() or ''}"
+            for index, page in enumerate(reader.pages)
+        )
+    if suffix == ".docx":
+        import zipfile
+        from xml.etree import ElementTree
+
+        with zipfile.ZipFile(path) as bundle:
+            root = ElementTree.fromstring(bundle.read("word/document.xml"))
+        paragraphs: list[str] = []
+        for node in root.iter():
+            if not node.tag.endswith("}p"):
+                continue
+            text = "".join(child.text or "" for child in node.iter() if child.tag.endswith("}t"))
+            if text:
+                paragraphs.append(text)
+        return "\n".join(paragraphs)
+    raise ValueError(f"Unsupported document type: {suffix}")
+
+
 class FileToolsMixin:
     def _tool_read_file(self, workspace_dir: Path, args: dict[str, Any]) -> dict[str, Any]:
         # Resolve gateway bindings at call time to preserve existing dependency patches.
@@ -75,7 +113,10 @@ class FileToolsMixin:
         target = self._resolve_confined_path(workspace_dir, str(args["path"]))
         if not target.is_file():
             raise FileNotFoundError(f"File not found in workspace: {args['path']}")
-        content = target.read_text(encoding="utf-8", errors="replace")[:32_000]
+        if target.suffix.lower() in DOCUMENT_SUFFIXES:
+            content = _extract_document_text(target)[:32_000]
+        else:
+            content = target.read_text(encoding="utf-8", errors="replace")[:32_000]
 
         # JIT AST-scoped memory & invariant injection
         ws_resolved = Path(workspace_dir).resolve()
