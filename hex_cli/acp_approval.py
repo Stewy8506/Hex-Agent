@@ -8,6 +8,7 @@ answers ``session/approvalDecision``. Silence is a denial, never an approval.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -25,6 +26,8 @@ _DENY = {"deny", "reject", "denied", "no", "n"}
 _MIN_LEASE_TTL_SECONDS = 60
 _MAX_LEASE_TTL_SECONDS = 86400
 
+logger = logging.getLogger(__name__)
+
 
 class AcpApprovalBridge:
     """Blocking approval bridge between the tool gateway and an ACP client."""
@@ -37,12 +40,16 @@ class AcpApprovalBridge:
         lease_manager: ApprovalLeaseManager | None = None,
         timeout_seconds: float | None = None,
         scope_ttl_seconds: int = 3600,
+        client_request: Callable[..., dict[str, Any]] | None = None,
+        is_standard: Callable[[], bool] | None = None,
     ) -> None:
         self._emit = emit
         self._session_for_task = session_for_task
         self.workspace_root = str(workspace_root)
         self.lease_manager = lease_manager
         self.scope_ttl_seconds = scope_ttl_seconds
+        self._client_request = client_request
+        self._is_standard = is_standard or (lambda: False)
         if timeout_seconds is not None:
             self.default_timeout = float(timeout_seconds)
         else:
@@ -131,23 +138,26 @@ class AcpApprovalBridge:
 
         cwd = self._cwd_for(request)
         try:
-            self._emit({
-                "jsonrpc": "2.0",
-                "method": "session/approvalRequest",
-                "params": {
-                    "sessionId": self._session_for_task(request.task_id) or "default",
-                    "approvalId": request.request_id,
-                    "toolName": request.tool_name,
-                    "riskLevel": request.risk_class,
-                    "parameters": self.parameters_text(request.arguments),
-                    "reason": (
-                        f"Privileged {request.tool_name} action ({request.risk_class}); "
-                        "review the command before allowing."
-                    ),
-                    "blastRadius": request.blast_radius,
-                    "cwd": cwd,
-                },
-            })
+            if self._client_request is not None and self._is_standard():
+                self._request_permission_standard(request, entry, timeout)
+            else:
+                self._emit({
+                    "jsonrpc": "2.0",
+                    "method": "session/approvalRequest",
+                    "params": {
+                        "sessionId": self._session_for_task(request.task_id) or "default",
+                        "approvalId": request.request_id,
+                        "toolName": request.tool_name,
+                        "riskLevel": request.risk_class,
+                        "parameters": self.parameters_text(request.arguments),
+                        "reason": (
+                            f"Privileged {request.tool_name} action ({request.risk_class}); "
+                            "review the command before allowing."
+                        ),
+                        "blastRadius": request.blast_radius,
+                        "cwd": cwd,
+                    },
+                })
             signaled = entry["event"].wait(timeout)
         finally:
             with self._lock:
@@ -166,6 +176,57 @@ class AcpApprovalBridge:
             timestamp=time.time(),
             reason=f"No operator decision within {timeout:.0f}s; denied by default.",
         )
+
+    def _request_permission_standard(
+        self,
+        request: ApprovalRequest,
+        entry: dict[str, Any],
+        timeout: float,
+    ) -> None:
+        """Ask a standard ACP client for permission and feed its answer to resolve()."""
+        options = [
+            {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
+            {"optionId": "allow_always", "name": "Allow for this session", "kind": "allow_always"},
+            {"optionId": "reject_once", "name": "Deny", "kind": "reject_once"},
+        ]
+        try:
+            result = self._client_request(
+                "session/request_permission",
+                {
+                    "sessionId": entry.get("session_id") or self._session_for_task(request.task_id) or "default",
+                    "toolCall": {
+                        "toolCallId": request.request_id,
+                        "title": request.tool_name,
+                        "kind": "execute",
+                        "status": "pending",
+                        "rawInput": request.arguments,
+                    },
+                    "options": options,
+                },
+                timeout=timeout,
+            )
+        except Exception as exc:  # a failed request is a denial, never an approval
+            logger.warning("Standard permission request failed (%s); denying by default.", exc)
+            self.resolve(request.request_id, "deny", reason=f"Permission request failed: {exc}")
+            return
+
+        outcome = result.get("outcome") if isinstance(result, dict) else None
+        if isinstance(outcome, dict):
+            option_id = str(outcome.get("optionId") or "")
+        else:
+            option_id = str((result or {}).get("optionId") or "") if isinstance(result, dict) else ""
+
+        if option_id == "allow_always":
+            self.resolve(
+                request.request_id,
+                "approve_scope",
+                reason="Client selected allow_always",
+                lease_ttl_seconds=self.scope_ttl_seconds,
+            )
+        elif option_id == "allow_once":
+            self.resolve(request.request_id, "approve", reason="Client selected allow_once")
+        else:
+            self.resolve(request.request_id, "deny", reason=f"Client selected {option_id or 'cancelled'}")
 
     def resolve(
         self,

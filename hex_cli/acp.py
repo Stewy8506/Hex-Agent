@@ -234,6 +234,8 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
                 session_for_task=self._session_for_task,
                 workspace_root=self.workspace_root,
                 lease_manager=gateway.approval_lease_manager,
+                client_request=self.client_request,
+                is_standard=lambda: getattr(self, "_standard_acp", False),
             )
             self.approval_bridge = TeamApprovalBridge(local_bridge, self._team_runtime_for_task)
             gateway.approval_bridge = self.approval_bridge
