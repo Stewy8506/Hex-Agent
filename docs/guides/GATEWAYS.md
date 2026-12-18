@@ -70,6 +70,7 @@ outage; `prune(days)` clears old finished rows. The ledger survives restarts.
 | Buzz | `BUZZ_CLI_PATH`, `BUZZ_PRIVATE_KEY` | buzz CLI transport (argv, no shell) |
 | Raft | `RAFT_CLI_PATH`, `RAFT_BRIDGE_TOKEN` | bridge webhook ingress, raft CLI delivery |
 | WhatsApp | `WHATSAPP_BRIDGE_URL`, `WHATSAPP_BRIDGE_TOKEN` | whatsmeow bridge REST (`/send`) |
+| Photon | `PHOTON_SIDECAR_HOST`, `PHOTON_SIDECAR_PORT`, `PHOTON_SIDECAR_TOKEN`, `PHOTON_SPACE_ID` | Spectrum sidecar (NDJSON inbound, `/send` outbound) |
 
 `GatewayManager(..., slack_gateway=..., email_gateway=...)` supervises the SDK
 adapters alongside Telegram/Discord (`poll_once`, background polling thread,

@@ -647,3 +647,123 @@ class TestRemainingB6Adapters(unittest.TestCase):
 
 
 ADAPTER_MODULES.extend(["whatsapp_bot", "buzz_bot", "raft_bot"])
+
+
+class FakePhotonTransport:
+    def __init__(self, events: list[dict] | None = None) -> None:
+        self.events = list(events or [])
+        self.posted: list[tuple[str, dict]] = []
+
+    def post(self, path: str, payload: dict) -> dict:
+        self.posted.append((path, payload))
+        return {"messageId": "ph-1"}
+
+    def read_inbound(self, timeout: float = 1.0) -> list[dict]:
+        items, self.events = self.events, []
+        return items
+
+
+class TestPhotonAdapter(unittest.TestCase):
+    def _tmp(self):
+        import tempfile
+
+        return tempfile.TemporaryDirectory()
+
+    @staticmethod
+    def _event(content: dict, *, space: str = "space-1", sender: str = "user-1", message_id: str = "m1") -> dict:
+        return {
+            "messageId": message_id,
+            "space": {"id": space, "type": "dm"},
+            "sender": {"id": sender},
+            "content": content,
+            "timestamp": 1,
+        }
+
+    def test_normalization(self) -> None:
+        from harness_core.capabilities.gateways.photon_bot import PhotonBotGateway
+
+        transport = FakePhotonTransport(
+            [
+                self._event({"type": "text", "text": "hello"}),
+                self._event({"type": "reply", "targetMessageId": "m0", "content": {"type": "text", "text": "quoted reply"}}),
+                self._event({"type": "attachment", "name": "photo.png"}),
+                self._event({"type": "reaction"}),
+                {"sender": {"id": "x"}, "content": {"type": "text", "text": "no space"}},
+            ]
+        )
+        with self._tmp() as tmp:
+            adapter = PhotonBotGateway(transport, pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            messages = adapter.poll()
+        self.assertEqual(
+            [message.text for message in messages],
+            ["hello", "quoted reply", "[attachment] photo.png", "[reaction message]"],
+        )
+        self.assertEqual(adapter.normalize_event({"content": {"type": "text", "text": "no space"}}), [])
+
+    def test_send_payload(self) -> None:
+        from harness_core.capabilities.gateways.photon_bot import PhotonBotGateway
+
+        transport = FakePhotonTransport()
+        with self._tmp() as tmp:
+            adapter = PhotonBotGateway(transport, pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            self.assertEqual(adapter.send(OutgoingMessage(platform="photon", chat_id="space-1", text="reply")), "ph-1")
+        self.assertEqual(
+            transport.posted,
+            [("/send", {"spaceId": "space-1", "text": "reply", "format": "markdown"})],
+        )
+
+    def test_http_transport_round_trip(self) -> None:
+        import threading
+        import time
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        class Handler(BaseHTTPRequestHandler):
+            tokens: list[str] = []
+            sent: list[dict] = []
+
+            def do_GET(self) -> None:  # noqa: N802 (http.server API)
+                type(self).tokens.append(self.headers.get("X-Hermes-Sidecar-Token", ""))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.end_headers()
+                self.wfile.write(
+                    b'{"messageId": "m1", "space": {"id": "s"}, "sender": {"id": "u"}, "content": {"type": "text", "text": "hi"}}\n'
+                )
+                self.wfile.flush()
+
+            def do_POST(self) -> None:  # noqa: N802 (http.server API)
+                import json
+
+                length = int(self.headers.get("Content-Length", "0"))
+                type(self).sent.append(json.loads(self.rfile.read(length)))
+                data = b'{"messageId": "ph-http"}'
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args) -> None:
+                return
+
+        from harness_core.capabilities.gateways.photon_bot import HttpPhotonTransport
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        transport = HttpPhotonTransport("127.0.0.1", server.server_port, token="tok")
+        try:
+            self.assertEqual(transport.post("/send", {"spaceId": "s", "text": "t"}), {"messageId": "ph-http"})
+            deadline = time.monotonic() + 3
+            events: list[dict] = []
+            while time.monotonic() < deadline and not events:
+                events = transport.read_inbound(timeout=0.2)
+        finally:
+            transport.close()
+            server.shutdown()
+            thread.join(timeout=2)
+        self.assertEqual(events[0]["messageId"], "m1")
+        self.assertEqual(Handler.tokens[0], "tok")
+        self.assertEqual(Handler.sent, [{"spaceId": "s", "text": "t"}])
+
+
+ADAPTER_MODULES.extend(["photon_bot"])
