@@ -161,7 +161,7 @@ F11 platform/docs runs alongside; F12 last.
 | F1 Correctness & security | done | `3970eb6` `7b88295` `8485904` `a8bf111` `cb847cb` `1c6e64f` `a32e4c2` | All seven slices; PostgreSQL CI lane added (locally unverifiable: no server) |
 | F2 ACP conformance | done | `573f0eb` `d840fc8` `b9a6bec` | Server→client requests, fs/terminal capabilities, standard permission requests, standard session/load + plan mapping, golden transcript; full suite 222 files PASS |
 | F3 Provider ecosystem | done | `0af6919` `5534730` `f62605d` `9319093` | 55-provider catalog (full Hermes roster), request path through profile hooks, device-code auth with keychain storage, `hex provider` CLI; full suite 226 files PASS |
-| F4 Plugin ecosystem | pending | | |
+| F4 Plugin ecosystem | done | `9d8b223` `caedc69` `768da30` `415c96f` | Six new kinds (13 total), opt-in subprocess isolation with RPC proxies, pinned catalog entry, plugin API reference; full suite 227 files PASS |
 | F5 Messaging matrix | pending | | |
 | F6 Web control plane 2.0 | pending | | |
 | F7 Desktop surface | pending | | |
