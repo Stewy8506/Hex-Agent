@@ -422,3 +422,35 @@ class TestProcessRegistryRetention(unittest.TestCase):
             self.assertEqual([entry["id"] for entry in data["sessions"]], [session.id])
         finally:
             registry.cleanup_all()
+
+
+class TestProcessRegistryEnvironment(unittest.TestCase):
+    """Background processes never inherit credentials and argv mode skips the shell."""
+
+    def setUp(self) -> None:
+        self.registry = ProcessRegistry(checkpoint_path=None)
+
+    def tearDown(self) -> None:
+        self.registry.cleanup_all()
+
+    def _wait(self, session_id: str, timeout: float = 5.0) -> None:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.registry.poll(session_id)["status"] != "running":
+                return
+            time.sleep(0.01)
+
+    def test_spawn_sanitizes_environment(self) -> None:
+        session = self.registry.spawn(
+            command="env probe",
+            argv=["sh", "-c", "printf '%s|%s' \"$HEX_MARKER\" \"$OPENAI_API_KEY\""],
+            env={"HEX_MARKER": "abc", "OPENAI_API_KEY": "sk-secret"},
+            use_pty=False,
+        )
+        self._wait(session.id)
+        self.assertEqual(self.registry.read_output(session.id, offset=0, limit=2000)["output"], "abc|")
+
+    def test_argv_mode_does_not_invoke_a_shell(self) -> None:
+        session = self.registry.spawn(command="printf probe", argv=["printf", "%s", "a&&b"], use_pty=False)
+        self._wait(session.id)
+        self.assertEqual(self.registry.read_output(session.id, offset=0, limit=2000)["output"], "a&&b")

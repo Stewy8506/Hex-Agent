@@ -431,3 +431,47 @@ class TestGatewayProcessTools(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStartProcessConfinement(unittest.TestCase):
+    """start_process must use the active sandbox argv and a sanitized env."""
+
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.mkdtemp()
+        self.workspace_dir = Path(self.temp_dir) / "workspace"
+        self.workspace_dir.mkdir(parents=True, exist_ok=True)
+        self.ledger = LedgerStore(Path(self.temp_dir) / "ledger.db")
+        self.captured: dict[str, Any] = {}
+
+        class _FakeRegistry:
+            def spawn(inner, **kwargs):
+                self.captured.update(kwargs)
+                session = MagicMock()
+                session.id = "proc_test"
+                session.to_dict.return_value = {"id": "proc_test", "status": "running"}
+                return session
+
+            def get_tail_output(inner, *args, **kwargs):
+                return ""
+
+        from harness_core.storage.sandbox import BubblewrapSandbox
+
+        self.gateway = ToolGateway(self.ledger, process_registry=_FakeRegistry())
+        self.gateway.sandbox = BubblewrapSandbox(allowed_root=self.workspace_dir)
+
+    def tearDown(self) -> None:
+        self.ledger.close()
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def test_start_process_uses_sandbox_argv(self) -> None:
+        from unittest.mock import patch
+
+        from harness_core.storage.sandbox import BubblewrapSandbox
+
+        with patch.object(BubblewrapSandbox, "is_available", return_value=True):
+            result = self.gateway._tool_start_process(self.workspace_dir, {"command": "echo hi"})
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["confined"])
+        self.assertEqual(self.captured["argv"][0], "bwrap")
+        self.assertIn("--unshare-net", self.captured["argv"])
+        self.assertNotIn("OPENAI_API_KEY", self.captured["env"])

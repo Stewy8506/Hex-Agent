@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from harness_core.runtime.windows_job import close_windows_job, close_windows_process, spawn_windows_process
+from harness_core.storage.sandbox import sanitize_environment
 
 logger = logging.getLogger(__name__)
 
@@ -310,14 +311,17 @@ class ProcessRegistry:
         cwd: str | None = None,
         env: dict[str, str] | None = None,
         use_pty: bool = True,
+        argv: list[str] | None = None,
     ) -> ProcessSession:
         """Spawn a background process using PTY or pipe fallback.
 
         Args:
-            command: Shell command string to execute.
+            command: Shell command string to execute (display only when argv is given).
             cwd: Working directory (defaults to current working directory).
-            env: Optional environment variables dictionary.
+            env: Optional environment variables dictionary (sanitized).
             use_pty: True to request pseudo-terminal allocation on POSIX systems.
+            argv: Explicit argv to execute without a shell. Use this for confined
+                or otherwise pre-built command lines.
 
         Returns:
             ProcessSession: The initialized and tracked process session.
@@ -331,12 +335,12 @@ class ProcessRegistry:
 
         proc_id = f"proc_{uuid.uuid4().hex[:12]}"
 
-        spawn_env = dict(os.environ)
-        if env:
-            spawn_env.update(env)
+        spawn_env = sanitize_environment(env)
         spawn_env.setdefault("TERM", "xterm-256color")
         spawn_env.setdefault("PAGER", "cat")
         spawn_env.setdefault("GIT_PAGER", "cat")
+        target: str | list[str] = list(argv) if argv is not None else command
+        use_shell = argv is None
 
         master_fd: int | None = None
         slave_fd: int | None = None
@@ -362,8 +366,8 @@ class ProcessRegistry:
                 popen_kwargs["start_new_session"] = True
 
                 proc = subprocess.Popen(
-                    command,
-                    shell=True,
+                    target,
+                    shell=use_shell,
                     stdin=slave_fd,
                     stdout=slave_fd,
                     stderr=slave_fd,
@@ -397,8 +401,8 @@ class ProcessRegistry:
 
             spawn_process = spawn_windows_process if os.name == "nt" else subprocess.Popen
             proc = spawn_process(
-                command,
-                shell=True,
+                target,
+                shell=use_shell,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,

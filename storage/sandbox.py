@@ -651,6 +651,27 @@ class SSHSandbox:
         )
 
 
+def prepare_background_command(
+    command: str,
+    cwd: Path | str,
+    sandbox: ExecutionSandbox | None,
+) -> tuple[list[str], dict[str, str], bool]:
+    """Build argv/env for a supervised background process.
+
+    Wraps ``sh -c <command>`` in the active sandbox when it is a real boundary
+    (bubblewrap or docker/podman), returning ``(argv, env, confined)``.
+    """
+    argv: list[str] = ["sh", "-c", command]
+    env = sanitize_environment()
+    if isinstance(sandbox, BubblewrapSandbox) and sandbox.is_available():
+        wrapped, wrapped_env = sandbox.build_bwrap_args(argv, cwd, env)
+        return wrapped, wrapped_env, True
+    if isinstance(sandbox, DockerPodmanSandbox) and sandbox.is_available():
+        wrapped, wrapped_env = sandbox.build_container_args(argv, cwd, env)
+        return wrapped, wrapped_env, True
+    return argv, env, False
+
+
 def get_default_sandbox(
     workspace_dir: Path | str | None = None,
     require_confinement: bool = False,

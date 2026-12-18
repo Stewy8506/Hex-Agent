@@ -2476,37 +2476,10 @@ class ToolGateway(FileToolsMixin):
         }
 
     def _tool_start_process(self, workspace_dir: Path, args: dict[str, Any]) -> dict[str, Any]:
-        command = str(args.get("command", "")).strip()
-        if not command:
-            return {"ok": False, "error": "Command parameter is required"}
+        from harness_core.tools.process_tools import start_background_process
 
-        cwd_arg = str(args.get("cwd", "")).strip()
-        if cwd_arg:
-            target_cwd = self._resolve_confined_path(workspace_dir, cwd_arg)
-        else:
-            target_cwd = workspace_dir
+        return start_background_process(self, workspace_dir, args)
 
-        pty_enabled = bool(args.get("pty", True))
-
-        try:
-            session = self.process_registry.spawn(
-                command=command,
-                cwd=str(target_cwd),
-                use_pty=pty_enabled,
-            )
-            data = session.to_dict()
-            initial_output = redact_secrets(
-                self.process_registry.get_tail_output(session.id, n=2000, strip_ansi_codes=False)
-            )
-            res: dict[str, Any] = {
-                "ok": True,
-                "process_id": session.id,
-                "initial_output": initial_output,
-                **data,
-            }
-            return redact_secrets(res)
-        except Exception as exc:
-            return {"ok": False, "error": f"Failed spawning process: {exc}"}
 
     def _tool_read_terminal(self, workspace_dir: Path, args: dict[str, Any]) -> dict[str, Any]:
         process_id = str(args.get("process_id", "")).strip()
