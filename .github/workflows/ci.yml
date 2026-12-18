@@ -37,6 +37,12 @@ jobs:
       - name: Lint the plugin boundary
         run: python scripts/boundary_lint.py
 
+      - name: Check i18n catalog usage
+        run: python scripts/extract_i18n.py --check
+
+      - name: Check docs links
+        run: python scripts/check_docs_links.py
+
       - name: Type check (advisory baseline)
         continue-on-error: true
         run: python -m mypy

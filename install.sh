@@ -63,6 +63,18 @@ error() {
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 
+# Termux (Android) is Linux but has no glibc and a non-standard prefix: this
+# installer's venv/native-binary assumptions do not hold there.
+case "${PREFIX:-}" in
+    *com.termux*)
+        error "Termux is not supported by install.sh. Install with pipx/uv instead:"
+        echo "  pkg install python clang rust binutils" >&2
+        echo "  pipx install hex-ai" >&2
+        echo "See docs/guides/PLATFORMS.md for details." >&2
+        exit 1
+        ;;
+esac
+
 case "$OS" in
     Darwin)
         PLATFORM="macOS"

@@ -6,13 +6,13 @@
 
 | Document | Purpose |
 | :--- | :--- |
-| [Repository README](../README.md) | Product capabilities, installation, supported providers, and daily commands |
-| [Roadmap](../ROADMAP.md) | Delivered backend/desktop phases and explicitly deferred work |
-| [Backend Plan](../BACKEND_PLAN.md) | Implemented backend integration contract and client module map |
-| [Teams Architecture](../TEAMS_ARCHITECTURE.md) | Normative shipped Teams runtime, wire schema, security boundaries, and limitations |
-| [Animations Plan](../ANIMATIONS_PLAN.md) | Delivered AN1–AN4 motion architecture, verification, and deferred GPUI upgrade |
-| [Security Policy](../SECURITY.md) | Supported versions, private vulnerability reporting, and security scope |
-| [Testing](../tests/README.md) | Python subsystem test layout and commands |
+| [Repository README](https://github.com/Stewy8506/Harness/blob/main/README.md) | Product capabilities, installation, supported providers, and daily commands |
+| [Roadmap](https://github.com/Stewy8506/Harness/blob/main/ROADMAP.md) | Delivered backend/desktop phases and explicitly deferred work |
+| [Backend Plan](https://github.com/Stewy8506/Harness/blob/main/BACKEND_PLAN.md) | Implemented backend integration contract and client module map |
+| [Teams Architecture](https://github.com/Stewy8506/Harness/blob/main/TEAMS_ARCHITECTURE.md) | Normative shipped Teams runtime, wire schema, security boundaries, and limitations |
+| [Animations Plan](https://github.com/Stewy8506/Harness/blob/main/ANIMATIONS_PLAN.md) | Delivered AN1–AN4 motion architecture, verification, and deferred GPUI upgrade |
+| [Security Policy](https://github.com/Stewy8506/Harness/blob/main/SECURITY.md) | Supported versions, private vulnerability reporting, and security scope |
+| [Testing](https://github.com/Stewy8506/Harness/blob/main/tests/README.md) | Python subsystem test layout and commands |
 
 ## Architecture and Operations
 
@@ -27,22 +27,23 @@
 | [guides/GATEWAYS.md](guides/GATEWAYS.md) | Gateway adapter contract, pairing, delivery ledger, and platform configuration |
 | [guides/WORKFLOWS.md](guides/WORKFLOWS.md) | Durable multi-stage workflows: definitions, approvals, schedules, webhooks and restart recovery |
 | [guides/REMOTE_ACCESS.md](guides/REMOTE_ACCESS.md) | Exposing the web control plane safely: tokens, sessions, tunnels, TLS and the threat model |
+| [guides/PLATFORMS.md](guides/PLATFORMS.md) | Supported platforms (macOS, Linux, Windows, WSL2, Termux), install commands and platform-specific behaviour |
 | [reference/DESKTOP_CONTRACT.md](reference/DESKTOP_CONTRACT.md) | Transports, auth, ACP/HTTP surface and stability rules for desktop clients |
 | [reference/PLUGIN_API.md](reference/PLUGIN_API.md) | Plugin manifest v2, kinds and permissions, hook bus, isolation, catalog and boundary rules |
 | [reference/ACP_INTEGRATION.md](reference/ACP_INTEGRATION.md) | Stdio JSON-RPC integration, session/update contract, and editor/desktop configuration |
 | [reference/SUPPORTED_MODELS.md](reference/SUPPORTED_MODELS.md) | Provider catalog, curated model IDs, environment variables, credential pool, and keychain behavior |
-| [development/CONTRIBUTING.md](../CONTRIBUTING.md) | Repository setup, tests, benchmarks, and contribution checks |
+| [development/CONTRIBUTING.md](https://github.com/Stewy8506/Harness/blob/main/CONTRIBUTING.md) | Repository setup, tests, benchmarks, and contribution checks |
 | [development/desktop-design-parity-plan.md](development/desktop-design-parity-plan.md) | Desktop visual tokens and DX1–DX4 delivery record; removed placeholder destinations are documented in the roadmap |
 
 ## Module Documentation
 
-- [agent/](../agent/README.md) — orchestration, ReAct, routing, subagents, MoA, approvals, and Teams hooks
-- [cloud/](../cloud/README.md) — backend clients, signaling, sync, Teams, vault, registry, integrations, telemetry, and support
-- [cognition/](../cognition/README.md) — identity, memory, prompt compilation, compaction, reflection, and skill security
-- [providers/](../providers/README.md) — 26 provider registry and local/direct/dormant gateway adapters
-- [storage/](../storage/README.md) — ledger, CoW, sandboxes, keychain, backup, GC, project registry, and conversation rewind
-- [hex_cli/](../hex_cli/README.md) — CLI, console, TUI launcher, 77-method ACP server, dashboard, and command catalog
-- [crates/hex-protocol/](../crates/hex-protocol/README.md) — shared Rust ACP client and typed project/cloud/Teams/vault models
+- [agent/](https://github.com/Stewy8506/Harness/blob/main/agent/README.md) — orchestration, ReAct, routing, subagents, MoA, approvals, and Teams hooks
+- [cloud/](https://github.com/Stewy8506/Harness/blob/main/cloud/README.md) — backend clients, signaling, sync, Teams, vault, registry, integrations, telemetry, and support
+- [cognition/](https://github.com/Stewy8506/Harness/blob/main/cognition/README.md) — identity, memory, prompt compilation, compaction, reflection, and skill security
+- [providers/](https://github.com/Stewy8506/Harness/blob/main/providers/README.md) — 26 provider registry and local/direct/dormant gateway adapters
+- [storage/](https://github.com/Stewy8506/Harness/blob/main/storage/README.md) — ledger, CoW, sandboxes, keychain, backup, GC, project registry, and conversation rewind
+- [hex_cli/](https://github.com/Stewy8506/Harness/blob/main/hex_cli/README.md) — CLI, console, TUI launcher, 77-method ACP server, dashboard, and command catalog
+- [crates/hex-protocol/](https://github.com/Stewy8506/Harness/blob/main/crates/hex-protocol/README.md) — shared Rust ACP client and typed project/cloud/Teams/vault models
 
 ## Research and Design References
 
