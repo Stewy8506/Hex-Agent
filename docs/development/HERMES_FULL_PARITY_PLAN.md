@@ -173,7 +173,7 @@ F11 platform/docs runs alongside; F12 last.
 | F9 Backends & workspace | done | `ea0c5fa` `ab65a16` `c8a49e8` | Cloud sandbox launcher backend, LSP server tooling + code lens + doctor section, PDF/DOCX extraction for read_file; browser/workspace rows descoped with rationale in the design doc; full suite 238 files PASS |
 | F10 Workflows | done | `297b1d2` | Durable multi-stage workflow engine (SQLite run store, approvals, restart recovery, HMAC webhooks, cron triggers), CLI script and guide; 12 tests; full suite 239 files PASS |
 | F11 Platform/i18n/docs | done | `8d5c8e9` `59c149c` `4ec240d` | fr/de/hi catalogs + extraction check, docs link checker with all 31 broken links fixed, platform guide + Termux guard; full suite 240 files PASS |
-| F12 Depth & final parity audit | pending | | |
+| F12 Depth & final parity audit | done | `094a42d` `9c1535e` `c03cbb9` | Coverage 78% with a 75 floor ratchet and CI job, real-HTTP web E2E lane, final parity audit (12 ● / 5 ◐ / 0 ○; overall HEX B+, Hermes A−) |
 
 ## Definition of done
 
