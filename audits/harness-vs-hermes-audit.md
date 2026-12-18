@@ -506,3 +506,61 @@ deletion paths, (2) the unsandboxed `start_process` spawn, (3) the PostgreSQL de
 (`_execute_pg`, memory/skill persistence), (4) lease matching for chained commands, and (5) CI
 hardening (Windows shell, ruff rule set, type checking, a dependency lockfile, and network-isolated
 tests). The things HEX should *not* copy from Hermes are its scale and its ambient-global-state debt.
+
+---
+
+## Final parity audit (after F1-F12)
+
+This is the closing verdict of the full parity program
+([HERMES_FULL_PARITY_PLAN.md](../docs/development/HERMES_FULL_PARITY_PLAN.md)), measured
+against the same Hermes snapshot as the original audit.
+
+### Final scale
+
+| Fact | HEX (original audit) | HEX (final) | Hermes |
+| :--- | :--- | :--- | :--- |
+| First-party Python source | ~96k LOC, 184 files | **~109k LOC** | ~1.10M LOC, 3,284 files |
+| Rust source | 36.4k LOC | 36.4k LOC | none |
+| Test files / functions | 198 / 2,182 | **241 / 2,589** | 7,851 / 56,731 |
+| Line coverage | not measured | **78%** (ratchet floor 75) | not published |
+| Providers | 26 | **55** (full Hermes roster) | 44 unique |
+| Messaging platforms | 2 | **26** | 26 |
+| Plugin kinds | - | **13** (+ subprocess isolation) | many |
+| Web/HTTP routes | minimal dashboard | full control plane with sessions, audit, comments, E2E lane | full web app |
+| CI workflows | 2 | 2 (6 jobs incl. docs + PostgreSQL lane) | ~50 |
+| Open audit findings | - | **0** of the 14 after P1-P10 | n/a |
+
+### Capability tally
+
+**12 of 17 matrix rows at parity (●), 5 partial (◐), 0 absent (○).**
+
+The five partials and their blockers:
+
+| Row | Why partial | Blocker |
+| :--- | :--- | :--- |
+| Desktop surface | GPUI app is in a sibling repository; web app + ACP/HTTP contract delivered | needs the sibling checkout |
+| Terminal backends | local/bwrap/docker/ssh/remote-launcher; vendor SDK backends are generic through the launcher | paid accounts / vendor CLIs |
+| Browser automation | CDP session shipped; profiles/recordings/cloud providers not | real Chrome + UI + paid providers |
+| Workspace tools | PDF/DOCX reads shipped; HTML renders/SnapShots/provider tables not | desktop/web rendering surface |
+| Test depth | coverage measured and ratcheted, E2E web lane added | still far fewer tests than Hermes |
+
+### Final grades
+
+| Area | HEX final | Hermes | Note |
+| :--- | :---: | :---: | :--- |
+| Agent loop / orchestration | B | A | Core loop untouched by the program |
+| Storage / state | A− | A− | Fail-closed GC, schema versioning, FTS repair, lineage, PG helpers |
+| Sandboxing & security | B+ | A− | All audit Highs fixed; browser/cloud depth partial |
+| Providers | A− | A− | 55 providers, hooks on the request path, device-code auth |
+| Plugins / skills / MCP / memory | A− | A | 13 kinds, isolation, curator, hub, catalog, memory ABC |
+| Messaging | A | A | 26 platforms on one SDK |
+| Client surfaces | A− | A | ACP conformance, web control plane, E2E |
+| Workflows | A− | A− | Durable engine with approvals and triggers |
+| Multi-agent / Teams / cloud | A− | B+ | HEX remains ahead |
+| Testing / CI | B+ | A | Coverage ratchet + E2E; less test mass |
+| Docs / i18n / platforms | A− | A− | MkDocs parity docs, 5 locales, link integrity |
+
+**Overall: HEX B+ (from B−/C+ at the start of the program), Hermes A−.** HEX is now
+functionally on par across the control-plane surface and ahead in several areas; the
+remaining distance is test mass, browser/desktop depth and the battle-testing that comes
+with a much larger platform.

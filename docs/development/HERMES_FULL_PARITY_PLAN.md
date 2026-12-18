@@ -121,27 +121,31 @@ Acceptance: re-audit report with zero open findings and the matrix complete.
 
 ## Capability matrix (final target)
 
-Legend: ● parity, ◐ partial, ○ absent. "Now" is at `ce10efa`.
+Legend: ● parity, ◐ partial, ○ absent. "Now" was at `ce10efa`; "Final" is after F1-F11.
 
-| Capability | Now | Target | Phase |
-| :--- | :---: | :---: | :--- |
-| Open audit findings | 14 | 0 | F1 |
-| ACP standard surface | ◐ | ● | F2 |
-| Providers | ◐ (26) | ● (40+) | F3 |
-| Plugin kinds / catalog | ◐ | ● | F4 |
-| Messaging adapters | ◐ (4) | ● (26) | F5 |
-| Web app | ◐ | ● | F6 |
-| Desktop surface | ◐ | ● (web + contract) | F7 |
-| MCP depth | ◐ | ● | F8 |
-| Skills lifecycle | ◐ | ● | F8 |
-| Memory providers | ◐ | ● | F8 |
-| Terminal backends | ◐ (4) | ● (6+) | F9 |
-| Browser automation | ◐ | ● | F9 |
-| Workspace tools | ◐ | ● | F9 |
-| Workflows | ◐ | ● | F10 |
-| Platforms / i18n / docs | ◐ | ● | F11 |
-| Test depth | ◐ | ● | F12 |
-| Teams / cloud / proof | ● | ● | - |
+| Capability | Now | Final | Target | Phase |
+| :--- | :---: | :---: | :---: | :--- |
+| Open audit findings | 14 | **0** | 0 | F1 |
+| ACP standard surface | ◐ | ● | ● | F2 |
+| Providers | ◐ (26) | ● (55) | ● (40+) | F3 |
+| Plugin kinds / catalog | ◐ | ● | ● | F4 |
+| Messaging adapters | ◐ (4) | ● (26) | ● (26) | F5 |
+| Web app | ◐ | ● | ● | F6 |
+| Desktop surface | ◐ | ◐ | ● (web + contract) | F7 |
+| MCP depth | ◐ | ● | ● | F8 |
+| Skills lifecycle | ◐ | ● | ● | F8 |
+| Memory providers | ◐ | ● | ● | F8 |
+| Terminal backends | ◐ (4) | ◐ (5) | ● (6+) | F9 |
+| Browser automation | ◐ | ◐ | ● | F9 |
+| Workspace tools | ◐ | ◐ | ● | F9 |
+| Workflows | ◐ | ● | ● | F10 |
+| Platforms / i18n / docs | ◐ | ● | ● | F11 |
+| Test depth | ◐ | ◐ | ● | F12 |
+| Teams / cloud / proof | ● | ● | ● | - |
+
+Final tally: **12 ●, 5 ◐, 0 ○** (17 rows). The five partial rows are owned by
+environment limits (no desktop checkout, no paid cloud browser/terminal accounts) or
+test-mass depth; each is recorded with its blocker in the final audit.
 
 ## Sequencing
 
