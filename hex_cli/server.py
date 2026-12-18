@@ -1170,15 +1170,8 @@ class GracefulServerRunner:
         self.initiate_drain()
 
 
-def run_http_server(
-    orchestrator: HarnessOrchestrator,
-    host: str = "127.0.0.1",
-    port: int = 8420,
-    auth_token: str | None = None,
-    drain_timeout: float = 5.0,
-) -> None:
-    app = HarnessAPIApp(orchestrator, auth_token=resolve_auth_token(auth_token))
-    check_bind_safety(host, app.auth_token)
+def build_http_handler(app: HarnessAPIApp) -> type[BaseHTTPRequestHandler]:
+    """HTTP request handler bound to *app* (shared by the server and E2E tests)."""
 
     class Handler(BaseHTTPRequestHandler):
         def _dispatch(self, method: str) -> None:
@@ -1246,6 +1239,19 @@ def run_http_server(
         def log_message(self, format: str, *args: Any) -> None:
             return
 
+    return Handler
+
+def run_http_server(
+    orchestrator: HarnessOrchestrator,
+    host: str = "127.0.0.1",
+    port: int = 8420,
+    auth_token: str | None = None,
+    drain_timeout: float = 5.0,
+) -> None:
+    app = HarnessAPIApp(orchestrator, auth_token=resolve_auth_token(auth_token))
+    check_bind_safety(host, app.auth_token)
+
+    Handler = build_http_handler(app)
     server = ThreadingHTTPServer((host, port), Handler)
     print(f"⚡ HEX Agent listening on http://{host}:{port}")
     runner = GracefulServerRunner(server, app, drain_timeout=drain_timeout)
