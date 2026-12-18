@@ -12,6 +12,7 @@ import functools
 import hashlib
 import hmac
 import html
+import ipaddress
 import json
 import logging
 import os
@@ -50,6 +51,29 @@ def resolve_auth_token(explicit: str | None = None) -> str | None:
         return explicit
     value = os.environ.get("HEX_WEB_TOKEN", "").strip()
     return value or None
+
+
+def is_loopback_host(host: str) -> bool:
+    """True for loopback host names and addresses."""
+    clean = str(host or "").strip().lower()
+    if clean in ("localhost", "::1"):
+        return True
+    try:
+        return ipaddress.ip_address(clean).is_loopback
+    except ValueError:
+        return False
+
+
+def check_bind_safety(host: str, auth_token: str | None) -> None:
+    """Refuse to expose the control plane unauthenticated on a public bind."""
+    if is_loopback_host(host):
+        return
+    if auth_token is None:
+        raise RuntimeError(
+            f"Refusing to bind the control plane to {host!r} without authentication; "
+            "set HEX_WEB_TOKEN (or pass auth_token) or bind 127.0.0.1"
+        )
+    logger.warning("Control plane is exposed on %s with token authentication", host)
 
 
 def _extract_auth_token(headers: dict[str, str], query: dict[str, list[str]]) -> str:
@@ -98,6 +122,40 @@ def _audited_mutations(handler: Any) -> Any:
         return (status, payload, content_type)
 
     return wrapper
+
+
+def _redact_config(value: Any) -> Any:
+    """Recursively mask credential-looking config values for display."""
+    if isinstance(value, dict):
+        return {
+            key: (
+                "***"
+                if re.search(r"(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)", str(key), re.IGNORECASE)
+                else _redact_config(item)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_config(item) for item in value]
+    return value
+
+
+def _query_int(
+    query: dict[str, list[str]],
+    key: str,
+    default: int,
+    *,
+    minimum: int = 0,
+    maximum: int | None = None,
+) -> int:
+    """Bounded integer query parameter with a default for malformed values."""
+    raw = query.get(key, [str(default)])[0]
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    value = max(minimum, value)
+    return min(value, maximum) if maximum is not None else value
 
 
 class HarnessAPIApp:
@@ -204,28 +262,155 @@ class HarnessAPIApp:
         route: str,
         headers: dict[str, str],
         query: dict[str, list[str]],
+        body: Any = None,
     ) -> tuple[int, Any, str] | None:
-        """Whoami and audit routes, kept out of the oversized request router."""
-        if method != "GET":
-            return None
-        if route == "/v1/auth/whoami":
-            return (
-                HTTPStatus.OK,
-                {
-                    "authenticated": True,
-                    "authDisabled": self.auth_token is None,
-                    "actor": self._actor_for(headers, query),
-                },
-                "application/json",
-            )
-        if route == "/v1/audit":
-            raw_limit = query.get("limit", ["100"])[0]
-            try:
-                limit = max(1, min(int(raw_limit), 1000))
-            except ValueError:
-                return (HTTPStatus.BAD_REQUEST, {"error": "limit must be an integer"}, "application/json")
-            return (HTTPStatus.OK, {"entries": self._audit_log().entries(limit)}, "application/json")
+        """Whoami, audit, comments, models, config and process routes.
+
+        Kept out of the oversized request router so it never grows past its cap.
+        """
+        json_type = "application/json"
+        if method == "GET":
+            if route == "/v1/auth/whoami":
+                return (
+                    HTTPStatus.OK,
+                    {
+                        "authenticated": True,
+                        "authDisabled": self.auth_token is None,
+                        "actor": self._actor_for(headers, query),
+                    },
+                    json_type,
+                )
+            if route == "/v1/audit":
+                raw_limit = query.get("limit", ["100"])[0]
+                try:
+                    limit = max(1, min(int(raw_limit), 1000))
+                except ValueError:
+                    return (HTTPStatus.BAD_REQUEST, {"error": "limit must be an integer"}, json_type)
+                return (HTTPStatus.OK, {"entries": self._audit_log().entries(limit)}, json_type)
+            match = re.fullmatch(r"/v1/tasks/([^/:]+)/comments", route)
+            if match:
+                return (HTTPStatus.OK, {"comments": self.orch.ledger.list_task_comments(match.group(1))}, json_type)
+            if route == "/v1/models":
+                from harness_core.providers.registry import list_providers
+
+                return (
+                    HTTPStatus.OK,
+                    {
+                        "providers": [
+                            {
+                                "id": spec.id,
+                                "name": spec.name,
+                                "transport": spec.transport,
+                                "defaultModel": spec.default_model,
+                                "models": [
+                                    {"id": model_id, "label": label}
+                                    for model_id, label in spec.curated_models
+                                ],
+                            }
+                            for spec in list_providers()
+                        ]
+                    },
+                    json_type,
+                )
+            if route == "/v1/config":
+                return (HTTPStatus.OK, {"config": self._effective_config()}, json_type)
+            if route == "/v1/processes":
+                return (HTTPStatus.OK, {"processes": self._process_registry().list_processes()}, json_type)
+            match = re.fullmatch(r"/v1/processes/([^/:]+)/output", route)
+            if match:
+                offset = _query_int(query, "offset", 0, minimum=0)
+                limit = _query_int(query, "limit", 2000, minimum=1, maximum=20000)
+                try:
+                    data = self._process_registry().read_output(match.group(1), offset=offset, limit=limit)
+                except KeyError:
+                    return (HTTPStatus.NOT_FOUND, {"error": f"Process not found: {match.group(1)}"}, json_type)
+                from harness_core.gateway import redact_secrets
+
+                data["output"] = redact_secrets(str(data.get("output", "")))
+                return (HTTPStatus.OK, data, json_type)
+        elif method == "POST":
+            match = re.fullmatch(r"/v1/tasks/([^/:]+)/comments", route)
+            if match:
+                if not isinstance(body, dict):
+                    return (HTTPStatus.BAD_REQUEST, {"error": "body must be an object"}, json_type)
+                try:
+                    comment = self.orch.ledger.add_task_comment(
+                        match.group(1),
+                        body=str(body.get("body") or ""),
+                        file=str(body.get("file") or ""),
+                        line=body.get("line"),
+                        author=self._actor_for(headers, query),
+                    )
+                except KeyError:
+                    return (HTTPStatus.NOT_FOUND, {"error": f"Task not found: {match.group(1)}"}, json_type)
+                except ValueError as exc:
+                    return (HTTPStatus.BAD_REQUEST, {"error": str(exc)}, json_type)
+                return (HTTPStatus.CREATED, comment, json_type)
+        elif method == "PUT":
+            if route == "/v1/config":
+                return self._update_model_config(body)
+        elif method == "DELETE":
+            match = re.fullmatch(r"/v1/comments/([^/:]+)", route)
+            if match:
+                if not self.orch.ledger.delete_task_comment(match.group(1)):
+                    return (HTTPStatus.NOT_FOUND, {"error": "comment not found"}, json_type)
+                return (HTTPStatus.OK, {"deleted": True}, json_type)
         return None
+
+    def _effective_config(self) -> dict[str, Any]:
+        """Readable config files with credential-looking values masked."""
+        from harness_core.config_loader import parse_config_yaml
+
+        workspace = getattr(self.orch, "default_workspace", None) or Path.cwd()
+        configs: dict[str, Any] = {}
+        for path in (Path.home() / ".hex" / "config.yaml", Path(workspace) / ".hex" / "config.yaml"):
+            if path.is_file():
+                configs[str(path)] = _redact_config(parse_config_yaml(path))
+        return configs
+
+    def _process_registry(self) -> Any:
+        gateway = getattr(self.orch, "gateway", None)
+        registry = getattr(gateway, "process_registry", None)
+        if registry is not None:
+            return registry
+        from harness_core.runtime.process_registry import get_process_registry
+
+        return get_process_registry()
+
+    def _update_model_config(self, body: Any) -> tuple[int, Any, str]:
+        """Persist a model selection from the web settings panel."""
+        json_type = "application/json"
+        if not isinstance(body, dict):
+            return (HTTPStatus.BAD_REQUEST, {"error": "body must be an object"}, json_type)
+        provider = str(body.get("provider") or "").strip()
+        model = str(body.get("model") or "").strip()
+        if not provider or not model:
+            return (HTTPStatus.BAD_REQUEST, {"error": "provider and model are required"}, json_type)
+        from harness_core.providers.registry import get_provider_spec
+
+        if get_provider_spec(provider) is None:
+            return (HTTPStatus.BAD_REQUEST, {"error": f"unknown provider: {provider}"}, json_type)
+        from harness_core.config_loader import update_config_yaml_model
+
+        workspace = getattr(self.orch, "default_workspace", None) or Path.cwd()
+        config_path = Path(workspace) / ".hex" / "config.yaml"
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        saved = update_config_yaml_model(
+            config_path,
+            cloud_provider=provider,
+            cloud_model_id=model,
+            profile=str(body.get("profile") or "antigravity_hybrid"),
+            cloud_base_url=body.get("baseUrl") or None,
+            project_override=bool(body.get("projectOverride", False)),
+            reasoning_effort=body.get("reasoningEffort") or None,
+        )
+        if saved and hasattr(self.orch, "set_active_model"):
+            self.orch.set_active_model(model, durable=False)
+        return (
+            HTTPStatus.OK if saved else HTTPStatus.BAD_REQUEST,
+            {"saved": saved, "path": str(config_path)},
+            json_type,
+        )
 
     def _task_diff(self, task_id: str) -> str:
         """Unified diff between the base checkpoint and the latest attempt workspace."""
@@ -278,7 +463,7 @@ class HarnessAPIApp:
                 if not hmac.compare_digest(token, self.auth_token) and not self._valid_session_cookie(headers):
                     return (HTTPStatus.UNAUTHORIZED, {"error": t("web.unauthorized")}, "application/json")
 
-            control_plane = self._handle_control_plane_route(method, route, headers, query)
+            control_plane = self._handle_control_plane_route(method, route, headers, query, body)
             if control_plane is not None:
                 return control_plane
 
@@ -993,6 +1178,7 @@ def run_http_server(
     drain_timeout: float = 5.0,
 ) -> None:
     app = HarnessAPIApp(orchestrator, auth_token=resolve_auth_token(auth_token))
+    check_bind_safety(host, app.auth_token)
 
     class Handler(BaseHTTPRequestHandler):
         def _dispatch(self, method: str) -> None:
@@ -1053,6 +1239,9 @@ def run_http_server(
 
         def do_DELETE(self) -> None:  # noqa: N802
             self._dispatch("DELETE")
+
+        def do_PUT(self) -> None:  # noqa: N802
+            self._dispatch("PUT")
 
         def log_message(self, format: str, *args: Any) -> None:
             return

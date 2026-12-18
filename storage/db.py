@@ -28,6 +28,7 @@ from harness_core.core.models import (
     normalize_task_mode,
     utcnow_iso,
 )
+from harness_core.storage.comments_store import LedgerCommentsMixin
 from harness_core.storage.dialogue_store import LedgerDialogueMixin
 from harness_core.storage.journal_store import LedgerJournalMixin
 from harness_core.storage.ledger_sync import LedgerSyncMixin
@@ -54,6 +55,7 @@ class LedgerStore(
     LedgerWorkersLeasesMixin,
     LedgerJournalMixin,
     LedgerDialogueMixin,
+    LedgerCommentsMixin,
 ):
     """Thread-safe transactional Task Ledger & Call Journal."""
 
@@ -312,6 +314,18 @@ class LedgerStore(
                         );
                     """)
                     self.conn.execute("CREATE INDEX IF NOT EXISTS idx_extensions_enabled ON extensions (enabled, name);")
+                    self.conn.execute("""
+                        CREATE TABLE IF NOT EXISTS task_comments (
+                            comment_id TEXT PRIMARY KEY,
+                            task_id TEXT NOT NULL,
+                            author TEXT NOT NULL DEFAULT 'operator',
+                            file TEXT NOT NULL DEFAULT '',
+                            line INTEGER,
+                            body TEXT NOT NULL,
+                            created_at TEXT NOT NULL
+                        );
+                    """)
+                    self.conn.execute("CREATE INDEX IF NOT EXISTS idx_task_comments_task ON task_comments (task_id, created_at);")
                     self._ensure_schema_version()
                     self.conn.commit()
 

@@ -319,11 +319,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     async function selectTask(taskId) {
       currentTaskId = taskId;
       document.getElementById("selectedTaskBadge").textContent = taskId;
-      const [task, eventsData, proofData, diffData] = await Promise.all([
+      const [task, eventsData, proofData, diffData, commentsData, modelsData, processesData, configData] = await Promise.all([
         api(`/v1/tasks/${taskId}`),
         api(`/v1/tasks/${taskId}/events`),
         api(`/v1/tasks/${taskId}/proof`),
         api(`/v1/tasks/${taskId}/diff`),
+        api(`/v1/tasks/${taskId}/comments`),
+        api("/v1/models"),
+        api("/v1/processes"),
+        api("/v1/config"),
       ]);
       document.getElementById("taskActions").innerHTML = `
         <button class="btn-secondary" onclick="taskAction('${taskId}', 'pause')">⏸ Pause</button>
@@ -342,9 +346,51 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <pre>${JSON.stringify(proofData, null, 2)}</pre>
         <h3 style="font-size:0.85rem;margin:12px 0 6px;color:var(--muted);">Append-Only Event Stream &amp; Memoized Call Journal (FR-010, FR-015)</h3>
         <pre>${JSON.stringify(eventsData, null, 2)}</pre>
+        <h3 style="font-size:0.85rem;margin:12px 0 6px;color:var(--muted);">Review Comments</h3>
+        <div id="commentList"></div>
+        <input id="commentInput" placeholder="Add a review comment..." style="width:70%;padding:6px;margin-top:6px;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:4px;" />
+        <button class="btn-secondary" onclick="addComment()">Add comment</button>
+        <h3 style="font-size:0.85rem;margin:12px 0 6px;color:var(--muted);">Models &amp; Configuration</h3>
+        <pre id="modelsView"></pre>
+        <pre id="configView"></pre>
+        <h3 style="font-size:0.85rem;margin:12px 0 6px;color:var(--muted);">Background Processes</h3>
+        <pre id="processesView"></pre>
       `;
       document.getElementById("diffView").textContent = diffData.diff || "(no workspace diff)";
+      const commentList = document.getElementById("commentList");
+      commentList.innerHTML = (commentsData.comments || []).length
+        ? commentsData.comments.map((c) =>
+            `<div style="margin:4px 0;padding:6px;border-left:3px solid var(--border);">` +
+            `<strong>${escapeHtml(c.author)}</strong> ${escapeHtml(c.file || "")}${c.line != null ? ":" + c.line : ""} ` +
+            `<button class="btn-red" onclick="deleteComment('${escapeHtml(c.comment_id)}')">✕</button>` +
+            `<div>${escapeHtml(c.body)}</div></div>`).join("")
+        : "<em>No comments yet.</em>";
+      document.getElementById("modelsView").textContent = (modelsData.providers || [])
+        .map((p) => `${p.name}: ${p.models.length} curated model(s)`).join("\n");
+      document.getElementById("configView").textContent = JSON.stringify(configData.config || {}, null, 2);
+      document.getElementById("processesView").textContent = (processesData.processes || []).length
+        ? processesData.processes.map((p) => `${p.id}  ${p.status}  ${p.command}`).join("\n")
+        : "(no background processes)";
       subscribeTaskEvents(taskId);
+    }
+
+    async function addComment() {
+      const input = document.getElementById("commentInput");
+      const body = input.value.trim();
+      if (!body || !currentTaskId) return;
+      await api(`/v1/tasks/${currentTaskId}/comments`, { method: "POST", body: JSON.stringify({ body }) });
+      input.value = "";
+      await selectTask(currentTaskId);
+    }
+
+    async function deleteComment(commentId) {
+      await api(`/v1/comments/${commentId}`, { method: "DELETE" });
+      if (currentTaskId) await selectTask(currentTaskId);
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (ch) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
     }
 
     let eventSource = null;
