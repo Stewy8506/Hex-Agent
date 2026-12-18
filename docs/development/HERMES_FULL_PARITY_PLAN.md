@@ -163,7 +163,7 @@ F11 platform/docs runs alongside; F12 last.
 | F3 Provider ecosystem | done | `0af6919` `5534730` `f62605d` `9319093` | 55-provider catalog (full Hermes roster), request path through profile hooks, device-code auth with keychain storage, `hex provider` CLI; full suite 226 files PASS |
 | F4 Plugin ecosystem | done | `9d8b223` `caedc69` `768da30` `415c96f` | Six new kinds (13 total), opt-in subprocess isolation with RPC proxies, pinned catalog entry, plugin API reference; full suite 227 files PASS |
 | F5 Messaging matrix | done | `dec366f` `4dc5e8c` `a2aade8` `bf8bd52` `45adb51` | 26/26 Hermes platform adapter modules. Discord/Telegram SDK migration descoped: both already have full-featured legacy adapters, so moving them onto the SDK is interface unification with regression risk and no capability gain (tracked as refactor debt) |
-| F6 Web control plane 2.0 | pending | | |
+| F6 Web control plane 2.0 | in progress | `cc0f30d` | F6a done: signed session cookies + audit log + whoami/audit endpoints; F6b (diff comments, settings/models/process panels) and F6c (remote-access bind guard + guide) remain |
 | F7 Desktop surface | pending | | |
 | F8 MCP/skills/memory depth | pending | | |
 | F9 Backends & workspace | pending | | |
