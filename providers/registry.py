@@ -7,10 +7,13 @@ default base URLs, environment variable priority chains, signup URLs, and curate
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -914,9 +917,59 @@ PROVIDER_REGISTRY: dict[str, ProviderSpec] = {p.id: p for p in PROVIDER_SPECS}
 # dependency on this module.
 from .profile import GLOBAL_PROFILES, ProviderProfile  # noqa: E402
 
+
+def _reasoning_clamp(provider_id: str) -> Callable[[str | None], str | None]:
+    """Clamp a reasoning effort to what the provider advertises it supports."""
+
+    def clamp(effort: str | None) -> str | None:
+        if effort is None:
+            return None
+        from harness_core.core.reasoning_effort import clamp_effort, get_provider_supported_efforts
+
+        supported = get_provider_supported_efforts(provider_id)
+        return clamp_effort(effort, supported) if supported else effort
+
+    return clamp
+
+
+def _local_catalog(provider_id: str) -> Callable[[], tuple[tuple[str, str], ...]]:
+    """Live model catalog for a local OpenAI-compatible endpoint (short timeout)."""
+
+    def catalog() -> tuple[tuple[str, str], ...]:
+        from harness_core.providers.cloud_provider import fetch_available_models
+
+        try:
+            models = fetch_available_models(provider_id, timeout=2.0)
+        except Exception as exc:
+            logger.warning("Local model catalog probe failed for %s: %s", provider_id, exc)
+            return ()
+        return tuple((str(model_id), str(label)) for model_id, label in models)
+
+    return catalog
+
+
+def _openrouter_headers(headers: dict[str, str]) -> dict[str, str]:
+    """Attribution headers OpenRouter recommends for client applications."""
+    return {**headers, "HTTP-Referer": "https://anvv.tech", "X-Title": "HEX"}
+
+
+_LOCAL_PROVIDER_IDS = frozenset({"ollama", "lmstudio", "local", "custom"})
+
+_BUILTIN_PROFILE_HOOKS: dict[str, dict[str, Any]] = {
+    "openrouter": {"build_headers": _openrouter_headers},
+}
+for _local_id in _LOCAL_PROVIDER_IDS:
+    _BUILTIN_PROFILE_HOOKS[_local_id] = {"catalog": _local_catalog(_local_id)}
+
 for _spec in PROVIDER_SPECS:
     if GLOBAL_PROFILES.get(_spec.id) is None:
-        GLOBAL_PROFILES.register(ProviderProfile(spec=_spec))
+        GLOBAL_PROFILES.register(
+            ProviderProfile(
+                spec=_spec,
+                clamp_reasoning=_reasoning_clamp(_spec.id),
+                **(_BUILTIN_PROFILE_HOOKS.get(_spec.id) or {}),
+            )
+        )
 del _spec
 
 _USER_PROFILES_LOADED = False

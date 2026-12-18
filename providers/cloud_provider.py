@@ -50,6 +50,7 @@ from .registry import (
     get_provider_spec,
     list_provider_ids,
 )
+from .profile import get_profile
 
 
 class CloudProviderType(str, Enum):
@@ -279,8 +280,9 @@ def fetch_available_models(
     # Generic / OpenAI-compatible / Registry-driven live discovery
     # -------------------------------------------------------------------------
     if spec:
-        resolved_key = (api_key or spec.resolve_api_key() or "").strip()
-        target_base = (base_url or spec.resolve_base_url()).rstrip("/")
+        profile = get_profile(spec.id)
+        resolved_key = (api_key or (profile.api_key() if profile else spec.resolve_api_key()) or "").strip()
+        target_base = (base_url or (profile.base_url() if profile else spec.resolve_base_url())).rstrip("/")
         models_url = f"{target_base}/models" if not target_base.endswith("/models") else target_base
 
         if resolved_key or not spec.requires_api_key:
@@ -290,7 +292,7 @@ def fetch_available_models(
             }
             if resolved_key:
                 headers["Authorization"] = f"Bearer {resolved_key}"
-            headers.update(spec.extra_headers)
+            headers.update(profile.headers() if profile else spec.extra_headers)
 
             req = urllib.request.Request(models_url, headers=headers, method="GET")
             try:
@@ -457,7 +459,11 @@ class CloudModelProvider(ModelProvider):
                 self.provider_type = CloudProviderType.CUSTOM
 
         self.spec = get_provider_spec(self.provider_type.value)
-        self.base_url = (base_url or (self.spec.resolve_base_url() if self.spec else "")).rstrip("/")
+        self.profile = get_profile(self.provider_type.value)
+        self.base_url = (
+            base_url
+            or (self.profile.base_url() if self.profile else (self.spec.resolve_base_url() if self.spec else ""))
+        ).rstrip("/")
 
         if model_id:
             self.model_id = model_id
@@ -507,6 +513,10 @@ class CloudModelProvider(ModelProvider):
                 or os.getenv("ANTIGRAVITY_OAUTH_TOKEN")
                 or os.getenv("ANTIGRAVITY_ACCESS_TOKEN")
             )
+        if self.profile:
+            resolved = self.profile.api_key()
+            if resolved is not None:
+                return resolved
         if self.spec:
             resolved = self.spec.resolve_api_key()
             if resolved is not None:
@@ -1211,8 +1221,7 @@ class CloudModelProvider(ModelProvider):
             }
             if enable_prompt_caching:
                 headers["anthropic-beta"] = "prompt-caching-2024-07-31"
-            if self.spec and self.spec.extra_headers:
-                headers.update(self.spec.extra_headers)
+            headers.update(self.profile.headers() if self.profile else (self.spec.extra_headers if self.spec else {}))
 
             if messages_to_use is not None:
                 formatted_messages: list[dict[str, Any]] = []
@@ -1467,8 +1476,7 @@ class CloudModelProvider(ModelProvider):
             }
             if self.api_key:
                 headers["Authorization"] = f"Bearer {self.api_key}"
-            if self.spec and self.spec.extra_headers:
-                headers.update(self.spec.extra_headers)
+            headers.update(self.profile.headers() if self.profile else (self.spec.extra_headers if self.spec else {}))
 
             if messages_to_use is not None:
                 openai_messages: list[dict[str, Any]] = []
