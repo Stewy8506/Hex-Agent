@@ -167,7 +167,7 @@ F11 platform/docs runs alongside; F12 last.
 | F7 Desktop surface | done | `d952239` | Machine-checked capability matrix (21 Hermes desktop features → shipped HEX home or documented gap) + desktop ACP/HTTP contract; 5 validation tests; full suite 232 files PASS |
 | F8 MCP/skills/memory depth | done | `ca87416` `78bfb1c` `bbfff7d` | Memory provider ABC + manager, skill consolidation + pinned 83-skill catalog, MCP spend limits/annotations/OAuth refresh; full suite 236 files PASS |
 | F9 Backends & workspace | done | `ea0c5fa` `ab65a16` `c8a49e8` | Cloud sandbox launcher backend, LSP server tooling + code lens + doctor section, PDF/DOCX extraction for read_file; browser/workspace rows descoped with rationale in the design doc; full suite 238 files PASS |
-| F10 Workflows | pending | | |
+| F10 Workflows | done | `297b1d2` | Durable multi-stage workflow engine (SQLite run store, approvals, restart recovery, HMAC webhooks, cron triggers), CLI script and guide; 12 tests; full suite 239 files PASS |
 | F11 Platform/i18n/docs | pending | | |
 | F12 Depth & final parity audit | pending | | |
 
