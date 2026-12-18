@@ -231,3 +231,222 @@ class TestRoster(unittest.TestCase):
                 if isinstance(value, type) and issubclass(value, GatewayAdapter) and value is not GatewayAdapter
             ]
             self.assertTrue(gateways, f"{name} exposes no GatewayAdapter subclass")
+
+
+class FakeGoogleChatTransport:
+    def __init__(self) -> None:
+        self.posted: list[tuple[str, str]] = []
+
+    def post_message(self, webhook_url: str, text: str) -> dict:
+        self.posted.append((webhook_url, text))
+        return {"name": "spaces/1/messages/2"}
+
+
+class FakeTeamsTransport:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, dict]] = []
+
+    def send_activity(self, service_url: str, conversation_id: str, activity: dict) -> dict:
+        self.sent.append((service_url, conversation_id, activity))
+        return {"id": "act-1"}
+
+
+class FakeFeishuTransport:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
+
+    def send_text(self, chat_id: str, text: str) -> dict:
+        self.sent.append((chat_id, text))
+        return {"data": {"message_id": "om_1"}}
+
+
+class FakeLineTransport:
+    def __init__(self) -> None:
+        self.pushed: list[tuple[str, str]] = []
+
+    def push_text(self, user_id: str, text: str) -> dict:
+        self.pushed.append((user_id, text))
+        return {"sentMessages": [{"id": "m1"}]}
+
+
+class FakeSMSTransport:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, str]] = []
+
+    def send_sms(self, from_number: str, to_number: str, body: str) -> dict:
+        self.sent.append((from_number, to_number, body))
+        return {"sid": "SM1"}
+
+
+class FakeDingTalkTransport:
+    def __init__(self) -> None:
+        self.posted: list[tuple[str, str]] = []
+
+    def post_text(self, webhook_url: str, text: str) -> dict:
+        self.posted.append((webhook_url, text))
+        return {"errmsg": "ok"}
+
+
+class FakeWeComTransport(FakeDingTalkTransport):
+    pass
+
+
+class FakeWeixinTransport:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
+
+    def send_text(self, open_id: str, text: str) -> dict:
+        self.sent.append((open_id, text))
+        return {"msgid": 1}
+
+
+class FakeQQTransport:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
+
+    def send_message(self, channel_id: str, text: str) -> dict:
+        self.sent.append((channel_id, text))
+        return {"id": "qq-1"}
+
+
+class TestBatchB4B5Adapters(unittest.TestCase):
+    """Inbound normalization and outbound payloads for the B4/B5 adapters."""
+
+    def _tmp(self):
+        import tempfile
+
+        return tempfile.TemporaryDirectory()
+
+    def test_google_chat(self) -> None:
+        from harness_core.capabilities.gateways.google_chat_bot import GoogleChatBotGateway, GoogleChatConfig
+
+        transport = FakeGoogleChatTransport()
+        with self._tmp() as tmp:
+            adapter = GoogleChatBotGateway(transport, config=GoogleChatConfig(webhook_url="https://chat.example/hook"), pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            event = {"message": {"name": "spaces/1/messages/1", "text": "hello", "sender": {"name": "users/1"}}}
+            received: list = []
+            adapter.on_message = received.append
+            self.assertEqual(adapter.dispatch_event(event), 0)  # unpaired
+            adapter.pairing.pair("google_chat", "users/1")
+            self.assertEqual(adapter.dispatch_event(event), 1)
+            self.assertEqual(received[0].text, "hello")
+            self.assertEqual(adapter.send(received[0]), "spaces/1/messages/2")
+            self.assertEqual(transport.posted, [("https://chat.example/hook", "hello")])
+
+    def test_teams(self) -> None:
+        from harness_core.capabilities.gateways.teams_bot import TeamsBotGateway, TeamsConfig
+
+        transport = FakeTeamsTransport()
+        with self._tmp() as tmp:
+            adapter = TeamsBotGateway(transport, config=TeamsConfig(service_url="https://smba.example"), pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            activity = {"type": "message", "id": "a1", "text": "hi", "from": {"id": "u1"}, "conversation": {"id": "c1"}}
+            received: list = []
+            adapter.on_message = received.append
+            adapter.pairing.pair("teams", "u1")
+            self.assertEqual(adapter.dispatch_activity(activity), 1)
+            adapter.send(received[0])
+            self.assertEqual(transport.sent[0][:2], ("https://smba.example", "c1"))
+            self.assertEqual(transport.sent[0][2]["text"], "hi")
+
+    def test_feishu(self) -> None:
+        from harness_core.capabilities.gateways.feishu_bot import FeishuBotGateway, FeishuConfig
+
+        transport = FakeFeishuTransport()
+        with self._tmp() as tmp:
+            adapter = FeishuBotGateway(transport, config=FeishuConfig(chat_id="oc_1"), pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            payload = {"event": {"message": {"message_id": "om_1", "chat_id": "oc_1", "content": "{\"text\": \"hola\"}"}, "sender": {"sender_id": {"open_id": "ou_1"}}}}
+            received: list = []
+            adapter.on_message = received.append
+            adapter.pairing.pair("feishu", "ou_1")
+            self.assertEqual(adapter.dispatch_event(payload), 1)
+            self.assertEqual(received[0].text, "hola")
+            self.assertEqual(adapter.send(received[0]), "om_1")
+            self.assertEqual(transport.sent, [("oc_1", "hola")])
+
+    def test_line(self) -> None:
+        from harness_core.capabilities.gateways.line_bot import LineBotGateway, LineConfig
+
+        transport = FakeLineTransport()
+        with self._tmp() as tmp:
+            adapter = LineBotGateway(transport, config=LineConfig(user_id="U1"), pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            payload = {"events": [{"type": "message", "timestamp": 1, "source": {"userId": "U1"}, "message": {"type": "text", "id": "m1", "text": "hey"}}]}
+            received: list = []
+            adapter.on_message = received.append
+            adapter.pairing.pair("line", "U1")
+            self.assertEqual(adapter.dispatch_event(payload), 1)
+            self.assertEqual(adapter.send(received[0]), "m1")
+            self.assertEqual(transport.pushed, [("U1", "hey")])
+
+    def test_sms(self) -> None:
+        from harness_core.capabilities.gateways.sms_bot import SMSBotGateway, SMSConfig
+
+        transport = FakeSMSTransport()
+        with self._tmp() as tmp:
+            adapter = SMSBotGateway(transport, config=SMSConfig(from_number="+111", to_number="+222"), pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            form = {"From": "+1555", "Body": "text me", "MessageSid": "SM1"}
+            received: list = []
+            adapter.on_message = received.append
+            adapter.pairing.pair("sms", "+1555")
+            self.assertEqual(adapter.dispatch_webhook(form), 1)
+            self.assertEqual(adapter.send(received[0]), "SM1")
+            self.assertEqual(transport.sent, [("+111", "+1555", "text me")])
+
+    def test_dingtalk_and_wecom(self) -> None:
+        from harness_core.capabilities.gateways.dingtalk_bot import DingTalkBotGateway, DingTalkConfig
+        from harness_core.capabilities.gateways.wecom_bot import WeComBotGateway, WeComConfig
+
+        for gateway_cls, config, transport, platform, payload in (
+            (DingTalkBotGateway, DingTalkConfig(webhook_url="https://oapi.example"), FakeDingTalkTransport(), "dingtalk",
+             {"text": {"content": "hi"}, "senderId": "user-1", "msgId": "m1"}),
+            (WeComBotGateway, WeComConfig(webhook_url="https://qyapi.example"), FakeWeComTransport(), "wecom",
+             {"Content": "hi", "FromUserName": "user-1", "MsgId": "m1"}),
+        ):
+            with self._tmp() as tmp:
+                adapter = gateway_cls(transport, config=config, pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+                received: list = []
+                adapter.on_message = received.append
+                adapter.pairing.pair(platform, "user-1")
+                self.assertEqual(adapter.dispatch_event(payload), 1)
+                adapter.send(received[0])
+                self.assertEqual(transport.posted, [(config.webhook_url, "hi")])
+
+    def test_weixin(self) -> None:
+        from harness_core.capabilities.gateways.weixin_bot import WeixinBotGateway, WeixinConfig
+
+        transport = FakeWeixinTransport()
+        with self._tmp() as tmp:
+            adapter = WeixinBotGateway(transport, config=WeixinConfig(open_id="o1"), pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            received: list = []
+            adapter.on_message = received.append
+            adapter.pairing.pair("weixin", "from-1")
+            self.assertEqual(adapter.dispatch_event({"Content": "hi", "FromUserName": "from-1"}), 1)
+            adapter.send(received[0])
+            self.assertEqual(transport.sent, [("from-1", "hi")])
+
+    def test_qq(self) -> None:
+        from harness_core.capabilities.gateways.qq_bot import QQBotGateway
+
+        transport = FakeQQTransport()
+        with self._tmp() as tmp:
+            adapter = QQBotGateway(transport, pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            received: list = []
+            adapter.on_message = received.append
+            adapter.pairing.pair("qq", "author-1")
+            self.assertEqual(adapter.dispatch_event({"d": {"id": "m1", "content": "hi", "author": {"id": "author-1"}, "channel_id": "c1"}}), 1)
+            self.assertEqual(adapter.send(received[0]), "qq-1")
+            self.assertEqual(transport.sent, [("c1", "hi")])
+
+
+ADAPTER_MODULES.extend(
+    [
+        "google_chat_bot",
+        "teams_bot",
+        "feishu_bot",
+        "line_bot",
+        "sms_bot",
+        "dingtalk_bot",
+        "wecom_bot",
+        "weixin_bot",
+        "qq_bot",
+    ]
+)

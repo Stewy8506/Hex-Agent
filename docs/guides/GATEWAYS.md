@@ -55,6 +55,15 @@ outage; `prune(days)` clears old finished rows. The ledger survives restarts.
 | Signal | `SIGNAL_ACCOUNT`, `SIGNAL_CLI_PATH` | `signal-cli`-shaped transport |
 | Mattermost | `MATTERMOST_URL`, `MATTERMOST_TOKEN`, `MATTERMOST_CHANNEL_ID` | REST posts |
 | ntfy | `NTFY_BASE_URL`, `NTFY_TOPIC`, `NTFY_TOKEN` | JSON poll + publish |
+| Google Chat | `GOOGLE_CHAT_WEBHOOK_URL` | webhook ingress and egress |
+| Teams | `TEAMS_SERVICE_URL`, `TEAMS_ACCESS_TOKEN` | Bot Framework activities |
+| Feishu | `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, `FEISHU_CHAT_ID` | Open API messages |
+| LINE | `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_USER_ID` | Messaging API push |
+| SMS | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Twilio Messages API |
+| DingTalk | `DINGTALK_WEBHOOK_URL` | robot webhook |
+| WeCom | `WECOM_WEBHOOK_URL` | group robot webhook |
+| Weixin | `WEIXIN_APP_ID`, `WEIXIN_APP_SECRET`, `WEIXIN_OPEN_ID` | customer-service messages |
+| QQ | `QQ_APP_ID`, `QQ_BOT_TOKEN` | QQ Bot API |
 
 `GatewayManager(..., slack_gateway=..., email_gateway=...)` supervises the SDK
 adapters alongside Telegram/Discord (`poll_once`, background polling thread,

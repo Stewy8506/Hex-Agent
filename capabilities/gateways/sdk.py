@@ -385,3 +385,10 @@ class GatewayAdapter(ABC):
     def run_once(self) -> int:
         """One poll cycle; returns the number of dispatched messages."""
         return sum(1 for message in self.poll() if self.dispatch(message))
+
+
+class WebhookGatewayAdapter(GatewayAdapter):
+    """Base for platforms whose ingress is a webhook (nothing to poll)."""
+
+    def poll(self) -> list[IncomingMessage]:
+        return []
