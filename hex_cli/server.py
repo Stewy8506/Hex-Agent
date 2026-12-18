@@ -8,6 +8,7 @@ so it runs out-of-the-box with zero external package installation required.
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import hmac
 import html
@@ -15,6 +16,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import signal
 import threading
 import time
@@ -32,11 +34,14 @@ from harness_core.core.orchestrator import HarnessOrchestrator
 from harness_core.storage.cow import compute_workspace_diff
 from harness_core.storage.db import ClaimTransactionError, ConcurrencyFenceError
 
+from harness_core.audit import AuditLog
 from harness_core.i18n import t
 
 logger = logging.getLogger(__name__)
 
 PUBLIC_ROUTES = frozenset({"/livez", "/healthz"})
+SESSION_COOKIE = "hex_session"
+SESSION_TTL_SECONDS = 12 * 3600
 
 
 def resolve_auth_token(explicit: str | None = None) -> str | None:
@@ -59,6 +64,42 @@ def _extract_auth_token(headers: dict[str, str], query: dict[str, list[str]]) ->
     return ""
 
 
+def _cookie_value(headers: dict[str, str], name: str) -> str:
+    """Read one cookie value from request headers (case-insensitive)."""
+    for key, value in headers.items():
+        if key.lower() != "cookie":
+            continue
+        for chunk in str(value).split(";"):
+            cookie_name, _, cookie_value = chunk.strip().partition("=")
+            if cookie_name == name:
+                return cookie_value
+    return ""
+
+
+def _audited_mutations(handler: Any) -> Any:
+    """Audit every mutating API call after routing, without growing the router."""
+
+    @functools.wraps(handler)
+    def wrapper(self: HarnessAPIApp, method: str, path: str, *args: Any, **kwargs: Any) -> Any:
+        status, payload, content_type = handler(self, method, path, *args, **kwargs)
+        route = urlparse(path).path.rstrip("/") or "/"
+        if method in ("POST", "PUT", "DELETE", "PATCH") and route != "/v1/auth/session":
+            headers = kwargs.get("headers")
+            if headers is None and len(args) > 1:
+                headers = args[1]
+            self._audit_record(
+                actor=self._actor_for(headers or {}, parse_qs(urlparse(path).query)),
+                action="api.mutation",
+                route=route,
+                method=method,
+                outcome="ok" if int(status) < 400 else "error",
+                detail=f"status={int(status)}",
+            )
+        return (status, payload, content_type)
+
+    return wrapper
+
+
 class HarnessAPIApp:
     """Pure routing logic for all `/v1/*` endpoints so both HTTP server and tests can call it directly."""
 
@@ -67,6 +108,124 @@ class HarnessAPIApp:
         self.auth_token = auth_token
         self.start_time = time.time()
         self.is_draining = False
+        self._session_nonce: str | None = None
+        self._audit: AuditLog | None = None
+        self._audit_lock = threading.Lock()
+
+    # -- sessions and audit -------------------------------------------------
+
+    def _session_secret(self) -> bytes:
+        """HMAC key: the server token bound to a per-process nonce."""
+        if self._session_nonce is None:
+            self._session_nonce = secrets.token_hex(16)
+        return hashlib.sha256(f"{self.auth_token}:{self._session_nonce}".encode()).digest()
+
+    def _session_cookie(self) -> str:
+        expires = int(time.time()) + SESSION_TTL_SECONDS
+        nonce = secrets.token_hex(8)
+        signature = hmac.new(
+            self._session_secret(), f"{expires}.{nonce}".encode(), hashlib.sha256
+        ).hexdigest()
+        return (
+            f"{SESSION_COOKIE}={expires}.{nonce}.{signature}; Path=/; "
+            f"Max-Age={SESSION_TTL_SECONDS}; HttpOnly; SameSite=Strict"
+        )
+
+    def _valid_session_cookie(self, headers: dict[str, str]) -> bool:
+        if self.auth_token is None:
+            return False
+        raw = _cookie_value(headers, SESSION_COOKIE)
+        parts = raw.split(".")
+        if len(parts) != 3:
+            return False
+        expires_raw, nonce, signature = parts
+        try:
+            expires = int(expires_raw)
+        except ValueError:
+            return False
+        if expires < time.time():
+            return False
+        expected = hmac.new(
+            self._session_secret(), f"{expires}.{nonce}".encode(), hashlib.sha256
+        ).hexdigest()
+        return hmac.compare_digest(signature, expected)
+
+    def _actor_for(self, headers: dict[str, str], query: dict[str, list[str]] | None = None) -> str:
+        if self.auth_token is None:
+            return "operator"
+        if self._valid_session_cookie(headers):
+            return "operator"
+        if hmac.compare_digest(_extract_auth_token(headers, query or {}), self.auth_token):
+            return "operator"
+        return "anonymous"
+
+    def _audit_log(self) -> AuditLog:
+        with self._audit_lock:
+            if self._audit is None:
+                data_dir = getattr(self.orch, "data_dir", None) or (Path.home() / ".hex" / "data")
+                self._audit = AuditLog(Path(data_dir) / "audit.db")
+            return self._audit
+
+    def _audit_record(self, **fields: Any) -> None:
+        try:
+            self._audit_log().record(**fields)
+        except Exception as exc:
+            logger.warning("Audit write failed: %s", exc)
+
+    def _handle_auth_session(
+        self,
+        method: str,
+        body: Any,
+        headers: dict[str, str],
+        query: dict[str, list[str]],
+        extra_headers: dict[str, str],
+    ) -> tuple[int, dict[str, Any], str]:
+        """Create or clear a signed session cookie (the token itself is checked here)."""
+        if self.auth_token is None:
+            return (HTTPStatus.BAD_REQUEST, {"error": "Authentication is not configured"}, "application/json")
+        if method == "DELETE":
+            extra_headers["Set-Cookie"] = (
+                f"{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"
+            )
+            self._audit_record(actor=self._actor_for(headers, query), action="auth.logout", outcome="ok")
+            return (HTTPStatus.OK, {"ok": True}, "application/json")
+        body_token = body.get("token") if isinstance(body, dict) else None
+        provided = str(body_token or _extract_auth_token(headers, query))
+        if not provided or not hmac.compare_digest(provided, self.auth_token):
+            self._audit_record(actor="anonymous", action="auth.login", outcome="denied")
+            return (HTTPStatus.UNAUTHORIZED, {"error": t("web.unauthorized")}, "application/json")
+        extra_headers["Set-Cookie"] = self._session_cookie()
+        self._audit_record(actor="operator", action="auth.login", outcome="ok")
+        return (HTTPStatus.OK, {"ok": True}, "application/json")
+
+    def _handle_control_plane_route(
+        self,
+        method: str,
+        route: str,
+        headers: dict[str, str],
+        query: dict[str, list[str]],
+    ) -> tuple[int, Any, str] | None:
+        """Whoami and audit routes, kept out of the oversized request router."""
+        if method != "GET":
+            return None
+        if route == "/v1/auth/whoami":
+            return (
+                HTTPStatus.OK,
+                {
+                    "authenticated": True,
+                    "authDisabled": self.auth_token is None,
+                    "actor": self._actor_for(headers, query),
+                },
+                "application/json",
+            )
+        if route == "/v1/audit":
+            raw_limit = query.get("limit", ["100"])[0]
+            try:
+                limit = max(1, min(int(raw_limit), 1000))
+            except ValueError:
+                return (HTTPStatus.BAD_REQUEST, {"error": "limit must be an integer"}, "application/json")
+            return (HTTPStatus.OK, {"entries": self._audit_log().entries(limit)}, "application/json")
+        return None
 
     def _task_diff(self, task_id: str) -> str:
         """Unified diff between the base checkpoint and the latest attempt workspace."""
@@ -89,12 +248,14 @@ class HarnessAPIApp:
             return ""
         return compute_workspace_diff(base_dir, attempt_ws)
 
+    @_audited_mutations
     def handle_request(
         self,
         method: str,
         path: str,
         body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> tuple[int, dict[str, Any] | str, str]:
         """Returns (status_code, payload_or_html, content_type)."""
         parsed = urlparse(path)
@@ -102,14 +263,24 @@ class HarnessAPIApp:
         query = parse_qs(parsed.query)
         body = body or {}
         headers = headers or {}
+        if extra_headers is None:
+            extra_headers = {}
 
         try:
+            # Session login/logout validate the token themselves (no cookie yet).
+            if route == "/v1/auth/session" and method in ("POST", "DELETE"):
+                return self._handle_auth_session(method, body, headers, query, extra_headers)
+
             # Authentication: only the probes are public. The dashboard shell
             # requires the token and receives it to authenticate its API calls.
             if self.auth_token is not None and route not in PUBLIC_ROUTES:
                 token = _extract_auth_token(headers, query)
-                if not hmac.compare_digest(token, self.auth_token):
+                if not hmac.compare_digest(token, self.auth_token) and not self._valid_session_cookie(headers):
                     return (HTTPStatus.UNAUTHORIZED, {"error": t("web.unauthorized")}, "application/json")
+
+            control_plane = self._handle_control_plane_route(method, route, headers, query)
+            if control_plane is not None:
+                return control_plane
 
             # Dashboard root
             if method == "GET" and route == "/":
@@ -856,9 +1027,14 @@ def run_http_server(
                 self.wfile.write(f"event: task_events\ndata: {data_str}\n\n".encode())
                 return
 
-            status, payload, res_type = app.handle_request(method, self.path, body, hdrs)
+            extra_headers: dict[str, str] = {}
+            status, payload, res_type = app.handle_request(
+                method, self.path, body, hdrs, extra_headers=extra_headers
+            )
             self.send_response(status)
             self.send_header("Content-Type", res_type)
+            for header_name, header_value in extra_headers.items():
+                self.send_header(header_name, header_value)
             if res_type == "application/gzip":
                 self.send_header("Content-Disposition", 'attachment; filename="artifact.tar.gz"')
             self.end_headers()
@@ -874,6 +1050,9 @@ def run_http_server(
 
         def do_POST(self) -> None:  # noqa: N802
             self._dispatch("POST")
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            self._dispatch("DELETE")
 
         def log_message(self, format: str, *args: Any) -> None:
             return

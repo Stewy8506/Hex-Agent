@@ -146,13 +146,18 @@ class HarnessASGIAdapter:
             await send({"type": "http.response.body", "body": chunk, "more_body": False})
             return
 
-        status, payload, res_type = self.api_app.handle_request(method, path_with_query, body_input, headers_dict)
+        extra_headers: dict[str, str] = {}
+        status, payload, res_type = self.api_app.handle_request(
+            method, path_with_query, body_input, headers_dict, extra_headers=extra_headers
+        )
 
         response_headers: list[tuple[bytes, bytes]] = [
             (b"content-type", res_type.encode("latin-1")),
         ]
         if res_type == "application/gzip":
             response_headers.append((b"content-disposition", b'attachment; filename="artifact.tar.gz"'))
+        for header_name, header_value in extra_headers.items():
+            response_headers.append((header_name.lower().encode("latin-1"), header_value.encode("latin-1")))
 
         if isinstance(payload, bytes):
             resp_body = payload
