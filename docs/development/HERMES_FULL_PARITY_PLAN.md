@@ -168,7 +168,7 @@ F11 platform/docs runs alongside; F12 last.
 | F8 MCP/skills/memory depth | done | `ca87416` `78bfb1c` `bbfff7d` | Memory provider ABC + manager, skill consolidation + pinned 83-skill catalog, MCP spend limits/annotations/OAuth refresh; full suite 236 files PASS |
 | F9 Backends & workspace | done | `ea0c5fa` `ab65a16` `c8a49e8` | Cloud sandbox launcher backend, LSP server tooling + code lens + doctor section, PDF/DOCX extraction for read_file; browser/workspace rows descoped with rationale in the design doc; full suite 238 files PASS |
 | F10 Workflows | done | `297b1d2` | Durable multi-stage workflow engine (SQLite run store, approvals, restart recovery, HMAC webhooks, cron triggers), CLI script and guide; 12 tests; full suite 239 files PASS |
-| F11 Platform/i18n/docs | pending | | |
+| F11 Platform/i18n/docs | done | `8d5c8e9` `59c149c` `4ec240d` | fr/de/hi catalogs + extraction check, docs link checker with all 31 broken links fixed, platform guide + Termux guard; full suite 240 files PASS |
 | F12 Depth & final parity audit | pending | | |
 
 ## Definition of done
