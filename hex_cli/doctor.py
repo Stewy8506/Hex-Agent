@@ -242,6 +242,7 @@ class DoctorReport:
             "storage": "DISK STORAGE CAPACITY",
             "directories": "AGENT DIRECTORIES & CONFIG",
             "audio": "AUDIO HARDWARE & SPEECH ENGINES",
+            "lsp": "LANGUAGE SERVERS (LSP)",
             "live": "LIVE CONNECTIVITY PINGS",
         }
 
@@ -797,6 +798,24 @@ class HexDoctor(SystemDiagnostics):
             )
         ]
 
+    def check_lsp_servers(self) -> list[DoctorCheckResult]:
+        """Report language servers on PATH with install hints for the missing ones."""
+        from harness_core.lsp.registry import LanguageServerRegistry
+
+        results: list[DoctorCheckResult] = []
+        for entry in LanguageServerRegistry().status():
+            installed = bool(entry["installed"])
+            results.append(
+                DoctorCheckResult(
+                    name=f"{entry['language']}: {entry['server']}",
+                    category="lsp",
+                    status="ok" if installed else "warning",
+                    message=f"installed ({entry['binary']})" if installed else "not installed",
+                    remediation=None if installed else (entry["installHint"] or None),
+                )
+            )
+        return results
+
     def run_diagnostics(self, fix: bool = False, live: bool = False) -> DoctorReport:
         """Run complete diagnostic suite with optional self-healing and live pings."""
         all_checks: list[DoctorCheckResult] = []
@@ -810,6 +829,7 @@ class HexDoctor(SystemDiagnostics):
         all_checks.extend(self.check_storage())
         all_checks.extend(self.check_directories_and_config())
         all_checks.extend(self.check_audio_devices())
+        all_checks.extend(self.check_lsp_servers())
         all_checks.extend(self.check_provider_profiles())
 
         if fix:

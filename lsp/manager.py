@@ -224,6 +224,17 @@ class LSPManager:
             logger.debug("LSP rename error: %s", exc)
             return {}
 
+    def code_lens(self, file_path: Path | str, timeout: float = 10.0) -> list[dict[str, Any]]:
+        """Query code lenses for a file."""
+        try:
+            client = self.get_client_for_file(file_path, auto_start=True, timeout=timeout)
+            if not client:
+                return []
+            return client.code_lens(file_path, timeout=timeout)
+        except Exception as exc:
+            logger.debug("LSP code_lens error: %s", exc)
+            return []
+
     def get_references(
         self,
         file_path: Path | str,

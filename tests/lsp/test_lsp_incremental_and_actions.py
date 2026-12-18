@@ -61,6 +61,8 @@ while True:
     elif method == "textDocument/rename":
         uri = message["params"]["textDocument"]["uri"]
         send({"jsonrpc": "2.0", "id": request_id, "result": {"changes": {uri: [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 3}}, "newText": "renamed"}]}}})
+    elif method == "textDocument/codeLens":
+        send({"jsonrpc": "2.0", "id": request_id, "result": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 3}}, "command": {"title": "Run", "command": "run"}}]})
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": request_id, "result": None})
     elif method == "exit":
@@ -194,3 +196,35 @@ class TestLSPDepth(unittest.TestCase):
                     }
                 }
             )
+
+
+class TestLSPServerTooling(unittest.TestCase):
+    def test_registry_status_reports_availability_and_hints(self) -> None:
+        from unittest.mock import patch
+
+        from harness_core.lsp.registry import LanguageServerRegistry
+
+        def which(name: str):
+            return f"/usr/bin/{name}" if name == "pyright" else None
+
+        with patch("harness_core.lsp.registry.shutil.which", side_effect=which):
+            report = LanguageServerRegistry().status()
+        by_server = {entry["server"]: entry for entry in report}
+        self.assertTrue(by_server["pyright"]["installed"])
+        self.assertEqual(by_server["pyright"]["installHint"], "npm install -g pyright")
+        self.assertFalse(by_server["gopls"]["installed"])
+        self.assertTrue(by_server["gopls"]["installHint"])
+
+    def test_doctor_reports_language_servers(self) -> None:
+        from harness_core.client.doctor import HexDoctor
+
+        results = HexDoctor().check_lsp_servers()
+        self.assertTrue(results)
+        self.assertEqual({result.category for result in results}, {"lsp"})
+        self.assertTrue(all(result.remediation for result in results if result.status == "warning"))
+
+
+class TestCodeLens(TestLSPDepth):
+    def test_code_lens_round_trip(self) -> None:
+        lenses = self.client.code_lens(self.target)
+        self.assertEqual(lenses[0]["command"]["title"], "Run")

@@ -632,6 +632,9 @@ class LSPClient:
                         "dynamicRegistration": False,
                         "prepareSupport": False,
                     },
+                    "codeLens": {
+                        "dynamicRegistration": False,
+                    },
                 },
             },
             "trace": "off",
@@ -797,6 +800,14 @@ class LSPClient:
         }
         result = self.transport.send_request("textDocument/rename", params, timeout=timeout)
         return result if isinstance(result, dict) else {}
+
+    def code_lens(self, file_path: Path | str, timeout: float = 10.0) -> list[dict[str, Any]]:
+        """Request textDocument/codeLens for a file."""
+        uri = path_to_uri(Path(file_path).resolve())
+        result = self.transport.send_request(
+            "textDocument/codeLens", {"textDocument": {"uri": uri}}, timeout=timeout
+        )
+        return result if isinstance(result, list) else []
 
     def apply_workspace_edit(self, edit: dict[str, Any]) -> list[str]:
         """Apply a WorkspaceEdit, refusing any file outside the workspace root.

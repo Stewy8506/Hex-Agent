@@ -30,6 +30,7 @@ class LanguageServerSpec:
     root_markers: list[str] = field(default_factory=list)
     initialization_options: dict[str, Any] = field(default_factory=dict)
     priority: int = 100
+    install_hint: str = ""
 
     def resolve_binary(self) -> str | None:
         """Resolve executable binary path checking environment overrides then PATH."""
@@ -70,6 +71,7 @@ def _default_specs() -> list[LanguageServerSpec]:
         LanguageServerSpec(
             language_id="python",
             server_name="pyright",
+            install_hint="npm install -g pyright",
             binary_candidates=["pyright-langserver", "pyright"],
             default_args=["--stdio"],
             file_extensions=(".py", ".pyi"),
@@ -79,6 +81,7 @@ def _default_specs() -> list[LanguageServerSpec]:
         LanguageServerSpec(
             language_id="python",
             server_name="ruff",
+            install_hint="pip install ruff",
             binary_candidates=["ruff"],
             default_args=["server"],
             file_extensions=(".py", ".pyi"),
@@ -88,6 +91,7 @@ def _default_specs() -> list[LanguageServerSpec]:
         LanguageServerSpec(
             language_id="python",
             server_name="pylsp",
+            install_hint="pip install python-lsp-server",
             binary_candidates=["pylsp", "python-lsp-server"],
             default_args=[],
             file_extensions=(".py", ".pyi"),
@@ -98,6 +102,7 @@ def _default_specs() -> list[LanguageServerSpec]:
         LanguageServerSpec(
             language_id="typescript",
             server_name="typescript-language-server",
+            install_hint="npm install -g typescript-language-server typescript",
             binary_candidates=["typescript-language-server"],
             default_args=["--stdio"],
             file_extensions=(".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"),
@@ -107,6 +112,7 @@ def _default_specs() -> list[LanguageServerSpec]:
         LanguageServerSpec(
             language_id="typescript",
             server_name="vtsls",
+            install_hint="npm install -g @vtsls/language-server",
             binary_candidates=["vtsls"],
             default_args=["--stdio"],
             file_extensions=(".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"),
@@ -117,6 +123,7 @@ def _default_specs() -> list[LanguageServerSpec]:
         LanguageServerSpec(
             language_id="go",
             server_name="gopls",
+            install_hint="go install golang.org/x/tools/gopls@latest",
             binary_candidates=["gopls"],
             default_args=[],
             file_extensions=(".go",),
@@ -127,6 +134,7 @@ def _default_specs() -> list[LanguageServerSpec]:
         LanguageServerSpec(
             language_id="rust",
             server_name="rust-analyzer",
+            install_hint="rustup component add rust-analyzer",
             binary_candidates=["rust-analyzer"],
             default_args=[],
             file_extensions=(".rs",),
@@ -147,6 +155,7 @@ def _default_specs() -> list[LanguageServerSpec]:
         LanguageServerSpec(
             language_id="java",
             server_name="jdtls",
+            install_hint="brew install jdtls (macOS) or download from eclipse.org",
             binary_candidates=["jdtls"],
             default_args=[],
             file_extensions=(".java",),
@@ -181,6 +190,22 @@ class LanguageServerRegistry:
     def get_all_specs(self) -> list[LanguageServerSpec]:
         """Return list of all registered specifications."""
         return list(self._specs)
+
+    def status(self) -> list[dict[str, Any]]:
+        """Report each server's availability and install hint."""
+        report: list[dict[str, Any]] = []
+        for spec in self._specs:
+            binary = spec.resolve_binary()
+            report.append(
+                {
+                    "language": spec.language_id,
+                    "server": spec.server_name,
+                    "installed": binary is not None,
+                    "binary": binary or "",
+                    "installHint": spec.install_hint,
+                }
+            )
+        return report
 
     def get_specs_for_language(self, language_id: str) -> list[LanguageServerSpec]:
         """Return all specs configured for a specific language ID."""
