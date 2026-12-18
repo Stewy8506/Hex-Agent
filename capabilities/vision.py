@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import base64
 import html
+import ipaddress
 import logging
 import mimetypes
 import os
+import socket
 import struct
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -59,6 +62,77 @@ def get_image_metadata(data: bytes, ext: str) -> tuple[int, int] | None:
     return None
 
 
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_IMAGE_REDIRECTS = 3
+
+
+def _is_public_host(host: str) -> bool:
+    """True when every resolved address for *host* is globally routable (anti-SSRF)."""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror:
+        return False
+    addresses = {info[4][0] for info in infos}
+    if not addresses:
+        return False
+    for address in addresses:
+        try:
+            parsed = ipaddress.ip_address(address)
+        except ValueError:
+            return False
+        if not parsed.is_global:
+            return False
+    return True
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Surface redirects to the caller instead of following them blindly."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _fetch_remote_image(
+    url: str,
+    *,
+    max_bytes: int = MAX_IMAGE_BYTES,
+    timeout: float = 15.0,
+) -> tuple[bytes, str]:
+    """Fetch a remote image from a public host with bounded size and redirects.
+
+    Every hop is resolved and must be globally routable, the final response
+    must be an image, and the body is capped at *max_bytes*.
+    """
+    opener = urllib.request.build_opener(_NoRedirect)
+    current = url
+    for _ in range(MAX_IMAGE_REDIRECTS + 1):
+        parsed = urllib.parse.urlsplit(current)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError(f"Only http(s) image URLs are supported: {current}")
+        if not _is_public_host(parsed.hostname):
+            raise PermissionError(f"Refusing to fetch an image from a non-public host: {parsed.hostname}")
+        request = urllib.request.Request(current, headers={"User-Agent": "HEX-Agent/1.0 (Vision)"})
+        try:
+            response = opener.open(request, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            location = exc.headers.get("Location") if exc.headers else None
+            if exc.code in (301, 302, 303, 307, 308) and location:
+                current = urllib.parse.urljoin(current, location)
+                continue
+            raise
+        with response:
+            content_type = response.headers.get_content_type() or ""
+            if not content_type.startswith("image/"):
+                raise ValueError(
+                    f"Remote URL is not an image (content-type {content_type or 'unknown'})"
+                )
+            data = response.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise ValueError(f"Remote image exceeds {max_bytes} bytes")
+        return data, content_type
+    raise ValueError(f"Too many redirects fetching image: {url}")
+
+
 class VisionEngine:
     """Multimodal image inspection engine for HEX Agent."""
 
@@ -80,13 +154,7 @@ class VisionEngine:
 
         try:
             if target.startswith(("http://", "https://")):
-                req = urllib.request.Request(
-                    target,
-                    headers={"User-Agent": "HEX-Agent/1.0 (Vision)"},
-                )
-                with urllib.request.urlopen(req, timeout=15.0) as resp:
-                    data_bytes = resp.read()
-                    mime_type = resp.headers.get_content_type() or "image/png"
+                data_bytes, mime_type = _fetch_remote_image(target)
             else:
                 # Local file
                 img_path = Path(target)
