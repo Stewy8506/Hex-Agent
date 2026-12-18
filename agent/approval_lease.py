@@ -280,9 +280,33 @@ class ApprovalLeaseManager:
 
         return False
 
+    _CONTROL_OPERATORS = frozenset({";", ";;", "&&", "||", "|", "&", "|&"})
+
+    @classmethod
+    def _shell_segments(cls, command: str) -> list[str]:
+        """Split a command line into shell segments at control operators."""
+        try:
+            lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+            lexer.whitespace_split = True
+            tokens = list(lexer)
+        except ValueError:
+            return []
+        segments: list[str] = []
+        current: list[str] = []
+        for token in tokens:
+            if token in cls._CONTROL_OPERATORS:
+                if current:
+                    segments.append(" ".join(current))
+                    current = []
+                continue
+            current.append(token)
+        if current:
+            segments.append(" ".join(current))
+        return segments
+
     @staticmethod
-    def _match_command(prefix: str, command: str) -> bool:
-        """Check if command line matches prefix with boundary safety."""
+    def _match_segment(prefix: str, command: str) -> bool:
+        """Match one shell segment against a lease prefix."""
         clean_prefix = prefix.strip()
         clean_cmd = command.strip()
 
@@ -292,15 +316,14 @@ class ApprovalLeaseManager:
         # Exact match or word boundary prefix match (space, tab, or argument)
         if clean_cmd == clean_prefix:
             return True
+        # Substitutions and redirections need an exact match: a prefix lease
+        # cannot vouch for what they execute or where they write.
+        if any(marker in clean_cmd for marker in ("$(", "`", ">", "<")):
+            return False
         if clean_cmd.startswith(clean_prefix + " ") or clean_cmd.startswith(clean_prefix + "\t"):
             return True
 
-        # Check executable basename / token matching
-        try:
-            tokens = shlex.split(clean_cmd)
-        except Exception:
-            tokens = clean_cmd.split()
-
+        tokens = clean_cmd.split()
         if not tokens:
             return False
 
@@ -326,6 +349,22 @@ class ApprovalLeaseManager:
             return True
 
         return False
+
+    @classmethod
+    def _match_command(cls, prefix: str, command: str) -> bool:
+        """Check a lease prefix against every shell segment of *command*.
+
+        A lease for ``pytest`` must not authorize ``pytest && rm -rf x``: each
+        segment of a compound command has to match the lease on its own.
+        """
+        segments = cls._shell_segments(command)
+        if not segments:
+            return False
+        if any(marker in command for marker in ("$(", "`")):
+            # A substitution runs arbitrary nested commands: only an exact
+            # whole-line match can vouch for it.
+            return command.strip() == prefix.strip()
+        return all(cls._match_segment(prefix, segment) for segment in segments)
 
     @staticmethod
     def _match_path(allowed_paths: list[str], candidate_path: str) -> bool:

@@ -159,3 +159,27 @@ class TestBridgeScopeGrants(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestLeaseCommandMatching(unittest.TestCase):
+    """A lease never authorizes a different program through shell chaining."""
+
+    def test_plain_prefix_matches(self) -> None:
+        self.assertTrue(ApprovalLeaseManager._match_command("pytest", "pytest -q"))
+
+    def test_chained_commands_rejected(self) -> None:
+        for command in (
+            "pytest && rm -rf /tmp/x",
+            "pytest; rm -rf /tmp/x",
+            "pytest | sh",
+            "pytest || curl evil",
+        ):
+            self.assertFalse(ApprovalLeaseManager._match_command("pytest", command), command)
+
+    def test_substitution_and_redirection_rejected(self) -> None:
+        self.assertFalse(ApprovalLeaseManager._match_command("echo", "echo $(rm -rf /tmp/x)"))
+        self.assertFalse(ApprovalLeaseManager._match_command("echo", "echo `rm -rf /tmp/x`"))
+        self.assertFalse(ApprovalLeaseManager._match_command("echo", "echo hi > /etc/passwd"))
+
+    def test_every_segment_must_match(self) -> None:
+        self.assertTrue(ApprovalLeaseManager._match_command("pytest", "pytest -q && pytest -k unit"))
+        self.assertFalse(ApprovalLeaseManager._match_command("pytest", "pytest -q && npm test"))
