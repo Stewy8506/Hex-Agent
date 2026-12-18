@@ -26,6 +26,7 @@
 | [guides/SKILL_LIFECYCLE.md](guides/SKILL_LIFECYCLE.md) | Skill usage telemetry, curator lifecycle, backups/rollback, and the skills hub |
 | [guides/GATEWAYS.md](guides/GATEWAYS.md) | Gateway adapter contract, pairing, delivery ledger, and platform configuration |
 | [guides/REMOTE_ACCESS.md](guides/REMOTE_ACCESS.md) | Exposing the web control plane safely: tokens, sessions, tunnels, TLS and the threat model |
+| [reference/DESKTOP_CONTRACT.md](reference/DESKTOP_CONTRACT.md) | Transports, auth, ACP/HTTP surface and stability rules for desktop clients |
 | [reference/PLUGIN_API.md](reference/PLUGIN_API.md) | Plugin manifest v2, kinds and permissions, hook bus, isolation, catalog and boundary rules |
 | [reference/ACP_INTEGRATION.md](reference/ACP_INTEGRATION.md) | Stdio JSON-RPC integration, session/update contract, and editor/desktop configuration |
 | [reference/SUPPORTED_MODELS.md](reference/SUPPORTED_MODELS.md) | Provider catalog, curated model IDs, environment variables, credential pool, and keychain behavior |

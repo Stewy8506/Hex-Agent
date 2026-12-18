@@ -1,0 +1,26 @@
+{
+  "source": "Hermes desktop user guide (benchmarks/hermes-agent/website/docs/user-guide/desktop.md)",
+  "features": [
+    {"feature": "chat", "hermes": "Conversational agent workspace", "hexHome": "tui", "status": "parity", "evidence": {"type": "cli", "value": "chat"}},
+    {"feature": "status_bar", "hermes": "Model, context and connection status", "hexHome": "tui", "status": "parity", "evidence": {"type": "cli", "value": "tui"}},
+    {"feature": "fonts", "hermes": "Font rendering controls", "hexHome": "not-applicable", "status": "not-applicable", "reason": "HEX renders in the user's terminal or browser; it does not own font rendering."},
+    {"feature": "repository_discovery", "hermes": "Find and switch repositories", "hexHome": "cli", "status": "parity", "evidence": {"type": "acp", "value": "project/list"}},
+    {"feature": "model_choice", "hermes": "Pick provider and model per thread", "hexHome": "web", "status": "parity", "evidence": {"type": "http", "value": "/v1/models"}},
+    {"feature": "subagent_models", "hermes": "Per-subagent model and limit settings", "hexHome": "cli", "status": "partial", "reason": "Subagents are inspectable (session/subagents) but there is no per-subagent model picker UI.", "evidence": {"type": "acp", "value": "session/subagents"}},
+    {"feature": "file_browser", "hermes": "Workspace file tree", "hexHome": "acp", "status": "partial", "reason": "Editors provide the file tree over ACP; the web dashboard has artifacts but no file tree.", "evidence": {"type": "reason"}},
+    {"feature": "artifacts", "hermes": "Inspect produced artifacts", "hexHome": "web", "status": "parity", "evidence": {"type": "http", "value": "/v1/tasks/{task_id}/artifacts"}},
+    {"feature": "windows_tabs_panes", "hermes": "Multiple windows, tabs and panes", "hexHome": "not-applicable", "status": "not-applicable", "reason": "Terminal multiplexing is the terminal's job; the web app is a single page."},
+    {"feature": "interface_mode", "hermes": "Chat vs code interface modes", "hexHome": "tui", "status": "parity", "evidence": {"type": "acp", "value": "session/new"}},
+    {"feature": "minimize_to_tray", "hermes": "Run in the system tray", "hexHome": "not-applicable", "status": "not-applicable", "reason": "A terminal/CLI product has no tray; use tmux or the terminal's own detach."},
+    {"feature": "terminal", "hermes": "Integrated terminal", "hexHome": "web", "status": "partial", "reason": "Background process output is readable (redacted) but there is no interactive terminal in the web app.", "evidence": {"type": "http", "value": "/v1/processes"}},
+    {"feature": "live_subagents", "hermes": "Watch running subagents", "hexHome": "acp", "status": "partial", "reason": "Subagent snapshots are exposed over ACP/CLI; there is no live web panel.", "evidence": {"type": "acp", "value": "session/subagents"}},
+    {"feature": "git_review_worktrees", "hermes": "Review diffs and manage worktrees", "hexHome": "web", "status": "partial", "reason": "Diff review is shipped; per-thread git worktrees are not (tracked in the audit).", "evidence": {"type": "http", "value": "/v1/tasks/{task_id}/diff"}},
+    {"feature": "memory_graph", "hermes": "Visualize the memory graph", "hexHome": "cli", "status": "partial", "reason": "Memory is queryable and Graphify builds the graph, but there is no graph visualization surface.", "evidence": {"type": "cli", "value": "memory"}},
+    {"feature": "quick_entry", "hermes": "Global quick-entry hotkey", "hexHome": "not-applicable", "status": "not-applicable", "reason": "No global hotkey in a terminal-first product; the shell prompt is the entry point."},
+    {"feature": "voice", "hermes": "Voice input and output", "hexHome": "cli", "status": "parity", "evidence": {"type": "cli", "value": "voice"}},
+    {"feature": "hud_mode", "hermes": "Always-on-top HUD", "hexHome": "not-applicable", "status": "not-applicable", "reason": "No windowing surface to pin."},
+    {"feature": "phone_access", "hermes": "Use the workspace from a phone browser", "hexHome": "web", "status": "parity", "evidence": {"type": "http", "value": "/"}},
+    {"feature": "multi_gateway_switching", "hermes": "Reach several gateways from one webapp", "hexHome": "web", "status": "partial", "reason": "One HEX server serves one control plane; switching between several is not shipped.", "evidence": {"type": "http", "value": "/v1/workers"}},
+    {"feature": "terminal_in_webapp", "hermes": "Terminal inside the web workspace", "hexHome": "web", "status": "partial", "reason": "Process output is viewable; the terminal is not interactive in the browser.", "evidence": {"type": "http", "value": "/v1/processes"}}
+  ]
+}
