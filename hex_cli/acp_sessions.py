@@ -179,6 +179,10 @@ class ACPSessionsMixin:
         standard = is_standard_initialize(params)
         if standard:
             self._standard_acp = True
+            client_capabilities = params.get("clientCapabilities")
+            self._acp_client_capabilities = (
+                dict(client_capabilities) if isinstance(client_capabilities, dict) else {}
+            )
         result = {
             "protocolVersion": "2024-11-05",
             "protocolDialect": "hex-private-acp/1",

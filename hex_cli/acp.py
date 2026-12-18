@@ -58,7 +58,7 @@ from harness_core.client.acp_history import (
     build_conversation_history,
 )
 from harness_core.client.acp_sessions import ACPSessionsMixin
-from harness_core.client.acp_standard import standard_update
+from harness_core.client.acp_standard import ACPStandardClientMixin, standard_update
 
 from harness_core.extensions.errors import ExtensionRevisionConflict
 from harness_core.i18n import t as _i18n_t
@@ -134,7 +134,7 @@ _VALUE_TYPE_ERROR_METHODS = frozenset({
 })
 
 
-class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSessionsMixin):
+class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSessionsMixin, ACPStandardClientMixin):
     """HEX private ACP-style JSON-RPC 2.0 stdio server (not certified standard ACP)."""
 
     def __init__(
@@ -174,6 +174,10 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
         self._model_catalog_cache_ttl: float = 60.0
         self._model_catalog_lock = threading.Lock()
         self._standard_acp = False
+        self._acp_client_capabilities: dict[str, Any] = {}
+        self._client_pending: dict[str, tuple[threading.Event, dict[str, Any]]] = {}
+        self._client_pending_lock = threading.Lock()
+        self._client_request_seq = 0
 
 
     def _emit(self, obj: dict[str, Any]) -> None:
@@ -514,6 +518,54 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
                 "error": {"code": err_code, "message": str(exc)},
             }
 
+    def _resolve_client_response(self, message: dict[str, Any]) -> bool:
+        """Resolve a pending server->client request; True when it was one."""
+        request_id = message.get("id")
+        with self._client_pending_lock:
+            entry = self._client_pending.pop(request_id, None)
+        if entry is None:
+            return False
+        event, box = entry
+        if message.get("error") is not None:
+            box["error"] = message["error"]
+        else:
+            box["result"] = message.get("result")
+        event.set()
+        return True
+
+    def client_request(
+        self,
+        method: str,
+        params: dict[str, Any],
+        timeout: float = 30.0,
+    ) -> dict[str, Any]:
+        """Send a request to the ACP client and wait for its response.
+
+        The pending entry is registered *before* the request is written so a
+        fast client can never answer before the waiter exists.
+        """
+        from harness_core.client.acp_standard import ACPClientError, ACPClientTimeout
+
+        with self._client_pending_lock:
+            self._client_request_seq += 1
+            request_id = f"hex-srv-{self._client_request_seq}"
+            event = threading.Event()
+            box: dict[str, Any] = {}
+            self._client_pending[request_id] = (event, box)
+        try:
+            self._emit(
+                {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
+            )
+            if not event.wait(timeout=timeout):
+                raise ACPClientTimeout(f"client did not answer {method!r} within {timeout}s")
+        finally:
+            with self._client_pending_lock:
+                self._client_pending.pop(request_id, None)
+        if "error" in box:
+            raise ACPClientError(f"client error for {method!r}: {box['error']}")
+        result = box.get("result")
+        return result if isinstance(result, dict) else {}
+
     def _shutdown_orderly(self, reason: str = "eof", join_timeout: float = 5.0) -> dict[str, Any]:
         """B49: orderly shutdown on EOF/interrupt instead of abandoning workers.
 
@@ -632,6 +684,10 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
                     worker = threading.Thread(target=_respond_async, args=(req,), daemon=True)
                     self._turn_threads.append(worker)
                     worker.start()
+                elif "method" not in req and self._resolve_client_response(req):
+                    # A response to a server-initiated request (fs/*, terminal/*,
+                    # permission): resolved, never answered.
+                    continue
                 else:
                     resp = self.handle_request(req)
                     # JSON-RPC notifications (no id) must not receive a response.
@@ -655,6 +711,15 @@ class ACPServer(ACPCloudTeamsMixin, ACPConfigToolsMixin, ACPCommandsMixin, ACPSe
                     "error": {"code": -32700, "message": f"Parse error: {exc}"},
                 }
                 self._emit(err_resp)
+
+        # A dead client must fail any server->client request still waiting
+        # instead of hanging the worker thread forever.
+        with self._client_pending_lock:
+            pending = list(self._client_pending.values())
+            self._client_pending.clear()
+        for event, box in pending:
+            box["error"] = {"code": -32000, "message": "client disconnected"}
+            event.set()
 
         # B49: EOF or interrupt — quiesce workers, cancel/roll back in-flight
         # turns, withdraw approvals, and clean leases before exiting.
