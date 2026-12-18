@@ -191,3 +191,22 @@ F11 platform/docs runs alongside; F12 last.
   areas is. F12 defines that as coverage ratchets plus E2E per surface.
 - Hermes itself moves; parity is measured against the pinned snapshot plus the documented
   surface, not an endless chase.
+
+## Open decisions (blocking final parity)
+
+The matrix above has five partial rows. Four of them need resources only the
+operator can provide; one (test depth) is a permanent ratchet.
+
+| Row | Decision needed |
+| :--- | :--- |
+| Desktop surface | provide the sibling GPUI checkout, or descope |
+| Workspace tools (renders/SnapShots) | same desktop checkout, or descope |
+| Terminal backends | vendor cloud accounts/CLIs (Modal/Daytona/Vercel), or descope |
+| Browser automation (profiles/recordings/cloud) | real Chrome + UI work + paid browser providers, or descope |
+
+Options: (1) provide the infrastructure and the rows are implemented;
+(2) descope them permanently (matrix rows become `deferred` with this rationale
+and the audit grade is restated); (3) keep ratcheting only test depth
+(currently 79% line coverage, floor 77).
+
+Until one is chosen, the final audit's honest verdict stands: HEX B+, Hermes A−.
