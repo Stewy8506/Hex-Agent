@@ -154,6 +154,23 @@ F1 correctness ─┬─> F2 ACP ─> F8 MCP/skills/memory
 F11 platform/docs runs alongside; F12 last.
 ```
 
+## Phase log
+
+| Phase | Status | Commits | Notes |
+| :--- | :--- | :--- | :--- |
+| F1 Correctness & security | done | `3970eb6` `7b88295` `8485904` `a8bf111` `cb847cb` `1c6e64f` `a32e4c2` | All seven slices; PostgreSQL CI lane added (locally unverifiable: no server) |
+| F2 ACP conformance | pending | | |
+| F3 Provider ecosystem | pending | | |
+| F4 Plugin ecosystem | pending | | |
+| F5 Messaging matrix | pending | | |
+| F6 Web control plane 2.0 | pending | | |
+| F7 Desktop surface | pending | | |
+| F8 MCP/skills/memory depth | pending | | |
+| F9 Backends & workspace | pending | | |
+| F10 Workflows | pending | | |
+| F11 Platform/i18n/docs | pending | | |
+| F12 Depth & final parity audit | pending | | |
+
 ## Definition of done
 
 - Every matrix row ● with evidence.
