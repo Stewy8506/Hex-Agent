@@ -651,6 +651,73 @@ class SSHSandbox:
         )
 
 
+class RemoteCliSandbox:
+    """Execute commands through a user-configured cloud sandbox launcher.
+
+    Vendor CLIs (Modal, Daytona, Vercel, ...) differ per account and version, so
+    the launcher prefix is configuration (``HEX_CLOUD_SANDBOX_CMD``), e.g.
+    ``daytona exec <workspace> --``. The sandbox contract (argv quoting, timeout,
+    process-group kill, allowed root) stays ours.
+    """
+
+    backend_name = "remote_cli"
+
+    def __init__(
+        self,
+        launcher: list[str] | str,
+        *,
+        allowed_root: Path | str | None = None,
+    ) -> None:
+        if isinstance(launcher, str):
+            launcher = shlex.split(launcher)
+        if not launcher:
+            raise ValueError("launcher argv is required")
+        self.launcher = [str(part) for part in launcher]
+        self.allowed_root = Path(allowed_root).resolve() if allowed_root else None
+
+    @classmethod
+    def from_env(cls, allowed_root: Path | str | None = None) -> RemoteCliSandbox:
+        raw = os.environ.get("HEX_CLOUD_SANDBOX_CMD", "").strip()
+        if not raw:
+            raise ValueError("HEX_CLOUD_SANDBOX_CMD is not set")
+        return cls(raw, allowed_root=allowed_root)
+
+    @classmethod
+    def is_available(cls) -> bool:
+        raw = os.environ.get("HEX_CLOUD_SANDBOX_CMD", "").strip()
+        return bool(raw) and shutil.which(shlex.split(raw)[0]) is not None
+
+    def build_argv(self, cmd: list[str], cwd: Path | str) -> list[str]:
+        """Launcher prefix plus the command, with the workspace containment check."""
+        workspace = Path(cwd).resolve()
+        if self.allowed_root is not None and not workspace.is_relative_to(self.allowed_root):
+            raise PermissionError(f"cwd outside the allowed root: {workspace}")
+        return [*self.launcher, *[str(part) for part in cmd]]
+
+    def execute(
+        self,
+        cmd: list[str],
+        cwd: Path | str,
+        env: dict[str, str] | None = None,
+        timeout: float = 30.0,
+    ) -> SandboxResult:
+        """Run the launcher with process-group timeout semantics."""
+        if not cmd:
+            raise ValueError("cmd must not be empty")
+        argv = self.build_argv(cmd, cwd)
+        local_cwd = Path(cwd)
+        if not local_cwd.is_dir():
+            local_cwd = Path.cwd()
+        return _run_confined_subprocess(
+            argv,
+            local_cwd,
+            sanitize_environment(env),
+            timeout,
+            backend_name=self.backend_name,
+            confined=True,
+        )
+
+
 def prepare_background_command(
     command: str,
     cwd: Path | str,
@@ -697,6 +764,10 @@ def get_default_sandbox(
     if (backend == "ssh" or ssh_host) and SSHSandbox.is_available():
         logger.info("Selected SSHSandbox for remote execution on %s", ssh_host or "<HEX_SSH_HOST>")
         return SSHSandbox.from_env(allowed_root=workspace_dir)
+
+    if backend in ("remote", "cloud") and RemoteCliSandbox.is_available():
+        logger.info("Selected RemoteCliSandbox (cloud sandbox launcher)")
+        return RemoteCliSandbox.from_env(allowed_root=workspace_dir)
 
     if BubblewrapSandbox.is_available():
         logger.info("Selected BubblewrapSandbox for container isolation")
