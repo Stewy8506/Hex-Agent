@@ -67,6 +67,9 @@ outage; `prune(days)` clears old finished rows. The ledger survives restarts.
 | A2A | `A2A_BASE_URL`, `A2A_RPC_URL`, `A2A_CONTEXT_ID` | Agent-to-Agent JSON-RPC (SendMessage) |
 | BlueBubbles | `BLUEBUBBLES_SERVER_URL`, `BLUEBUBBLES_PASSWORD`, `BLUEBUBBLES_CHAT_GUID` | iMessage server REST + webhooks |
 | SimpleX | `SIMPLEX_WS_URL` | simplex-chat daemon (WebSocket JSON commands/events) |
+| Buzz | `BUZZ_CLI_PATH`, `BUZZ_PRIVATE_KEY` | buzz CLI transport (argv, no shell) |
+| Raft | `RAFT_CLI_PATH`, `RAFT_BRIDGE_TOKEN` | bridge webhook ingress, raft CLI delivery |
+| WhatsApp | `WHATSAPP_BRIDGE_URL`, `WHATSAPP_BRIDGE_TOKEN` | whatsmeow bridge REST (`/send`) |
 
 `GatewayManager(..., slack_gateway=..., email_gateway=...)` supervises the SDK
 adapters alongside Telegram/Discord (`poll_once`, background polling thread,

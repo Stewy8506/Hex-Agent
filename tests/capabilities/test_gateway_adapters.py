@@ -10,7 +10,12 @@ from harness_core.capabilities.gateways.irc_bot import IRCBotGateway, IRCConfig,
 from harness_core.capabilities.gateways.matrix_bot import MatrixBotGateway, MatrixConfig
 from harness_core.capabilities.gateways.mattermost_bot import MattermostBotGateway, MattermostConfig
 from harness_core.capabilities.gateways.ntfy_bot import NtfyBotGateway, NtfyConfig
-from harness_core.capabilities.gateways.sdk import DeliveryLedger, GatewayAdapter, PairingStore
+from harness_core.capabilities.gateways.sdk import (
+    DeliveryLedger,
+    GatewayAdapter,
+    OutgoingMessage,
+    PairingStore,
+)
 from harness_core.capabilities.gateways.signal_bot import SignalBotGateway, SignalConfig
 from harness_core.capabilities.gateways.whatsapp_cloud_bot import (
     WhatsAppCloudBotGateway,
@@ -559,3 +564,86 @@ class TestBatchB6Adapters(unittest.TestCase):
 
 
 ADAPTER_MODULES.extend(["a2a_bot", "bluebubbles_bot", "simplex_bot"])
+
+
+class FakeWhatsAppBridgeTransport:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
+
+    def send_text(self, chat_id: str, text: str) -> dict:
+        self.sent.append((chat_id, text))
+        return {"messageId": "wa-1"}
+
+
+class FakeBuzzTransport:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, str]] = []
+
+    def send_message(self, channel_id: str, text: str, reply_to: str = "") -> str:
+        self.sent.append((channel_id, text, reply_to))
+        return "buzz-1"
+
+
+class FakeRaftTransport:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, str]] = []
+
+    def deliver(self, chat_id: str, text: str, reply_to: str = "") -> str:
+        self.sent.append((chat_id, text, reply_to))
+        return "raft-1"
+
+
+class TestRemainingB6Adapters(unittest.TestCase):
+    def _tmp(self):
+        import tempfile
+
+        return tempfile.TemporaryDirectory()
+
+    def test_whatsapp(self) -> None:
+        from harness_core.capabilities.gateways.whatsapp_bot import WhatsAppBotGateway
+
+        transport = FakeWhatsAppBridgeTransport()
+        with self._tmp() as tmp:
+            adapter = WhatsAppBotGateway(transport, pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            payload = {"data": {"chatId": "123@s.whatsapp.net", "body": "hi", "messageId": "m1"}}
+            received: list = []
+            adapter.on_message = received.append
+            adapter.pairing.pair("whatsapp", "123@s.whatsapp.net")
+            self.assertEqual(adapter.dispatch_event(payload), 1)
+            self.assertEqual(adapter.send(received[0]), "wa-1")
+            self.assertEqual(transport.sent, [("123@s.whatsapp.net", "hi")])
+
+    def test_buzz(self) -> None:
+        from harness_core.capabilities.gateways.buzz_bot import BuzzBotGateway
+
+        transport = FakeBuzzTransport()
+        with self._tmp() as tmp:
+            adapter = BuzzBotGateway(transport, pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            payload = {"author": "npub1", "content": "hi", "channel_id": "chan-1", "event_id": "e1"}
+            received: list = []
+            adapter.on_message = received.append
+            adapter.pairing.pair("buzz", "npub1")
+            self.assertEqual(adapter.dispatch_event(payload), 1)
+            self.assertEqual(
+                adapter.send(OutgoingMessage(platform="buzz", chat_id="chan-1", text="hi")), "buzz-1"
+            )
+            self.assertEqual(transport.sent, [("chan-1", "hi", "")])
+
+    def test_raft(self) -> None:
+        from harness_core.capabilities.gateways.raft_bot import RaftBotGateway
+
+        transport = FakeRaftTransport()
+        with self._tmp() as tmp:
+            adapter = RaftBotGateway(transport, pairing=_pairing(Path(tmp)), ledger=_ledger(Path(tmp)))
+            payload = {"sender": "u1", "content": "hi", "chat_id": "c1", "message_id": "m1"}
+            received: list = []
+            adapter.on_message = received.append
+            adapter.pairing.pair("raft", "u1")
+            self.assertEqual(adapter.dispatch_event(payload), 1)
+            self.assertEqual(
+                adapter.send(OutgoingMessage(platform="raft", chat_id="c1", text="hi")), "raft-1"
+            )
+            self.assertEqual(transport.sent, [("c1", "hi", "")])
+
+
+ADAPTER_MODULES.extend(["whatsapp_bot", "buzz_bot", "raft_bot"])
