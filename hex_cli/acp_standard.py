@@ -184,4 +184,22 @@ def standard_update(params: dict[str, Any]) -> dict[str, Any] | None:
             "sessionUpdate": "current_mode_update",
             "currentModeId": str(params.get("mode") or "agent"),
         }
+    if update_type == "plan":
+        plan = params.get("plan") if isinstance(params.get("plan"), dict) else {}
+        markdown = str(plan.get("markdown") or "")
+        entries: list[dict[str, str]] = []
+        for line in markdown.splitlines():
+            stripped = line.strip()
+            if not stripped.startswith(("- ", "* ")):
+                continue
+            content = stripped[2:].strip()
+            status = "pending"
+            lowered = content.lower()
+            if lowered.startswith("[x]"):
+                status, content = "completed", content[3:].strip()
+            elif lowered.startswith("[ ]") or lowered.startswith("[~]"):
+                status, content = "in_progress", content[3:].strip()
+            if content:
+                entries.append({"content": content, "priority": "medium", "status": status})
+        return {"sessionUpdate": "plan", "entries": entries} if entries else None
     return None

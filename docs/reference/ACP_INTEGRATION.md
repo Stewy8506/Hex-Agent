@@ -120,3 +120,29 @@ hex acp
 - Provider credential and vault responses contain provider IDs, endpoints, and transfer metadata only—never secret values. The backend, telemetry, logs, and support bundles also never receive provider-key values.
 
 The server method inventory is authoritative in `hex_cli/acp.py`; the typed Rust convenience surface is documented in [`crates/hex-protocol/README.md`](../../crates/hex-protocol/README.md). Python exposes some sync, signaling, telemetry, support, and notification RPCs that do not yet have named `AcpClient` convenience methods; generic `send_request` remains available for those methods.
+
+## Standard ACP Compatibility Mode
+
+HEX's native dialect (`hex-private-acp/1`) is the default. A client that sends
+the standard initialize parameters (an integer `protocolVersion` plus
+`clientCapabilities`, instead of `hexContractVersion`) switches the server into
+standard mode:
+
+- `initialize` returns the standard fields (`protocolVersion: 1`,
+  `agentCapabilities`, `agentInfo`, `authMethods`) alongside HEX's extras.
+- `clientCapabilities` are recorded; when `fs.readTextFile`, `fs.writeTextFile`
+  or `terminal` are advertised, the server can call the client's
+  `fs/read_text_file`, `fs/write_text_file` and
+  `terminal/create|output|wait_for_exit|kill|release` methods through
+  server→client JSON-RPC requests.
+- Approvals are sent as `session/request_permission` with `allow_once`,
+  `allow_always` and `reject_once` options; the selection maps onto the same
+  approval/lease logic as HEX's private approval flow.
+- Every `session/update` carries a standard `update` object
+  (`agent_message_chunk`, `agent_thought_chunk`, `tool_call`,
+  `tool_call_update`, `current_mode_update`, `plan`) while HEX's private fields
+  remain intact.
+- `session/load` accepts the standard `cwd` and `mcpServers` parameters, and
+  `session/cancel` is accepted as a notification (no response).
+
+Golden transcripts in `tests/fixtures/acp_standard/` pin the wire shapes.

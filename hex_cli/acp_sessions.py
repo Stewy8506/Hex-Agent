@@ -385,7 +385,13 @@ class ACPSessionsMixin:
         if ("sessionId" in params) == ("taskId" in params):
             raise ValueError("Exactly one of sessionId or taskId is required")
         identifier = "taskId" if "taskId" in params else "sessionId"
-        self._validate_history_params(params, {"sessionId", "taskId", "paged"}, identifier=identifier)
+        allowed = {"sessionId", "taskId", "paged"}
+        if getattr(self, "_standard_acp", False):
+            # Standard ACP sends the workspace and MCP config with a load; the
+            # workspace is already resolved by the server, so they are accepted
+            # and ignored rather than rejected.
+            allowed |= {"cwd", "mcpServers"}
+        self._validate_history_params(params, allowed, identifier=identifier)
         paged = params.get("paged", False)
         if type(paged) is not bool:
             raise ValueError("paged must be a boolean")
