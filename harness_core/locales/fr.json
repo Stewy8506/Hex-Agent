@@ -1,0 +1,6 @@
+{
+  "acp.method_not_found": "Méthode introuvable : {method}",
+  "web.unauthorized": "Non autorisé",
+  "gateway.unpaired_sender": "Message {platform} ignoré : expéditeur {sender} non appairé",
+  "gateway.no_pairing_store": "L'adaptateur {platform} n'a pas de magasin d'appairage ; expéditeur {sender} refusé"
+}

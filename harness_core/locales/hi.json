@@ -1,0 +1,6 @@
+{
+  "acp.method_not_found": "विधि नहीं मिली: {method}",
+  "web.unauthorized": "अनधिकृत",
+  "gateway.unpaired_sender": "{platform} संदेश अनपेयर्ड प्रेषक {sender} से छोड़ा गया",
+  "gateway.no_pairing_store": "{platform} एडाप्टर में पेयरिंग स्टोर नहीं है; प्रेषक {sender} अस्वीकृत"
+}

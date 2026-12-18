@@ -1,0 +1,6 @@
+{
+  "acp.method_not_found": "Methode nicht gefunden: {method}",
+  "web.unauthorized": "Nicht autorisiert",
+  "gateway.unpaired_sender": "{platform}-Nachricht von nicht gekoppeltem Absender {sender} verworfen",
+  "gateway.no_pairing_store": "Der {platform}-Adapter hat keinen Kopplungsspeicher; Absender {sender} wird abgelehnt"
+}

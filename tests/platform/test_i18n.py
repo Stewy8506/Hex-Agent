@@ -24,7 +24,7 @@ def test_resolve_locale_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
     assert i18n.resolve_locale() == "es"
     monkeypatch.setenv("HEX_LANG", "en")
     assert i18n.resolve_locale() == "en"
-    assert i18n.resolve_locale("fr") == "en"  # unsupported falls back
+    assert i18n.resolve_locale("zz") == "en"  # unsupported falls back
 
 
 def test_translation_and_fallback() -> None:
@@ -40,10 +40,40 @@ def test_interpolation_and_bad_params() -> None:
     assert i18n.t("acp.method_not_found") == "Method not found: {method}"
 
 
-def test_catalog_completeness() -> None:
+def test_every_catalog_is_complete() -> None:
     en = json.loads((i18n.LOCALES_DIR / "en.json").read_text(encoding="utf-8"))
-    es = json.loads((i18n.LOCALES_DIR / "es.json").read_text(encoding="utf-8"))
-    assert set(en) <= set(es)
+    for path in sorted(i18n.LOCALES_DIR.glob("*.json")):
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        missing = sorted(set(en) - set(catalog))
+        assert not missing, f"{path.name} is missing {missing}"
+
+
+def test_more_than_two_locales_ship() -> None:
+    assert {"en", "es", "fr", "de", "hi"} <= set(i18n.available_locales())
+
+
+def test_extraction_check_passes_on_repository() -> None:
+    from scripts.extract_i18n import main
+
+    assert main(["--check"]) == 0
+
+
+def test_extraction_detects_missing_key(tmp_path, monkeypatch) -> None:
+    from scripts import extract_i18n
+
+    source = tmp_path / "pkg"
+    source.mkdir()
+    (source / "module.py").write_text(
+        'from harness_core.i18n import t\n\nt("missing.key")\nt("present.key")\n',
+        encoding="utf-8",
+    )
+    catalog = tmp_path / "en.json"
+    catalog.write_text('{"present.key": "Present"}', encoding="utf-8")
+    monkeypatch.setattr(extract_i18n, "CATALOG", catalog)
+    monkeypatch.setattr(extract_i18n, "SCAN_DIRS", ("pkg",))
+    monkeypatch.setattr(extract_i18n, "ROOT", tmp_path)
+    assert extract_i18n.main(["--check"]) == 1
+    assert extract_i18n.main([]) == 0
 
 
 def test_missing_key_falls_back_to_english(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
