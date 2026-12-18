@@ -68,10 +68,18 @@ class TestProviderRegistry(unittest.TestCase):
             self.assertEqual(p.id, p.id.lower().strip())
             self.assertIn(p.category, valid_categories, f"Invalid category {p.category} for {p.id}")
             self.assertIn(p.transport, valid_transports, f"Invalid transport {p.transport} for {p.id}")
-            if p.transport != "local":
+            if p.transport != "local" and p.default_base_url:
                 self.assertTrue(p.default_base_url.startswith(("http://", "https://")), f"Invalid default_base_url for {p.id}")
-            self.assertTrue(p.default_model, f"default_model must not be empty for {p.id}")
-            self.assertGreater(len(p.curated_models), 0, f"curated_models must not be empty for {p.id}")
+            if p.transport != "local" and not p.default_base_url:
+                # Env-only (or external-OAuth) providers have no static endpoint.
+                self.assertTrue(
+                    p.base_url_env_var or not p.requires_api_key,
+                    f"{p.id} has no base URL and no env override",
+                )
+            # Providers without a static catalog are live-first (discovered from
+            # the endpoint); when a default model is declared it must be listed.
+            if p.default_model:
+                self.assertGreater(len(p.curated_models), 0, f"curated_models must not be empty for {p.id}")
 
             if p.requires_api_key:
                 self.assertGreater(len(p.env_vars), 0, f"env_vars must not be empty for {p.id}")
