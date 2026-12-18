@@ -14,7 +14,7 @@ import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from harness_core.cognition.skillspector import parse_skill_frontmatter
 
@@ -278,6 +278,109 @@ class SkillCurator:
             if self.usage:
                 self.usage.mark_archived(skill_id, False)
         self._save_state()
+
+    MAX_CONSOLIDATION_SOURCE_CHARS = 20_000
+
+    def _deterministic_merge(self, keeper_text: str, duplicates: list[tuple[str, str]]) -> str:
+        """Merge without a model: keeper plus one section per duplicate body."""
+        sections = [keeper_text.rstrip(), ""]
+        for name, text in duplicates:
+            body = text.split("---", 2)[-1].strip() if text.startswith("---") else text.strip()
+            sections.append(f"## Consolidated from {name}\n\n{body[: self.MAX_CONSOLIDATION_SOURCE_CHARS // 4]}")
+        return "\n".join(sections) + "\n"
+
+    def _consolidation_prompt(self, keeper_id: str, keeper_text: str, duplicates: list[tuple[str, str]]) -> str:
+        parts = [
+            "You are consolidating duplicate HEX skills into one SKILL.md.",
+            "Rules: keep YAML frontmatter (name, one-sentence description <= 60 characters, trigger,",
+            "verify hooks); merge procedures, remove repetition, keep every verify: check.",
+            "Return ONLY the merged SKILL.md content.",
+            f"\n# Keeper: {keeper_id}\n{keeper_text[: self.MAX_CONSOLIDATION_SOURCE_CHARS]}",
+        ]
+        for name, text in duplicates:
+            parts.append(f"\n# Duplicate: {name}\n{text[: self.MAX_CONSOLIDATION_SOURCE_CHARS // 4]}")
+        return "\n".join(parts)
+
+    def _validate_consolidated(self, text: Any) -> str:
+        """Enforce the authoring invariants and the SkillSpector gate on merged text."""
+        import tempfile
+
+        from harness_core.cognition.skillspector import SkillSpectorScanner
+        from harness_core.skills.compiler import normalize_skill_description, normalize_skill_name
+
+        if not isinstance(text, str) or not text.strip().startswith("---"):
+            raise ValueError("consolidated skill must start with YAML frontmatter")
+        frontmatter, _body = parse_skill_frontmatter(text)
+        name = normalize_skill_name(str(frontmatter.get("name") or ""))
+        description = normalize_skill_description(str(frontmatter.get("description") or ""), name)
+        if not name or not description:
+            raise ValueError("consolidated skill needs a valid name and description")
+        with tempfile.TemporaryDirectory(prefix="hex-consolidate-") as staging:
+            (Path(staging) / "SKILL.md").write_text(text, encoding="utf-8")
+            report = SkillSpectorScanner(None).scan_bundle(Path(staging))
+        if report.gate_decision != "ALLOW":
+            raise ValueError(f"consolidated skill failed the SkillSpector gate: {report.gate_decision}")
+        return text
+
+    def consolidate(
+        self,
+        keeper_id: str,
+        duplicate_ids: list[str],
+        *,
+        model_caller: Callable[[str], str] | None = None,
+        reason: str = "consolidate",
+    ) -> dict[str, Any]:
+        """Merge duplicates into one keeper and archive them with a pointer.
+
+        A model caller (optional) produces the merged SKILL.md, which must pass
+        the authoring invariants and the SkillSpector gate before any write.
+        Backups run first; duplicates are archived, never deleted.
+        """
+        keeper_dir = self.skills_root / keeper_id
+        keeper_md = keeper_dir / "SKILL.md"
+        if not keeper_md.is_file():
+            raise FileNotFoundError(f"keeper skill not found: {keeper_md}")
+        duplicate_dirs: list[Path] = []
+        for duplicate_id in duplicate_ids:
+            if duplicate_id == keeper_id:
+                continue
+            path = self.skills_root / duplicate_id
+            if not (path / "SKILL.md").is_file():
+                raise FileNotFoundError(f"duplicate skill not found: {path}")
+            duplicate_dirs.append(path)
+        if not duplicate_dirs:
+            raise ValueError("no duplicates to consolidate")
+
+        keeper_text = keeper_md.read_text(encoding="utf-8")
+        duplicate_texts = [
+            (path.name, (path / "SKILL.md").read_text(encoding="utf-8")) for path in duplicate_dirs
+        ]
+        if model_caller is not None:
+            merged = self._validate_consolidated(
+                model_caller(self._consolidation_prompt(keeper_id, keeper_text, duplicate_texts))
+            )
+        else:
+            merged = self._deterministic_merge(keeper_text, duplicate_texts)
+
+        backup_id = None
+        if self.backup_manager is not None:
+            backup_id = self.backup_manager.snapshot([keeper_dir, *duplicate_dirs], reason=reason)
+        temporary = keeper_md.with_suffix(".md.tmp")
+        temporary.write_text(merged, encoding="utf-8")
+        os.replace(temporary, keeper_md)
+
+        stamp = _now().isoformat()
+        archived: list[str] = []
+        for path in duplicate_dirs:
+            self._archive(path.name, stamp, superseded_by=keeper_id)
+            archived.append(path.name)
+        self._save_state()
+        return {
+            "keeper": keeper_id,
+            "archived": archived,
+            "backupId": backup_id,
+            "model": model_caller is not None,
+        }
 
     def _apply_one(self, action: CuratorAction) -> None:
         stamp = _now().isoformat()

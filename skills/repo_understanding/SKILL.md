@@ -1,7 +1,7 @@
 ---
 name: repo_understanding
-purpose: Inspect repository files and AST call graphs to summarize module architecture
-description: Inspect repository files and AST call graphs to summarize module architecture
+purpose: Inspect repo files and AST graphs to map architecture.
+description: Inspect repo files and AST graphs to map architecture.
 risk_class: R1
 allowed_tools: [list_files, read_file, query_graphify]
 trigger: repo_understanding

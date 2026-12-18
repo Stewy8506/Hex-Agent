@@ -1,0 +1,752 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "name": "airtable",
+      "description": "Airtable REST API via curl. Records CRUD, filters, upserts.",
+      "source": "skills/builtin/productivity/airtable",
+      "sha256": "6e67e00da8e51721d79c7cad5d2c0222c346921b556026b93cedf5c71626254f",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "apple-notes",
+      "description": "Manage Apple Notes via memo CLI: create, search, edit.",
+      "source": "skills/builtin/apple/apple-notes",
+      "sha256": "007494ae63dc74c4093115abb54a5ede925e6a8b7b51ca2a27d183733af7a514",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "apple-reminders",
+      "description": "Apple Reminders via remindctl: add, list, complete.",
+      "source": "skills/builtin/apple/apple-reminders",
+      "sha256": "d6db4cfee9da26a6019e8598130eb5777277ca4c66cdc330ec99701a0632a023",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "architecture-diagram",
+      "description": "Dark-themed SVG architecture/cloud/infra diagrams as HTML.",
+      "source": "skills/builtin/creative/architecture-diagram",
+      "sha256": "c321ac2f8c335afd10c91ac7ee249fab88b0fe104069bc772873e12a08056600",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "arxiv",
+      "description": "Search arXiv papers by keyword, author, category, or ID.",
+      "source": "skills/builtin/research/arxiv",
+      "sha256": "1d00ba9db1063a17da6ce02e6b186a78bc94ce00bd93497b2e5255fa8c6fca20",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "ascii-art",
+      "description": "ASCII art: pyfiglet, cowsay, boxes, image-to-ascii.",
+      "source": "skills/builtin/creative/ascii-art",
+      "sha256": "4006040202318afb47a397126c7fd6846965573a7fa0d6495eb37db3a2a8dc4a",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "ascii-video",
+      "description": "ASCII video: convert video/audio to colored ASCII MP4/GIF.",
+      "source": "skills/builtin/creative/ascii-video",
+      "sha256": "79d536ec40dd232c0f134623bf212c7bdcde8d202bd7354006c400b3aa55a5c8",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "baoyu-infographic",
+      "description": "Infographics: 21 layouts x 21 styles (\u4fe1\u606f\u56fe, \u53ef\u89c6\u5316).",
+      "source": "skills/builtin/creative/baoyu-infographic",
+      "sha256": "03a75b404af93215aa4e8ccca5639ddd547c6a6e7640bbd3e59517bd69ec132d",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "blogwatcher",
+      "description": "Monitor blogs and RSS/Atom feeds via blogwatcher-cli tool.",
+      "source": "skills/builtin/research/blogwatcher",
+      "sha256": "f4d2f25b6e7e4f5ede70d44408b6c6f6ad4822c87959f8f040bf8ccff6b0aa1f",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "claude-code",
+      "description": "Delegate coding to Claude Code CLI (features, PRs).",
+      "source": "skills/builtin/autonomous-ai-agents/claude-code",
+      "sha256": "07f9975b5b459e3fe6c66ecc9621da29b36a144e727ae7c66a760d0ee8076ae3",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "claude-design",
+      "description": "Design one-off HTML artifacts (landing, deck, prototype).",
+      "source": "skills/builtin/creative/claude-design",
+      "sha256": "3a0a0a3a515293e8e1db72970ce1148574b4de5ab0e380edde9551998646822f",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "codebase-inspection",
+      "description": "Inspect codebases w/ pygount: LOC, languages, ratios.",
+      "source": "skills/builtin/github/codebase-inspection",
+      "sha256": "f1a67b77c6d060c0f81bd204329d0f81935eb5e522166838415b926887a3e2a4",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "codex",
+      "description": "Delegate coding to OpenAI Codex CLI (features, PRs).",
+      "source": "skills/builtin/autonomous-ai-agents/codex",
+      "sha256": "1d11db2c1d27ea3f557517c01ab90dc345628e9e527a75cc6873574b039d0e00",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "comfyui",
+      "description": "Generate images, video, and audio via diffusion workflows.",
+      "source": "skills/builtin/creative/comfyui",
+      "sha256": "4d9d485ef32b6e11a86d5766c0405b9811cbc84ce545d659fd8713cfe7f9b6c2",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "competitor-news-monitor",
+      "description": "Watch named companies for material news; cited digests.",
+      "source": "skills/builtin/research/competitor-news-monitor",
+      "sha256": "e80651dbb79d41e88269cb5551df3169edf36ff3a08094315a58395c285dd60c",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "computer-use",
+      "description": "Drive the desktop in the background without stealing focus.",
+      "source": "skills/builtin/autonomous-ai-agents/computer-use",
+      "sha256": "2d12edc98a84360d3548823c5aa0cb69edf4f6ea9925597be7949ad58e408203",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "design-md",
+      "description": "Author/validate/export Google's DESIGN.md token spec files.",
+      "source": "skills/builtin/creative/design-md",
+      "sha256": "6d956de3c2eaee932dbb72536cea66ba2ae1491db5c44ce9e77b02a16c91f3bf",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "document-to-action-items",
+      "description": "Extract cited obligations, deadlines, tasks from documents.",
+      "source": "skills/builtin/productivity/document-to-action-items",
+      "sha256": "506940514b8b60beac92604b226e6133a4d45bc11f49fba6c952a92c75fd3449",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "docx",
+      "description": "Create, read, edit, template, and review Word .docx files.",
+      "source": "skills/builtin/productivity/docx",
+      "sha256": "5de2892d4109ff2165c086905b5e21961061da4a8bc1748bcb9ce09cd4441aa9",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "dogfood",
+      "description": "Exploratory QA of web apps: find bugs, evidence, reports.",
+      "source": "skills/builtin/software-development/dogfood",
+      "sha256": "6dd702f41755e4a9788dd5d666c609d236f3a6b8d1a8dbb9341b6e83a3528ed3",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "email-inbox-triage",
+      "description": "Triage an inbox: prioritize threads, draft replies safely.",
+      "source": "skills/builtin/email/email-inbox-triage",
+      "sha256": "57be6ab8cce216fb74cf0ba8d6ea8a4519bcd31a3762c6021caf2d618185d8fa",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "evaluating-llms-harness",
+      "description": "lm-eval-harness: benchmark LLMs (MMLU, GSM8K, etc.).",
+      "source": "skills/builtin/mlops/evaluation/evaluating-llms-harness",
+      "sha256": "a55504b9da260ff66111ab183e88b0feda1e6d4e3235fd85f53cd9aadefc37c0",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "excalidraw",
+      "description": "Hand-drawn Excalidraw JSON diagrams (arch, flow, seq).",
+      "source": "skills/builtin/creative/excalidraw",
+      "sha256": "82b09b5f106390574d62f8b2ab092cd744e51a9e78624ec64440dd728032eede",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "findmy",
+      "description": "Track Apple devices/AirTags via FindMy.app on macOS.",
+      "source": "skills/builtin/apple/findmy",
+      "sha256": "9862d6650ee039d4aaec4b6d1fd90a5d727cb160f5473ffd3a23fc339a10f90d",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "gif-search",
+      "description": "Search/download GIFs from Tenor via curl + jq.",
+      "source": "skills/builtin/media/gif-search",
+      "sha256": "d8541d869751ff7c15ae97aea254547d1e174e82b0341fe791910c2943ebf1c7",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "github-auth",
+      "description": "GitHub auth setup: HTTPS tokens, SSH keys, gh CLI login.",
+      "source": "skills/builtin/github/github-auth",
+      "sha256": "2f19366c0323a5c81a992da1fc73f38c15f225d85ad96ac67880c9430244a2aa",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "github-code-review",
+      "description": "Review PRs: diffs, inline comments via gh or REST.",
+      "source": "skills/builtin/github/github-code-review",
+      "sha256": "0d77bbcf3542748ad80a7533e48011d25b87391a69437c7edd76b3b00ba7caab",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "github-issue-to-pr",
+      "description": "Carry a GitHub issue to a verified PR with honest CI state.",
+      "source": "skills/builtin/github/github-issue-to-pr",
+      "sha256": "2c08e66fab9aa23384a9ee9f3e8ed9d7bb7fea5e689dec5b47318aa494401685",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "github-issues",
+      "description": "Create, triage, label, assign GitHub issues via gh or REST.",
+      "source": "skills/builtin/github/github-issues",
+      "sha256": "8edc30ac87fbbdb47b4613f64df89836bf434e47724523f0426381e92fcfb7d8",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "github-pr-workflow",
+      "description": "GitHub PR lifecycle: branch, commit, open, CI, merge.",
+      "source": "skills/builtin/github/github-pr-workflow",
+      "sha256": "27948b6401ce9454423efcc853da7203b3f420dfbb764cbbd9a1f2c9ddab374d",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "github-repo-management",
+      "description": "Clone/create/fork repos; manage remotes, releases.",
+      "source": "skills/builtin/github/github-repo-management",
+      "sha256": "df29299fdf695ba002dd04e02f12eecce05a64ceb056281de3605deae286d8de",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "google-workspace",
+      "description": "Gmail, Calendar, Drive, Docs, Sheets via gws CLI or Python.",
+      "source": "skills/builtin/productivity/google-workspace",
+      "sha256": "6622331e59fff0330d4c0a2468931aa33d8e9d13fa09ce994ddf9a0316e778f7",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "grounded-citations",
+      "description": "Ground answers and documents in cited, verifiable sources.",
+      "source": "skills/builtin/research/grounded-citations",
+      "sha256": "c9bb6c28e8bf4ffea3007af2cf89f6dd15dae916a69df858d4be56a3d57aa969",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "hex-agent-skill-authoring",
+      "description": "Author in-repo SKILL.md files: frontmatter and structure.",
+      "source": "skills/builtin/software-development/hex-agent-skill-authoring",
+      "sha256": "d7603da0d543b16ef27f74eb8c0c27b847789a8984e8e9faedcfa97ce1f102d0",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "himalaya",
+      "description": "Himalaya CLI: IMAP/SMTP email from terminal.",
+      "source": "skills/builtin/email/himalaya",
+      "sha256": "9f15980754b806e27201e788f23f8cfcf9e83821e9dd1e17d9ef86bcbc4ff084",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "huggingface-hub",
+      "description": "HuggingFace hf CLI: search/download/upload models, datasets.",
+      "source": "skills/builtin/mlops/huggingface-hub",
+      "sha256": "784def382793c87494303d469e62208d89b0d568be078a152b97aacdfc777df2",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "humanizer",
+      "description": "Humanize text: strip AI-isms and add real voice.",
+      "source": "skills/builtin/creative/humanizer",
+      "sha256": "4f13871672b7583db19b0e2d9750937dc445998b1fb8407ff348ebca53f7747d",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "imessage",
+      "description": "Send and receive iMessages/SMS via the imsg CLI on macOS.",
+      "source": "skills/builtin/apple/imessage",
+      "sha256": "954e53b584b28f2958ed3d294e68410cef1d6147599ebecc4b84fedf15e0d451",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "llama-cpp",
+      "description": "llama.cpp local GGUF inference + HF Hub model discovery.",
+      "source": "skills/builtin/mlops/inference/llama-cpp",
+      "sha256": "be40b92229951611a4d6a0f08965e41f1bf74a04b5d4af09eb1a36c0ef2f67a4",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "llm-wiki",
+      "description": "Karpathy's LLM Wiki: build/query interlinked markdown KB.",
+      "source": "skills/builtin/research/llm-wiki",
+      "sha256": "702d7868908824fe9e19af977aeed7721660de60eb84bfda710fd282193600a9",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "manim-video",
+      "description": "Manim CE animations: 3Blue1Brown math/algo videos.",
+      "source": "skills/builtin/creative/manim-video",
+      "sha256": "42ace6294a81b0e035ad381620fc4ddc4b405686cf8d299721eabb603dec2873",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "maps",
+      "description": "Geocode, POIs, routes, timezones via OpenStreetMap/OSRM.",
+      "source": "skills/builtin/productivity/maps",
+      "sha256": "0a2bf2a706bf508b5f6d727cdbcebd0fc97b10c06a1446547309a060041073ab",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "meeting-action-items",
+      "description": "Turn meeting notes into cited decisions, owners, tickets.",
+      "source": "skills/builtin/productivity/meeting-action-items",
+      "sha256": "e44b4b1638c3adbbd6ed02d105b7999dcad6f1d7e6c3ab8e07720938ba504b00",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "nano-pdf",
+      "description": "Edit text in existing PDFs via natural-language prompts.",
+      "source": "skills/builtin/productivity/nano-pdf",
+      "sha256": "ff1c9a8486404706ff3965e9e2291d947c6d86f1e3db2b3e7597f7c8f347e8f9",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "node-inspect-debugger",
+      "description": "Debug Node.js via --inspect + Chrome DevTools Protocol CLI.",
+      "source": "skills/builtin/software-development/node-inspect-debugger",
+      "sha256": "b76c94cefa94e01f1cd042494055f61ccb2c5e99275fb5bde9d1a13a013ddc35",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "notion",
+      "description": "Notion API + ntn CLI: pages, databases, markdown, Workers.",
+      "source": "skills/builtin/productivity/notion",
+      "sha256": "c4f02ff2dd900397009d3a01b1bfbeec435c289b18756300a76908855106f1be",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "obsidian",
+      "description": "Read, search, create, and edit notes in the Obsidian vault.",
+      "source": "skills/builtin/note-taking/obsidian",
+      "sha256": "d4e654c7733ff01376fa450823a91b9a3641e718571442501208da8c0e514404",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "ocr-and-documents",
+      "description": "Extract text from PDFs/scans (pymupdf, marker-pdf).",
+      "source": "skills/builtin/productivity/ocr-and-documents",
+      "sha256": "dfbb306aed2c1572ea08fb178fe6fbb7397f2440f71cec24fa73cabcc6565705",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "opencode",
+      "description": "Delegate coding to OpenCode CLI (features, PR review).",
+      "source": "skills/builtin/autonomous-ai-agents/opencode",
+      "sha256": "ee232991808810eafccef2e933dc8865e193d29733dd53c7769f697616edf840",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "openhue",
+      "description": "Control Philips Hue lights, scenes, rooms via OpenHue CLI.",
+      "source": "skills/builtin/smart-home/openhue",
+      "sha256": "baea775e1c78e7f56979177fcad592d53025a78dd282655f1c47a51c07c9b14b",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "p5js",
+      "description": "p5.js sketches: gen art, shaders, interactive, 3D.",
+      "source": "skills/builtin/creative/p5js",
+      "sha256": "a2e5ecc562f2752c6b342e99c9938ec9a1f7a756a70f2cbab77f0ed4935aae94",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "pdf",
+      "description": "Create, read, merge, fill, and secure PDF files.",
+      "source": "skills/builtin/productivity/pdf",
+      "sha256": "156aa6553f558733af21b6e4025369f69f9c4ef0cb9217918e6c6bc2f4415163",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "plan",
+      "description": "Write a markdown plan to .hex/plans/; no execution.",
+      "source": "skills/builtin/software-development/plan",
+      "sha256": "afa18a61d06b6acadd399ea370ddeed9ac34ddcaf7b976d3f982152b429d5ee0",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "ponytail",
+      "description": "Use when writing code: enforce YAGNI.",
+      "source": "skills/builtin/software-development/ponytail",
+      "sha256": "a369732e7ed671e61e50e9bcc0ec974404879b71585d3b7d49c7e299b5ffb2ca",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "ponytail-audit",
+      "description": "Use when auditing a repo for cuts.",
+      "source": "skills/builtin/software-development/ponytail-audit",
+      "sha256": "fc635c0b4bb3eec58e5694f7dcf109484e8652bb9ceca27accc7cf9ed0e57dc1",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "ponytail-debt",
+      "description": "Use when listing deferred shortcuts.",
+      "source": "skills/builtin/software-development/ponytail-debt",
+      "sha256": "c53abc3711920f4d4ccc7cbbfdde3022b42627b3572bf0ec150e2561865643e7",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "ponytail-gain",
+      "description": "Use when asked ponytail impact numbers.",
+      "source": "skills/builtin/software-development/ponytail-gain",
+      "sha256": "f5a6ffddd9be69ce8ed7e1353514c44d105d7fd366dec32cda6e003e115a52cb",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "ponytail-help",
+      "description": "Use when listing ponytail commands.",
+      "source": "skills/builtin/software-development/ponytail-help",
+      "sha256": "0daf17207f206712b5d0d45e63c2bdcba14fb6edbcf50d1e62986f1cb61a1491",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "ponytail-review",
+      "description": "Use when reviewing for over-engineering.",
+      "source": "skills/builtin/software-development/ponytail-review",
+      "sha256": "c1662633eb874292701a1580fe5293121cd2a887c492c03e882035b2c2d326c3",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "popular-web-designs",
+      "description": "54 real design systems (Stripe, Linear, Vercel) as HTML/CSS.",
+      "source": "skills/builtin/creative/popular-web-designs",
+      "sha256": "31e15be093245433b4f47b95437879eaba694f83bbc8601b58a02984f3a64c0d",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "powerpoint",
+      "description": "Create, read, edit .pptx decks with python-pptx.",
+      "source": "skills/builtin/productivity/powerpoint",
+      "sha256": "bcd9c947c2555d63bf5654c9476f083fdbe310df9621724e5a48cffc5b40cf96",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "pretext",
+      "description": "Build creative browser demos with DOM-free text layout.",
+      "source": "skills/builtin/creative/pretext",
+      "sha256": "d15f590a62c49cb5c4245c6e19e6799c3282ff6f7f6529d33410f9c9331ae3cd",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "product-price-monitor",
+      "description": "Watch product, flight, or listing prices; alert on target.",
+      "source": "skills/builtin/productivity/product-price-monitor",
+      "sha256": "f4a69f35d44569232414cabde42319de4f2939acea8c4ef7b8e6734673a93f94",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "python-debugpy",
+      "description": "Debug Python: pdb REPL + debugpy remote (DAP).",
+      "source": "skills/builtin/software-development/python-debugpy",
+      "sha256": "7711c57359e7c0a19977cdb9585d4ccf12c6a864617eb28c358e8e2afab98464",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "repo_understanding",
+      "description": "Inspect repo files and AST graphs to map architecture.",
+      "source": "skills/builtin/repo_understanding",
+      "sha256": "7f204d5adc366359b2b551f51ef9352a7cc206d5d84b3fc7c4995009cdb41f4c",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "requesting-code-review",
+      "description": "Pre-commit review: security scan, quality gates, auto-fix.",
+      "source": "skills/builtin/software-development/requesting-code-review",
+      "sha256": "d2bce244b7037238424f462c7d670f0c42bd496fa4535482524df08050070705",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "research-paper-writing",
+      "description": "Write ML papers for NeurIPS/ICML/ICLR: design\u2192submit.",
+      "source": "skills/builtin/research/research-paper-writing",
+      "sha256": "0b4df9eade7182637a6c03d89530771a664f04353e9cb9f27ee1a6c4ee851243",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "serving-llms-vllm",
+      "description": "vLLM: high-throughput LLM serving, OpenAI API, quantization.",
+      "source": "skills/builtin/mlops/inference/serving-llms-vllm",
+      "sha256": "c8daae109d467da545a8c5d54a51de8697f5977d74cdf259683d133dcf3452e9",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "simplify-code",
+      "description": "Parallel 4-agent cleanup of recent code changes.",
+      "source": "skills/builtin/software-development/simplify-code",
+      "sha256": "bda123a38f8b73df523352d1598d15996b226e246ef50162209041a03a6eeaf8",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "sketch",
+      "description": "Throwaway HTML mockups: 2-3 design variants to compare.",
+      "source": "skills/builtin/creative/sketch",
+      "sha256": "becc8f883de473ca7007c69beba0e23da67e9816a4c4ebf47cc8b35e5b69cee6",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "songsee",
+      "description": "Audio spectrograms/features (mel, chroma, MFCC) via CLI.",
+      "source": "skills/builtin/media/songsee",
+      "sha256": "72640bf4fbc196bb536ccf466351de3fd7cd88f86deeb316934dfdd0ecff3f7b",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "songwriting-and-ai-music",
+      "description": "Songwriting craft and Suno AI music prompts.",
+      "source": "skills/builtin/creative/songwriting-and-ai-music",
+      "sha256": "ac6cc3cd67533dfd637213d73962f58f6093e26c6aba365f9ea34bc9450161d4",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "spike",
+      "description": "Throwaway experiments to validate an idea before build.",
+      "source": "skills/builtin/software-development/spike",
+      "sha256": "ec4e92d7e890ffb0e8cb807427f21c17ae6dbb5b8da8faa2936c2ab8212d6f39",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "systematic-debugging",
+      "description": "4-phase root cause debugging: understand bugs before fixing.",
+      "source": "skills/builtin/software-development/systematic-debugging",
+      "sha256": "d429eb1850c8b212874d1958f2bc24e66272290241a3d33d2749278e3607e93b",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "teams-meeting-pipeline",
+      "description": "Teams meeting summaries, job replay, Graph subscriptions.",
+      "source": "skills/builtin/productivity/teams-meeting-pipeline",
+      "sha256": "f57fe56cc9fc5240d7c395bb9e66570d413628f445fd4a7cf8ca224b2c5ba577",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "technical_research",
+      "description": "Write technical briefs backed by repo files and memory.",
+      "source": "skills/builtin/technical_research",
+      "sha256": "56c6e4e7eaca19be65a3ea29ffc8fcf0128aa07a1799d17c60ae14439afb1b3a",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "test-driven-development",
+      "description": "TDD: enforce RED-GREEN-REFACTOR, tests before code.",
+      "source": "skills/builtin/software-development/test-driven-development",
+      "sha256": "7d9eee7d77e297068ebd5217eb07986b7bc0498703b0e6d83519d69e265bf58e",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "touchdesigner-mcp",
+      "description": "Control TouchDesigner via twozero MCP.",
+      "source": "skills/builtin/creative/touchdesigner-mcp",
+      "sha256": "40d48a81d54dbbc7e9a881e1d0685d526bd13e640dc4854be131d6ef3fadc76f",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "weekly-review-planning",
+      "description": "Weekly reset: commitments, stalled work, next-week plan.",
+      "source": "skills/builtin/productivity/weekly-review-planning",
+      "sha256": "1005a42ce14abbd490f023295c267f7a9d44505fe3ecd3723cc3cb05751aa022",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "weights-and-biases",
+      "description": "W&B: log ML experiments, sweeps, model registry, dashboards.",
+      "source": "skills/builtin/mlops/evaluation/weights-and-biases",
+      "sha256": "fafba019b907dcad2dd78ac2b7dc90cda54e1ec493777d7b05321c1218a6e3fc",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "xlsx",
+      "description": "Create, read, edit Excel .xlsx workbooks and CSVs.",
+      "source": "skills/builtin/productivity/xlsx",
+      "sha256": "82b233203280e9465b2c11a5400f35373da6e52b62b50c5e3a7d60e895009a55",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "xurl",
+      "description": "X/Twitter via xurl CLI: raw post search, posting, DM, media.",
+      "source": "skills/builtin/social-media/xurl",
+      "sha256": "9c667181faf975beb634c6a9afb96d7dc15c448534589a06a5678daab0e72d31",
+      "tags": [
+        "bundled"
+      ]
+    },
+    {
+      "name": "youtube-content",
+      "description": "YouTube transcripts to summaries, threads, blogs.",
+      "source": "skills/builtin/media/youtube-content",
+      "sha256": "f6913cd94cea9ac1bc7aa0df7560a0ba08c2be7f163d3e47d084b1817bba88fd",
+      "tags": [
+        "bundled"
+      ]
+    }
+  ]
+}

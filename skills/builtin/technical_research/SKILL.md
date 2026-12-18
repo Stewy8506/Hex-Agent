@@ -1,7 +1,7 @@
 ---
 name: technical_research
-purpose: Produce source-backed technical briefs from repository files and governed project memory
-description: Produce source-backed technical briefs from repository files and governed project memory
+purpose: Write technical briefs backed by repo files and memory.
+description: Write technical briefs backed by repo files and memory.
 risk_class: R1
 allowed_tools: [list_files, read_file, query_graphify]
 trigger: technical_research
