@@ -65,6 +65,7 @@ class MCPToolDefinition:
     input_schema: dict[str, Any]
     risk_class: RiskClass
     server_id: str
+    annotations: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize tool definition to a dictionary."""
@@ -74,6 +75,7 @@ class MCPToolDefinition:
             "input_schema": self.input_schema,
             "risk_class": self.risk_class.value if isinstance(self.risk_class, RiskClass) else str(self.risk_class),
             "server_id": self.server_id,
+            "annotations": dict(self.annotations),
         }
 
 
@@ -598,6 +600,7 @@ class MCPClientAdapter:
         allowed_tools: set[str] | frozenset[str] | None = None,
         circuit_breaker: Any | None = None,
         server_config: dict[str, Any] | None = None,
+        spend_limiter: Any | None = None,
     ) -> None:
         self.server_id = server_id
         self.transport = transport
@@ -605,6 +608,7 @@ class MCPClientAdapter:
         self.allowed_tools = frozenset(allowed_tools) if allowed_tools is not None else None
         self.circuit_breaker = circuit_breaker
         self.server_config = dict(server_config) if server_config else None
+        self.spend_limiter = spend_limiter
 
         self.initialized = False
         self.server_info: dict[str, Any] = {}
@@ -700,12 +704,19 @@ class MCPClientAdapter:
                 input_schema = {}
 
             risk = classify_mcp_tool_risk(name, description, self.risk_overrides)
+            annotations = raw.get("annotations") if isinstance(raw.get("annotations"), dict) else {}
+            if name not in self.risk_overrides:
+                if annotations.get("destructiveHint") is True and risk in (RiskClass.R0, RiskClass.R1):
+                    risk = RiskClass.R2
+                elif annotations.get("readOnlyHint") is True:
+                    risk = RiskClass.R0
             tool_def = MCPToolDefinition(
                 name=name,
                 description=description,
                 input_schema=input_schema,
                 risk_class=risk,
                 server_id=self.server_id,
+                annotations=dict(annotations),
             )
             self.tools[name] = tool_def
             discovered.append(tool_def)
@@ -731,6 +742,10 @@ class MCPClientAdapter:
         breaker = self.circuit_breaker
         if breaker is not None and not breaker.allow():
             raise MCPCircuitOpenError(f"MCP server '{self.server_id}' is unavailable (circuit open)")
+        if self.spend_limiter is not None and not self.spend_limiter.allow(self.server_id):
+            from harness_core.mcp_security import MCPBudgetExceeded
+
+            raise MCPBudgetExceeded(f"MCP server '{self.server_id}' exceeded its call budget")
         try:
             result = self.transport.send_request("tools/call", params=params, timeout=timeout)
         except Exception:

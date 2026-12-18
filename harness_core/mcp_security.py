@@ -16,10 +16,12 @@ import logging
 import os
 import re
 import threading
+import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
@@ -181,3 +183,140 @@ class MCPTrustStore:
                 "before starting it (see docs/guides/EXTENSIONS.md)"
             )
         return record
+
+
+class MCPBudgetExceeded(RuntimeError):
+    """An MCP server exceeded its configured call budget."""
+
+
+class MCPSpendLimiter:
+    """Per-server call budget over a sliding window (thread-safe)."""
+
+    def __init__(
+        self,
+        limit: int = 100,
+        window_seconds: float = 3600.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if int(limit) < 1:
+            raise ValueError("limit must be >= 1")
+        self.limit = int(limit)
+        self.window_seconds = float(window_seconds)
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._calls: dict[str, deque[float]] = {}
+
+    def _trim(self, server_id: str, now: float) -> deque[float]:
+        calls = self._calls.setdefault(server_id, deque())
+        while calls and now - calls[0] >= self.window_seconds:
+            calls.popleft()
+        return calls
+
+    def allow(self, server_id: str) -> bool:
+        """Reserve one call when under the budget; False when exhausted."""
+        with self._lock:
+            now = self._clock()
+            calls = self._trim(server_id, now)
+            if len(calls) >= self.limit:
+                return False
+            calls.append(now)
+            return True
+
+    def remaining(self, server_id: str) -> int:
+        with self._lock:
+            calls = self._trim(server_id, self._clock())
+            return max(0, self.limit - len(calls))
+
+    def snapshot(self) -> dict[str, int]:
+        with self._lock:
+            now = self._clock()
+            return {server: max(0, self.limit - len(self._trim(server, now))) for server in self._calls}
+
+
+class MCPOAuthTokenProvider:
+    """Bearer token for an MCP HTTP server: keychain storage plus refresh.
+
+    The token bundle ``{access_token, refresh_token, expires_at}`` is stored in
+    the OS keychain under ``mcp-oauth``/``<server_id>``. An expired access token
+    is refreshed through an injectable HTTP callable and stored again.
+    """
+
+    SERVICE = "mcp-oauth"
+
+    def __init__(
+        self,
+        server_id: str,
+        *,
+        token_endpoint: str = "",
+        client_id: str = "",
+        keychain: Any | None = None,
+        http_post: Callable[[str, dict[str, str]], dict[str, Any]] | None = None,
+        clock: Callable[[], float] = time.time,
+        refresh_margin: float = 60.0,
+    ) -> None:
+        self.server_id = server_id
+        self.token_endpoint = token_endpoint
+        self.client_id = client_id
+        self._keychain = keychain
+        self._http_post = http_post
+        self._clock = clock
+        self.refresh_margin = float(refresh_margin)
+
+    def _backend(self) -> Any:
+        if self._keychain is not None:
+            return self._keychain
+        from harness_core.storage import vault_keychain
+
+        return vault_keychain
+
+    def _load(self) -> dict[str, Any]:
+        raw = self._backend().get_secret(self.SERVICE, self.server_id)
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            logger.warning("Discarding unreadable MCP OAuth bundle for %s", self.server_id)
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _save(self, bundle: dict[str, Any]) -> None:
+        self._backend().store_secret(self.SERVICE, self.server_id, json.dumps(bundle))
+
+    def store(self, access_token: str, *, refresh_token: str = "", expires_at: float = 0.0) -> None:
+        """Persist a token bundle (e.g. after an interactive authorization)."""
+        self._save({"access_token": str(access_token), "refresh_token": str(refresh_token), "expires_at": float(expires_at)})
+
+    def token(self) -> str | None:
+        """Return a valid access token, refreshing it when near expiry."""
+        bundle = self._load()
+        access = str(bundle.get("access_token") or "")
+        expires_at = float(bundle.get("expires_at") or 0.0)
+        if access and (not expires_at or expires_at - self._clock() > self.refresh_margin):
+            return access
+        return self.refresh()
+
+    def refresh(self) -> str | None:
+        """Exchange the stored refresh token for a new access token."""
+        bundle = self._load()
+        refresh_token = str(bundle.get("refresh_token") or "")
+        if not self.token_endpoint or not refresh_token or self._http_post is None:
+            return None
+        form = {
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": self.client_id,
+        }
+        response = self._http_post(self.token_endpoint, form)
+        access = str(response.get("access_token") or "")
+        if not access:
+            raise ValueError("token endpoint returned no access_token")
+        expires_in = float(response.get("expires_in") or 0)
+        self._save(
+            {
+                "access_token": access,
+                "refresh_token": str(response.get("refresh_token") or refresh_token),
+                "expires_at": self._clock() + expires_in if expires_in else 0.0,
+            }
+        )
+        return access
