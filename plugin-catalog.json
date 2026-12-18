@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "name": "plugin-demo",
+      "description": "Example HEX plugin exercising every plugin API v2 contribution kind.",
+      "source": {
+        "type": "git",
+        "url": "https://github.com/Stewy8506/Harness",
+        "ref": "main",
+        "path": "docs/development/hermes-parity/examples/plugin-demo"
+      },
+      "sha": "9d8b2230bb2ac3ea11d75936f4cf58012178d80e",
+      "tags": ["example", "plugin-api"],
+      "homepage": "https://anvv.tech"
+    }
+  ]
+}

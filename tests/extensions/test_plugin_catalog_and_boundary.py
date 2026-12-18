@@ -154,3 +154,20 @@ def test_lint_core_flags_mapped_root_imports(tmp_path: Path) -> None:
     assert len(violations) == 2, violations
     assert any("providers.registry" in item for item in violations)
     assert any("storage.db" in item for item in violations)
+
+
+def test_catalog_source_path_must_be_relative() -> None:
+    doc = _catalog()
+    doc["plugins"][0]["source"]["path"] = "../outside"
+    errors = validate_catalog(doc)
+    assert any("source.path" in error for error in errors)
+
+
+def test_repo_catalog_is_valid_and_pinned() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    entries = load_catalog(repo_root / "plugin-catalog.json")
+    assert entries
+    entry = entries[0]
+    assert entry.name == "plugin-demo"
+    assert entry.path == "docs/development/hermes-parity/examples/plugin-demo"
+    assert len(entry.sha) == 40

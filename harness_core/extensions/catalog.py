@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 CATALOG_VERSION = 1
@@ -21,7 +21,7 @@ _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,63}$")
 _TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 _SOURCE_TYPES = {"git", "mcp"}
 _ENTRY_FIELDS = {"name", "description", "source", "sha", "tags", "homepage"}
-_SOURCE_FIELDS = {"type", "url", "ref"}
+_SOURCE_FIELDS = {"type", "url", "ref", "path"}
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,7 @@ class CatalogEntry:
     sha: str
     tags: tuple[str, ...]
     homepage: str = ""
+    path: str = ""
 
 
 def _validate_entry(raw: Any, index: int) -> list[str]:
@@ -67,6 +68,15 @@ def _validate_entry(raw: Any, index: int) -> list[str]:
         ref = source.get("ref")
         if not isinstance(ref, str) or not ref.strip() or len(ref) > 120:
             errors.append(f"{location}.source.ref must contain 1-120 characters.")
+        path = source.get("path")
+        if path is not None:
+            if (
+                not isinstance(path, str)
+                or not path.strip()
+                or PurePosixPath(path).is_absolute()
+                or ".." in PurePosixPath(path).parts
+            ):
+                errors.append(f"{location}.source.path must be a relative path inside the repository.")
     sha = raw.get("sha")
     if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
         errors.append(f"{location}.sha must be a pinned 40-character lowercase hex digest.")
@@ -134,6 +144,7 @@ def load_catalog(path: Path | str) -> tuple[CatalogEntry, ...]:
                 sha=raw["sha"],
                 tags=tuple(raw.get("tags", [])),
                 homepage=raw.get("homepage", ""),
+                path=str(raw["source"].get("path") or ""),
             )
         )
     return tuple(entries)
