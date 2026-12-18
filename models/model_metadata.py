@@ -760,4 +760,6 @@ def format_context_tokens(tokens: int) -> str:
         m = tokens / 1_000_000.0
         # If rounded tenths is .0, display as 1.0M or 2.0M
         return f"{m:.1f}M" if (m * 10) % 10 != 0 else f"{int(m)}M"
+    if tokens < 1_000:
+        return str(int(tokens))
     return f"{tokens // 1000}k"
