@@ -81,11 +81,11 @@ def clean_text_for_speech(text: str, max_chars: int = 400) -> str:
     # 3. Strip inline backticks but keep the inner text
     text = re.sub(r"`([^`]+)`", r"\1", text)
 
-    # 4. Convert markdown links [text](url) -> text
-    text = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", text)
-
-    # 5. Remove markdown image tags ![alt](url)
+    # 4. Remove markdown image tags ![alt](url) before links lose their bang
     text = re.sub(r"!\[[^\]]*\]\([^\)]+\)", "", text)
+
+    # 5. Convert markdown links [text](url) -> text
+    text = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", text)
 
     # 6. Remove URLs
     text = re.sub(r"https?://\S+", "", text)
