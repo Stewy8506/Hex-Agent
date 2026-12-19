@@ -279,3 +279,22 @@ def test_stdio_refuses_sampling_without_handler(tmp_path: Path) -> None:
         assert result["samplingAnswer"]["error"]["code"] == -32601
     finally:
         adapter.close()
+
+
+def test_breaker_snapshot_reports_state() -> None:
+    clock = _Clock()
+    breaker = CircuitBreaker(failure_threshold=2, recovery_timeout=10.0, clock=clock)
+    breaker.record_failure()
+    snapshot = breaker.snapshot()
+    assert snapshot["state"] == "closed"
+    assert snapshot["failures"] == 1
+    assert snapshot["failure_threshold"] == 2
+    assert snapshot["recovery_timeout"] == 10.0
+
+
+def test_breaker_zero_recovery_timeout_half_opens_immediately() -> None:
+    breaker = CircuitBreaker(failure_threshold=1, recovery_timeout=0.0)
+    breaker.record_failure()
+    assert breaker.state == "half_open"
+    assert breaker.allow()
+    assert not breaker.allow()  # only one probe
