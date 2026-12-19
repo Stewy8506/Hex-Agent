@@ -317,3 +317,18 @@ def test_trust_requires_id_and_fingerprint(tmp_path) -> None:
         store.trust("", "abc")
     with pytest.raises(ValueError):
         store.trust("srv", "")
+
+
+def test_breaker_half_open_failure_reopens_with_a_fresh_cooldown() -> None:
+    clock = _Clock()
+    breaker = CircuitBreaker(failure_threshold=1, recovery_timeout=10.0, clock=clock)
+    breaker.record_failure()
+    assert breaker.state == "open"
+    clock.now += 11
+    assert breaker.allow()  # the half-open probe
+    breaker.record_failure()
+    assert breaker.state == "open"
+    assert not breaker.allow()
+    clock.now += 11  # a fresh cooldown, not a permanent lockout
+    assert breaker.state == "half_open"
+    assert breaker.allow()

@@ -65,7 +65,12 @@ class CircuitBreaker:
     def record_failure(self) -> None:
         with self._lock:
             self._failures += 1
-            if self._failures >= self.failure_threshold and self._opened_at is None:
+            if self._half_open:
+                # The half-open probe failed: re-open for a fresh cooldown
+                # instead of staying half-open (and locked out) forever.
+                self._opened_at = self._clock()
+                self._half_open = False
+            elif self._opened_at is None and self._failures >= self.failure_threshold:
                 self._opened_at = self._clock()
 
     def snapshot(self) -> dict[str, object]:
