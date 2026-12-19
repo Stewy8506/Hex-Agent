@@ -137,15 +137,14 @@ Legend: ● parity, ◐ partial, ○ absent. "Now" was at `ce10efa`; "Final" is 
 | Memory providers | ◐ | ● | ● | F8 |
 | Terminal backends | ◐ (4) | ● (6+) | ● (6+) | F9 |
 | Browser automation | ◐ | ● | ● | F9 |
-| Workspace tools | ◐ | ◐ | ● | F9 |
+| Workspace tools | ◐ | ● | ● | F9 |
 | Workflows | ◐ | ● | ● | F10 |
 | Platforms / i18n / docs | ◐ | ● | ● | F11 |
 | Test depth | ◐ | ◐ | ● | F12 |
 | Teams / cloud / proof | ● | ● | ● | - |
 
-Final tally: **15 ●, 2 ◐, 0 ○** (17 rows). The five partial rows are owned by
-environment limits (no desktop checkout, no paid cloud browser/terminal accounts) or
-test-mass depth; each is recorded with its blocker in the final audit.
+Final tally: **16 ●, 1 ◐, 0 ○** (17 rows). The one partial row is test depth: a
+permanent ratchet (79% coverage, floor 77) rather than a missing capability.
 
 ## Sequencing
 
