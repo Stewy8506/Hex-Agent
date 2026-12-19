@@ -267,3 +267,39 @@ class TestWorkflowStoreValidation(unittest.TestCase):
         run = self.engine.start("demo")
         with self.assertRaises(WorkflowError):
             self.engine.approve(run["run_id"], "review", decision="maybe")
+
+
+class TestWorkflowMisc(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.store = WorkflowRunStore(Path(self._tmp.name) / "workflows.db")
+        self.engine = WorkflowEngine(self.store)
+        self.engine.define(_workflow())
+
+    def tearDown(self) -> None:
+        self.store.close()
+        self._tmp.cleanup()
+
+    def test_unknown_workflow_start(self) -> None:
+        with self.assertRaises(WorkflowError):
+            self.engine.start("missing")
+
+    def test_stage_lookup(self) -> None:
+        definition = self.store.get_definition("demo")
+        with self.assertRaises(KeyError):
+            definition.stage("missing")
+
+    def test_webhook_invalid_json(self) -> None:
+        engine = WorkflowEngine(self.store, webhook_secret="secret")
+        body = b"{not json"
+        signature = hmac.new(b"secret", body, hashlib.sha256).hexdigest()
+        with self.assertRaises(WorkflowError):
+            engine.handle_webhook("demo", body, signature)
+
+    def test_run_until_blocked_respects_max_steps(self) -> None:
+        run = self.engine.start("demo")
+        result = self.engine.run_until_blocked(run["run_id"], max_steps=1)
+        self.assertIn(result["status"], ("running", "succeeded", "waiting_approval"))
+
+    def test_trigger_scheduled_without_schedules(self) -> None:
+        self.assertEqual(self.engine.trigger_scheduled(), [])
