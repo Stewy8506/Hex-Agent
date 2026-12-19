@@ -148,3 +148,23 @@ class TestCommentsAndSettings(unittest.TestCase):
         entry = self.app._audit_log().entries()[0]
         self.assertEqual(entry["route"], f"/v1/tasks/{self.task_id}/comments")
         self.assertEqual(entry["method"], "POST")
+
+    def test_audit_limit_validation(self) -> None:
+        status, _, _ = self.app.handle_request("GET", "/v1/audit?limit=abc", headers=self.headers)
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        status, payload, _ = self.app.handle_request("GET", "/v1/audit?limit=5", headers=self.headers)
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertIn("entries", payload)
+
+    def test_comment_line_must_be_non_negative(self) -> None:
+        status, _, _ = self.app.handle_request(
+            "POST",
+            f"/v1/tasks/{self.task_id}/comments",
+            body={"body": "x", "line": -1},
+            headers=self.headers,
+        )
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+
+    def test_unknown_comment_delete(self) -> None:
+        status, _, _ = self.app.handle_request("DELETE", "/v1/comments/cmt_missing", headers=self.headers)
+        self.assertEqual(status, HTTPStatus.NOT_FOUND)
