@@ -113,3 +113,20 @@ def test_translations_are_non_empty_for_every_locale() -> None:
         i18n.set_locale(locale)
         for key in ("web.unauthorized", "acp.method_not_found"):
             assert i18n.t(key).strip(), (locale, key)
+
+
+def test_extraction_recognizes_aliases_and_ignores_dynamic_keys(tmp_path, monkeypatch) -> None:
+    from scripts import extract_i18n
+
+    source = tmp_path / "pkg"
+    source.mkdir()
+    (source / "module.py").write_text(
+        "from harness_core.i18n import t as _i18n_t\n"
+        '_i18n_t("alias.key")\n'
+        'name = "x"\n'
+        "t(name)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(extract_i18n, "SCAN_DIRS", ("pkg",))
+    monkeypatch.setattr(extract_i18n, "ROOT", tmp_path)
+    assert extract_i18n.used_keys() == {"alias.key"}
