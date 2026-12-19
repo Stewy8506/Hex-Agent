@@ -135,7 +135,7 @@ Legend: ● parity, ◐ partial, ○ absent. "Now" was at `ce10efa`; "Final" is 
 | MCP depth | ◐ | ● | ● | F8 |
 | Skills lifecycle | ◐ | ● | ● | F8 |
 | Memory providers | ◐ | ● | ● | F8 |
-| Terminal backends | ◐ (4) | ◐ (5) | ● (6+) | F9 |
+| Terminal backends | ◐ (4) | ● (6+) | ● (6+) | F9 |
 | Browser automation | ◐ | ◐ | ● | F9 |
 | Workspace tools | ◐ | ◐ | ● | F9 |
 | Workflows | ◐ | ● | ● | F10 |
@@ -143,7 +143,7 @@ Legend: ● parity, ◐ partial, ○ absent. "Now" was at `ce10efa`; "Final" is 
 | Test depth | ◐ | ◐ | ● | F12 |
 | Teams / cloud / proof | ● | ● | ● | - |
 
-Final tally: **12 ●, 5 ◐, 0 ○** (17 rows). The five partial rows are owned by
+Final tally: **13 ●, 4 ◐, 0 ○** (17 rows). The five partial rows are owned by
 environment limits (no desktop checkout, no paid cloud browser/terminal accounts) or
 test-mass depth; each is recorded with its blocker in the final audit.
 
