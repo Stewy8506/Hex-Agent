@@ -171,3 +171,20 @@ def test_repo_catalog_is_valid_and_pinned() -> None:
     assert entry.name == "plugin-demo"
     assert entry.path == "docs/development/hermes-parity/examples/plugin-demo"
     assert len(entry.sha) == 40
+
+
+def test_load_catalog_error_paths(tmp_path: Path) -> None:
+    import pytest
+
+    with pytest.raises(ValueError):
+        load_catalog(tmp_path / "missing.json")
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_catalog(bad)
+
+
+def test_catalog_rejects_non_object_and_non_list_plugins() -> None:
+    assert validate_catalog([]) == ["catalog must be an object."]
+    errors = validate_catalog({"version": 1, "plugins": "nope"})
+    assert any("plugins must be a list" in error for error in errors)
