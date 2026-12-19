@@ -225,3 +225,20 @@ class TestTransactionalUpdater(unittest.TestCase):
         self._write_manifest([component, dict(component)])
         with self.assertRaises(ManifestError):
             self._updater().load_manifest()
+
+    def test_missing_manifest(self) -> None:
+        with self.assertRaises(ManifestError):
+            self._updater().load_manifest()
+
+    def test_unknown_transaction(self) -> None:
+        with self.assertRaises(UpdateError):
+            self._updater().rollback("txn_missing")
+        with self.assertRaises(UpdateError):
+            self._updater().verify("txn_missing")
+
+    def test_status_skips_unreadable_journal(self) -> None:
+        journal_dir = self.state / "transactions"
+        journal_dir.mkdir(parents=True, exist_ok=True)
+        (journal_dir / "bad.json").write_text("{not json", encoding="utf-8")
+        status = self._updater().status()
+        self.assertEqual(status["transactions"], [])
