@@ -185,3 +185,22 @@ class TestFakeOAuthServer(unittest.TestCase):
         self.assertEqual(token, "tok-123")
         self.assertEqual(keychain.get_secret("hex-provider", "nous"), "tok-123")
         self.assertEqual(_OAuthHandler.polls, 3)
+
+
+def test_zero_interval_is_clamped_to_one_second() -> None:
+    clock = FakeClock()
+    queue = [{"access_token": "tok"}]
+
+    flow = DeviceCodeAuthFlow(
+        request_device_code=lambda: {
+            "device_code": "d",
+            "user_code": "u",
+            "verification_uri": "v",
+            "interval": 0,
+        },
+        poll_token=lambda _device_code: queue.pop(0),
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    assert flow.authorize("nous") == "tok"
+    assert clock.sleeps == [1.0]
