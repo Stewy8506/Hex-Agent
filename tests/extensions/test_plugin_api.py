@@ -245,3 +245,16 @@ def test_host_exposes_extended_contributions() -> None:
     assert host.video_generators()
     assert host.delegators()
     assert host.cron_providers()
+
+
+def test_extended_kind_registration_rejects_non_callables() -> None:
+    context = PluginContext("p", ["browser:register"], PluginContributions())
+    with pytest.raises(PluginRegistrationError):
+        context.register_browser("demo", "not-callable")
+
+
+def test_extended_kind_registration_rejects_duplicates() -> None:
+    context = PluginContext("p", ["cron:register"], PluginContributions())
+    context.register_cron_provider("demo", lambda: [])
+    with pytest.raises(PluginRegistrationError):
+        context.register_cron_provider("demo", lambda: [])
