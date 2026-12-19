@@ -112,6 +112,24 @@ class TestMemoryManager(unittest.TestCase):
         self.assertTrue(self.builtin.shutdown_called)
 
 
+    def test_remember_without_providers_raises(self) -> None:
+        manager = MemoryManager()
+        with self.assertRaises(RuntimeError):
+            manager.remember(_entry("", content="x"))
+
+    def test_forget_continues_when_external_fails(self) -> None:
+        from unittest.mock import patch
+
+        with patch.object(self.external, "forget", side_effect=RuntimeError("forget boom")):
+            self.assertTrue(self.manager.forget("b1"))
+
+    def test_register_replaces_a_provider(self) -> None:
+        replacement = FakeProvider("external")
+        self.manager.register(replacement)
+        self.assertIn("external", self.manager.provider_names())
+        self.assertIs(self.manager._providers["external"], replacement)
+
+
 class FakeGovernedService:
     def __init__(self) -> None:
         self.rows: dict[str, dict[str, Any]] = {}
