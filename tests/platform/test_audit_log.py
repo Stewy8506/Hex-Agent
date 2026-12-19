@@ -47,3 +47,20 @@ class TestAuditLog(unittest.TestCase):
         finally:
             reopened.close()
         self.log = AuditLog(path)  # keep tearDown valid
+
+
+class TestAuditFieldBounds(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.log = AuditLog(Path(self._tmp.name) / "audit.db")
+
+    def tearDown(self) -> None:
+        self.log.close()
+        self._tmp.cleanup()
+
+    def test_record_coerces_and_bounds_fields(self) -> None:
+        self.log.record(actor=123, action="api.mutation", route="/x" * 400)
+        entry = self.log.entries()[0]
+        self.assertEqual(entry["actor"], "123")
+        self.assertEqual(len(entry["route"]), 300)
+        self.assertEqual(entry["method"], "")
