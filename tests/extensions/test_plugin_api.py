@@ -258,3 +258,15 @@ def test_extended_kind_registration_rejects_duplicates() -> None:
     context.register_cron_provider("demo", lambda: [])
     with pytest.raises(PluginRegistrationError):
         context.register_cron_provider("demo", lambda: [])
+
+
+def test_host_rejects_unknown_plugins_and_contributions() -> None:
+    host = PluginHost()
+    with pytest.raises(PluginError):
+        host.enable("missing")
+    with pytest.raises(PluginError):
+        host.disable("missing")
+    with pytest.raises(PluginError):
+        host.invoke_tool("plugin:x:none")
+    with pytest.raises(PluginError):
+        host.invoke_command("plugin:x:none")
