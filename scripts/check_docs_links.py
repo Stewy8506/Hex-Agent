@@ -58,7 +58,10 @@ def check(paths: list[Path], docs_dir: Path | None = None) -> list[str]:
             if not clean:
                 continue
             resolved = (path.parent / clean).resolve()
-            location = f"{path.relative_to(ROOT)}:{lineno}"
+            try:
+                location = f"{path.relative_to(ROOT)}:{lineno}"
+            except ValueError:
+                location = f"{path}:{lineno}"
             if not resolved.exists():
                 problems.append(f"{location}: broken link {target!r}")
                 continue
