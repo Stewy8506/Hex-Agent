@@ -90,3 +90,26 @@ def test_unreadable_catalog_degrades_to_key(tmp_path, monkeypatch: pytest.Monkey
     monkeypatch.setattr(i18n, "LOCALES_DIR", tmp_path)
     i18n.reset_cache()
     assert i18n.t("any.key") == "any.key"
+
+
+def test_set_locale_none_resolves_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HEX_LANG", "de")
+    assert i18n.set_locale(None) == "de"
+    assert i18n.get_locale() == "de"
+
+
+def test_reset_cache_clears_the_active_locale() -> None:
+    i18n.set_locale("es")
+    i18n.reset_cache()
+    assert i18n.get_locale() in i18n.available_locales()
+
+
+def test_interpolation_with_unknown_placeholder_returns_template() -> None:
+    assert i18n.t("acp.method_not_found", other="x") == "Method not found: {method}"
+
+
+def test_translations_are_non_empty_for_every_locale() -> None:
+    for locale in i18n.available_locales():
+        i18n.set_locale(locale)
+        for key in ("web.unauthorized", "acp.method_not_found"):
+            assert i18n.t(key).strip(), (locale, key)
