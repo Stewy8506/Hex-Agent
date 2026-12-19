@@ -203,3 +203,12 @@ def test_boundary_lint_plugin_reports_syntax_errors(tmp_path: Path) -> None:
     violations = lint_plugin(tmp_path)
     assert len(violations) == 1
     assert "cannot parse" in violations[0]
+
+
+def test_catalog_entry_field_rejections() -> None:
+    assert any("tags" in error for error in validate_catalog(_catalog(tags="tools")))
+    assert any("unique" in error for error in validate_catalog(_catalog(tags=["tools", "tools"])))
+    assert any("homepage" in error for error in validate_catalog(_catalog(homepage="ftp://x")))
+    bad_type = _catalog()
+    bad_type["plugins"][0]["source"]["type"] = "ftp"
+    assert any("source.type" in error for error in validate_catalog(bad_type))
