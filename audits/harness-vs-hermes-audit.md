@@ -538,7 +538,6 @@ The five partials and their blockers:
 
 | Row | Why partial | Blocker |
 | :--- | :--- | :--- |
-| Browser automation | CDP session shipped; profiles/recordings/cloud providers not | real Chrome + UI + paid providers |
 | Workspace tools | PDF/DOCX reads shipped; HTML renders/SnapShots/provider tables not | desktop/web rendering surface |
 | Test depth | coverage measured and ratcheted, E2E web lane added | still far fewer tests than Hermes |
 
