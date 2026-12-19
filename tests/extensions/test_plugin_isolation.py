@@ -100,3 +100,16 @@ def test_manifest_validates_isolation(tmp_path: Path) -> None:
     root = _write_plugin(tmp_path / "plugin", _ISOLATED_SOURCE, isolation="vm")
     with pytest.raises(ExtensionManifestError, match="isolation"):
         load_manifest(root)
+
+
+def test_runner_context_rejects_unknown_hook_bad_theme_and_missing_handler() -> None:
+    from harness_core.extensions.plugin_api import PluginRegistrationError
+    from harness_core.extensions.plugin_runner import RunnerContext
+
+    context = RunnerContext()
+    with pytest.raises(PluginRegistrationError):
+        context.subscribe_hook("not_a_hook", lambda payload: None)
+    with pytest.raises(PluginRegistrationError):
+        context.register_theme({"name": "missing id"})
+    with pytest.raises(KeyError):
+        context.invoke("hook:missing:1", [], {})
