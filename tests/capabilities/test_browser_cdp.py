@@ -187,6 +187,21 @@ class TestBrowserSessionCDPDelegation(_CDPServerCase):
         missing = self._cdp_session().highlight("#missing")
         self.assertFalse(missing.ok)
 
+    def test_record_step_writes_artifacts(self) -> None:
+        from harness_core.capabilities.browser_cdp import record_step
+
+        session = self._cdp_session()
+        with TemporaryDirectory() as tmp:
+            first = record_step(session, tmp, "after login")
+            self.assertEqual(first.url, "https://example.com/")
+            self.assertEqual(first.title, "Example")
+            self.assertTrue(Path(first.screenshot_path).is_file())
+            self.assertTrue(Path(first.ax_snapshot_path).is_file())
+            self.assertEqual(len(list(Path(tmp).glob("000-after-login.*"))), 3)
+            second = record_step(session, tmp, "after login")
+        self.assertNotEqual(second.screenshot_path, first.screenshot_path)
+        self.assertTrue(second.screenshot_path.endswith("001-after-login.png"))
+
 
 class TestCloudBrowserProvider(unittest.TestCase):
     def test_create_endpoint_from_provider_response(self) -> None:

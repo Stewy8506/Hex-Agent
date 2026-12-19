@@ -417,6 +417,53 @@ class CDPBrowserSession:
         self.session.close()
 
 
+@dataclass(frozen=True)
+class RecordingStep:
+    """One recorded browser step: screenshot, accessibility snapshot and metadata."""
+
+    label: str
+    url: str
+    title: str
+    screenshot_path: str
+    ax_snapshot_path: str
+    recorded_at: str
+
+
+def record_step(session: CDPBrowserSession, output_dir: Path | str, label: str) -> RecordingStep:
+    """Capture a screenshot, the accessibility snapshot and page metadata for one step.
+
+    Artifacts are written as ``NNN-<label>.{png,ax.txt,json}`` in *output_dir*.
+    """
+    from dataclasses import asdict
+    from datetime import datetime, timezone
+
+    directory = Path(output_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", label).strip("-") or "step"
+    index = len(list(directory.glob("*.json")))
+    stem = f"{index:03d}-{safe}"
+
+    shot = session.screenshot(directory / f"{stem}.png")
+    if not shot.ok:
+        raise CDPError(f"recording screenshot failed: {shot.error}")
+    ax = session.snapshot()
+    ax_path = directory / f"{stem}.ax.txt"
+    ax_path.write_text(ax.content or "", encoding="utf-8")
+
+    info = session._evaluate_value("({url: location.href, title: document.title})") or {}
+    info = info if isinstance(info, dict) else {}
+    step = RecordingStep(
+        label=label,
+        url=str(info.get("url") or ""),
+        title=str(info.get("title") or ""),
+        screenshot_path=shot.screenshot_path,
+        ax_snapshot_path=str(ax_path),
+        recorded_at=datetime.now(timezone.utc).isoformat(),
+    )
+    (directory / f"{stem}.json").write_text(json.dumps(asdict(step), indent=2), encoding="utf-8")
+    return step
+
+
 class CloudBrowserProvider(Protocol):
     """Creates remote CDP endpoints (Browserbase, Browser Use, ...)."""
 
