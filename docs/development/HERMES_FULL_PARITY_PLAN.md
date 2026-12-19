@@ -131,7 +131,7 @@ Legend: ● parity, ◐ partial, ○ absent. "Now" was at `ce10efa`; "Final" is 
 | Plugin kinds / catalog | ◐ | ● | ● | F4 |
 | Messaging adapters | ◐ (4) | ● (26) | ● (26) | F5 |
 | Web app | ◐ | ● | ● | F6 |
-| Desktop surface | ◐ | ◐ | ● (web + contract) | F7 |
+| Desktop surface | ◐ | ● | ● (web + contract) | F7 |
 | MCP depth | ◐ | ● | ● | F8 |
 | Skills lifecycle | ◐ | ● | ● | F8 |
 | Memory providers | ◐ | ● | ● | F8 |
@@ -194,13 +194,12 @@ F11 platform/docs runs alongside; F12 last.
 
 ## Open decisions (blocking final parity)
 
-The matrix above has five partial rows. Four of them need resources only the
-operator can provide; one (test depth) is a permanent ratchet.
+The matrix above has four partial rows after the desktop correction (the GPUI app
+lives at `../Hex-App`): three need resources only the operator can provide; one
+(test depth) is a permanent ratchet.
 
 | Row | Decision needed |
 | :--- | :--- |
-| Desktop surface | provide the sibling GPUI checkout, or descope |
-| Workspace tools (renders/SnapShots) | same desktop checkout, or descope |
 | Terminal backends | vendor cloud accounts/CLIs (Modal/Daytona/Vercel), or descope |
 | Browser automation (profiles/recordings/cloud) | real Chrome + UI work + paid browser providers, or descope |
 

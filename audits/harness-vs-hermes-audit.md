@@ -538,7 +538,6 @@ The five partials and their blockers:
 
 | Row | Why partial | Blocker |
 | :--- | :--- | :--- |
-| Desktop surface | GPUI app is in a sibling repository; web app + ACP/HTTP contract delivered | needs the sibling checkout |
 | Terminal backends | local/bwrap/docker/ssh/remote-launcher; vendor SDK backends are generic through the launcher | paid accounts / vendor CLIs |
 | Browser automation | CDP session shipped; profiles/recordings/cloud providers not | real Chrome + UI + paid providers |
 | Workspace tools | PDF/DOCX reads shipped; HTML renders/SnapShots/provider tables not | desktop/web rendering surface |
