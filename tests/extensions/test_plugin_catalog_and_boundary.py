@@ -188,3 +188,18 @@ def test_catalog_rejects_non_object_and_non_list_plugins() -> None:
     assert validate_catalog([]) == ["catalog must be an object."]
     errors = validate_catalog({"version": 1, "plugins": "nope"})
     assert any("plugins must be a list" in error for error in errors)
+
+
+def test_boundary_lint_ignores_non_python_and_reports_unparsable(tmp_path: Path) -> None:
+    _write(tmp_path, "agent/notes.md", "import hex_plugin_x\n")  # not Python: ignored
+    _write(tmp_path, "agent/broken.py", "def broken(:\n")  # unparsable
+    violations = lint_core(tmp_path)
+    assert len(violations) == 1
+    assert "cannot parse" in violations[0]
+
+
+def test_boundary_lint_plugin_reports_syntax_errors(tmp_path: Path) -> None:
+    _write(tmp_path, "plugin.py", "def broken(:\n")
+    violations = lint_plugin(tmp_path)
+    assert len(violations) == 1
+    assert "cannot parse" in violations[0]
