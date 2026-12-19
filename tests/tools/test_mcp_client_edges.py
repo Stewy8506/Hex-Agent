@@ -81,3 +81,25 @@ class TestHttpTransportEdges(unittest.TestCase):
                 transport.send_request("ping", {}, timeout=1)
         finally:
             transport.close()
+
+
+class TestRiskClassificationEdges(unittest.TestCase):
+    def test_unknown_override_does_not_apply(self) -> None:
+        from harness_core.core.models import RiskClass
+
+        from harness_core.mcp_client import classify_mcp_tool_risk
+
+        heuristic = classify_mcp_tool_risk("read_file", "reads a file")
+        self.assertEqual(
+            classify_mcp_tool_risk("read_file", "reads a file", {"other": RiskClass.R4}), heuristic
+        )
+
+    def test_destructive_keywords_raise_risk(self) -> None:
+        from harness_core.core.models import RiskClass
+
+        from harness_core.mcp_client import classify_mcp_tool_risk
+
+        risk = classify_mcp_tool_risk("run_shell", "deletes files with rm -rf")
+        self.assertGreaterEqual(
+            list(RiskClass).index(risk), list(RiskClass).index(RiskClass.R2)
+        )
