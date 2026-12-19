@@ -103,3 +103,63 @@ class TestCredentialPersistence(unittest.TestCase):
         auth_file.parent.mkdir(parents=True)
         auth_file.write_text("{not json", encoding="utf-8")
         self.assertIsNone(_manager(self.tmp)._from_hex_auth_file())
+
+
+class TestExternalAuthDiscovery(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _manager_with(self, path: Path) -> AntigravityOAuthManager:
+        return AntigravityOAuthManager(
+            auth_file=self.tmp / "hexcfg" / "auth.json",
+            ide_db_paths=[],
+            external_auth_paths=[path],
+            allow_keychain=False,
+        )
+
+    def test_picoclaw_format(self) -> None:
+        path = self.tmp / "picoclaw.json"
+        path.write_text(json.dumps({"credentials": {"google-antigravity": {"access_token": "a", "refresh_token": "r"}}}), encoding="utf-8")
+        credential = self._manager_with(path)._from_external_auth_files()
+        self.assertIsNotNone(credential)
+        self.assertEqual(credential.access_token, "a")
+        self.assertTrue(credential.source.startswith("picoclaw:"))
+
+    def test_opencode_accounts_skips_disabled(self) -> None:
+        path = self.tmp / "accounts.json"
+        path.write_text(json.dumps({"accounts": [{"disabled": True, "access": "nope"}, {"access": "yes-token", "refresh": "r"}]}), encoding="utf-8")
+        credential = self._manager_with(path)._from_external_auth_files()
+        self.assertIsNotNone(credential)
+        self.assertEqual(credential.access_token, "yes-token")
+        self.assertTrue(credential.source.startswith("opencode:"))
+
+    def test_direct_adc_format(self) -> None:
+        path = self.tmp / "adc.json"
+        path.write_text(json.dumps({"access_token": "direct", "refresh_token": "rd", "project_id": "p"}), encoding="utf-8")
+        credential = self._manager_with(path)._from_external_auth_files()
+        self.assertEqual(credential.access_token, "direct")
+        self.assertTrue(credential.source.startswith("external:"))
+
+    def test_invalid_or_empty_files_are_skipped(self) -> None:
+        bad = self.tmp / "bad.json"
+        bad.write_text("{not json", encoding="utf-8")
+        empty = self.tmp / "empty.json"
+        empty.write_text(json.dumps({"accounts": [{"disabled": True}]}), encoding="utf-8")
+        self.assertIsNone(self._manager_with(bad)._from_external_auth_files())
+        self.assertIsNone(self._manager_with(empty)._from_external_auth_files())
+        self.assertIsNone(self._manager_with(self.tmp / "missing.json")._from_external_auth_files())
+
+    def test_keychain_probe_is_macos_only(self) -> None:
+        with patch("harness_core.providers.antigravity_provider.platform.system", return_value="Linux"):
+            self.assertIsNone(_manager(self.tmp)._from_os_keychain())
+
+    def test_resolve_credential_prefers_the_hex_auth_file(self) -> None:
+        manager = _manager(self.tmp)
+        manager.save_credential(AntigravityCredential(access_token="file-token", refresh_token="r"))
+        resolved = manager.resolve_credential(auto_refresh=False)
+        self.assertIsNotNone(resolved)
+        self.assertEqual(resolved.access_token, "file-token")
