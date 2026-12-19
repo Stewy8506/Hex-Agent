@@ -23,7 +23,7 @@ import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Protocol
 
 from .browser import BrowserAction, BrowserActionResult
 
@@ -373,5 +373,99 @@ class CDPBrowserSession:
 
         return self._run(BrowserAction.SCREENSHOT, operation)
 
+
+    def query_element(self, selector: str) -> BrowserActionResult:
+        """Return JSON details (tag, text, id, classes, box) for the first match."""
+
+        def operation() -> BrowserActionResult:
+            expression = (
+                "(function(){const el=document.querySelector(" + json.dumps(selector) + ");"
+                "if(!el) return null; const rect=el.getBoundingClientRect();"
+                "return {tag: el.tagName.toLowerCase(),"
+                " text: String(el.innerText || el.value || '').slice(0, 500),"
+                " id: el.id || '', classes: String(el.className || ''),"
+                " rect: {x: rect.x, y: rect.y, width: rect.width, height: rect.height}};})()"
+            )
+            value = self._evaluate_value(expression)
+            if value is None:
+                return self._result(BrowserAction.SNAPSHOT, ok=False, error=f"selector not found: {selector}")
+            return self._result(BrowserAction.SNAPSHOT, content=json.dumps(value, default=str))
+
+        return self._run(BrowserAction.SNAPSHOT, operation)
+
+    def highlight(self, selector: str) -> BrowserActionResult:
+        """Outline and scroll to an element so a human sees what would be acted on."""
+
+        def operation() -> BrowserActionResult:
+            expression = (
+                "(function(){const el=document.querySelector(" + json.dumps(selector) + ");"
+                "if(!el) return 'NOT_FOUND';"
+                "el.style.outline='3px solid #ff3b30';"
+                "el.scrollIntoView({block:'center'}); return 'HIGHLIGHTED';})()"
+            )
+            outcome = str(self._evaluate_value(expression))
+            return self._result(
+                BrowserAction.SNAPSHOT,
+                content=outcome,
+                ok=outcome == "HIGHLIGHTED",
+                error=None if outcome == "HIGHLIGHTED" else f"selector not found: {selector}",
+            )
+
+        return self._run(BrowserAction.SNAPSHOT, operation)
+
     def close(self) -> None:
         self.session.close()
+
+
+class CloudBrowserProvider(Protocol):
+    """Creates remote CDP endpoints (Browserbase, Browser Use, ...)."""
+
+    def create_endpoint(self) -> str: ...
+
+
+class HttpCloudBrowserProvider:
+    """Generic cloud-browser session client.
+
+    The provider API is configuration (URL, token, endpoint field), so one
+    tested implementation serves Browserbase-style JSON APIs and similar.
+    """
+
+    def __init__(
+        self,
+        api_url: str,
+        api_token: str = "",
+        *,
+        request: Callable[[str, dict[str, str], dict[str, Any]], dict[str, Any]] | None = None,
+        endpoint_field: str = "connectUrl",
+    ) -> None:
+        if not api_url:
+            raise ValueError("cloud browser API URL is required")
+        self.api_url = api_url
+        self.api_token = api_token
+        self.endpoint_field = endpoint_field
+        self._request = request or self._http_request
+
+    @staticmethod
+    def _http_request(url: str, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", **headers},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=15) as response:
+            body = response.read().decode("utf-8")
+        data = json.loads(body) if body else {}
+        if not isinstance(data, dict):
+            raise CDPError("cloud browser provider returned a non-object response")
+        return data
+
+    def create_endpoint(self) -> str:
+        """Create a remote session and return its CDP websocket endpoint."""
+        headers = {"Authorization": f"Bearer {self.api_token}"} if self.api_token else {}
+        data = self._request(self.api_url, headers, {})
+        endpoint = str(data.get(self.endpoint_field) or "")
+        if not endpoint.startswith(("ws://", "wss://")):
+            raise CDPError(f"cloud browser provider returned no CDP endpoint ({self.endpoint_field!r})")
+        return endpoint
+

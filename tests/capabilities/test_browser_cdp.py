@@ -36,6 +36,13 @@ def _fake_handler(ws) -> None:
                 result = {"result": {"type": "object", "description": "Object"}}
                 ws.send(json.dumps({"id": message["id"], "result": result}))
                 continue
+            elif "getBoundingClientRect" in expression:
+                if "missing" in expression:
+                    value = None
+                else:
+                    value = {"tag": "h1", "text": "hello", "id": "x", "classes": "", "rect": {"x": 1, "y": 2, "width": 3, "height": 4}}
+            elif "el.style.outline" in expression:
+                value = "NOT_FOUND" if "missing" in expression else "HIGHLIGHTED"
             elif "querySelector" in expression and "el.click" in expression:
                 value = "CLICKED"
             elif "querySelector" in expression and "el.value" in expression:
@@ -162,3 +169,53 @@ class TestBrowserSessionCDPDelegation(_CDPServerCase):
             result = session.evaluate("1 + 1")
         self.assertFalse(result.ok)
         self.assertIn("rpc failed", str(result.error))
+
+    def test_query_element(self) -> None:
+        result = self._cdp_session().query_element("#x")
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(json.loads(result.content)["tag"], "h1")
+
+    def test_query_element_missing(self) -> None:
+        result = self._cdp_session().query_element("#missing")
+        self.assertFalse(result.ok)
+        self.assertIn("not found", str(result.error))
+
+    def test_highlight(self) -> None:
+        result = self._cdp_session().highlight("#x")
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(result.content, "HIGHLIGHTED")
+        missing = self._cdp_session().highlight("#missing")
+        self.assertFalse(missing.ok)
+
+
+class TestCloudBrowserProvider(unittest.TestCase):
+    def test_create_endpoint_from_provider_response(self) -> None:
+        from harness_core.capabilities.browser_cdp import HttpCloudBrowserProvider
+
+        calls: list[tuple[str, dict, dict]] = []
+
+        def request(url, headers, payload):
+            calls.append((url, headers, payload))
+            return {"connectUrl": "wss://remote.example/devtools/page/1"}
+
+        provider = HttpCloudBrowserProvider(
+            "https://api.browserbase.example/v1/sessions", "token-1", request=request
+        )
+        self.assertEqual(provider.create_endpoint(), "wss://remote.example/devtools/page/1")
+        self.assertEqual(calls[0][0], "https://api.browserbase.example/v1/sessions")
+        self.assertEqual(calls[0][1]["Authorization"], "Bearer token-1")
+
+    def test_missing_endpoint_is_an_error(self) -> None:
+        from harness_core.capabilities.browser_cdp import HttpCloudBrowserProvider
+
+        provider = HttpCloudBrowserProvider(
+            "https://api.example/sessions", request=lambda url, headers, payload: {}
+        )
+        with self.assertRaises(CDPError):
+            provider.create_endpoint()
+
+    def test_empty_url_rejected(self) -> None:
+        from harness_core.capabilities.browser_cdp import HttpCloudBrowserProvider
+
+        with self.assertRaises(ValueError):
+            HttpCloudBrowserProvider("")
