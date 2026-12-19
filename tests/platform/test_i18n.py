@@ -130,3 +130,11 @@ def test_extraction_recognizes_aliases_and_ignores_dynamic_keys(tmp_path, monkey
     monkeypatch.setattr(extract_i18n, "SCAN_DIRS", ("pkg",))
     monkeypatch.setattr(extract_i18n, "ROOT", tmp_path)
     assert extract_i18n.used_keys() == {"alias.key"}
+
+
+def test_missing_locales_dir_degrades_to_keys(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(i18n, "LOCALES_DIR", tmp_path / "missing")
+    i18n.reset_cache()
+    assert i18n.available_locales() == []
+    assert i18n.resolve_locale("fr") == "en"
+    assert i18n.t("any.key") == "any.key"

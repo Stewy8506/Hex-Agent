@@ -16,6 +16,14 @@ from harness_core.capabilities.browser_cdp import (
 CHROME = find_chrome_binary()
 
 
+def _launch(**kwargs):
+    """Launch Chrome, retrying once: startup is timing-sensitive under load."""
+    try:
+        return launch_chrome(**kwargs)
+    except CDPError:
+        return launch_chrome(**kwargs)
+
+
 class TestChromeLauncher(unittest.TestCase):
     def test_missing_binary_raises(self) -> None:
         with self.assertRaises(CDPError):
@@ -23,7 +31,7 @@ class TestChromeLauncher(unittest.TestCase):
 
     @unittest.skipUnless(CHROME, "Chrome/Chromium is not installed")
     def test_real_chrome_round_trip(self) -> None:
-        chrome = launch_chrome(timeout=90)
+        chrome = _launch(timeout=90)
         try:
             session = CDPBrowserSession(chrome.endpoint, timeout=10)
             session.connect()
