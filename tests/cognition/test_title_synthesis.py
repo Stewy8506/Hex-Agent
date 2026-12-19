@@ -272,3 +272,76 @@ def test_finished_title_threads_are_pruned(tmp_path):
         assert len(synth._active_threads) <= 1
     finally:
         ledger.close()
+
+
+import unittest  # noqa: E402  (appended test block)
+from types import SimpleNamespace  # noqa: E402
+
+
+class TestCallModelDispatch(unittest.TestCase):
+    def _synth(self, model_caller=None, router=None) -> SessionTitleSynthesizer:
+        return SessionTitleSynthesizer(model_caller=model_caller, router=router)
+
+    def test_plain_callable(self) -> None:
+        self.assertEqual(self._synth(lambda prompt: f"echo:{prompt}")._call_model("hi"), "echo:hi")
+
+    def test_messages_style_callable_detected_by_param_name(self) -> None:
+        received: list = []
+
+        def caller(messages):
+            received.append(messages)
+            return "msg-title"
+
+        self.assertEqual(self._synth(caller)._call_model("hi"), "msg-title")
+        self.assertEqual(received[0], [{"role": "user", "content": "hi"}])
+
+    def test_type_error_retries_with_messages(self) -> None:
+        def caller(value):
+            if isinstance(value, str):
+                raise TypeError("needs messages")
+            return "from-messages"
+
+        self.assertEqual(self._synth(caller)._call_model("hi"), "from-messages")
+
+    def test_callable_error_returns_empty(self) -> None:
+        def caller(prompt):
+            raise RuntimeError("boom")
+
+        self.assertEqual(self._synth(caller)._call_model("hi"), "")
+
+    def test_router_paths(self) -> None:
+        class Router:
+            def route_and_generate(self, prompt, task_type=""):
+                return SimpleNamespace(text="router-title")
+
+        self.assertEqual(self._synth(router=Router())._call_model("hi"), "router-title")
+
+        class StringRouter:
+            def route_and_generate(self, prompt, task_type=""):
+                return "string-title"
+
+        self.assertEqual(self._synth(router=StringRouter())._call_model("hi"), "string-title")
+
+        class CloudRouter:
+            cloud_provider = SimpleNamespace(generate=lambda prompt="": SimpleNamespace(text="cloud-title"))
+
+        self.assertEqual(self._synth(router=CloudRouter())._call_model("hi"), "cloud-title")
+
+    def test_object_with_generate_method(self) -> None:
+        class Provider:
+            def generate(self, prompt=""):
+                return SimpleNamespace(text="provider-title")
+
+        self.assertEqual(self._synth(Provider())._call_model("hi"), "provider-title")
+
+    def test_no_provider_returns_empty(self) -> None:
+        self.assertEqual(SessionTitleSynthesizer()._call_model("hi"), "")
+
+    def test_router_errors_degrade_to_empty(self) -> None:
+        class BrokenRouter:
+            def route_and_generate(self, prompt, task_type=""):
+                raise RuntimeError("router boom")
+
+            cloud_provider = SimpleNamespace(generate=lambda prompt="": (_ for _ in ()).throw(RuntimeError("cloud boom")))
+
+        self.assertEqual(self._synth(router=BrokenRouter())._call_model("hi"), "")
