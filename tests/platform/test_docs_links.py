@@ -44,3 +44,20 @@ class TestDocsLinks(unittest.TestCase):
         problems = check([page], (self.root / "docs").resolve())
         self.assertEqual(len(problems), 1)
         self.assertIn("leaves", problems[0])
+
+
+def test_main_json_and_failure_exit(tmp_path, monkeypatch, capsys) -> None:
+    import json
+
+    from scripts import check_docs_links
+
+    monkeypatch.setattr(check_docs_links, "ROOT", tmp_path)
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "page.md").write_text("[bad](missing.md)\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("# root\n", encoding="utf-8")
+
+    assert check_docs_links.main(["--json"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is False
+    assert payload["problems"]
