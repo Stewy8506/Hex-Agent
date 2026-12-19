@@ -14,8 +14,14 @@ import concurrent.futures
 import contextlib
 import json
 import logging
+import re
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
+import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +32,129 @@ logger = logging.getLogger(__name__)
 
 class CDPError(RuntimeError):
     """A Chrome DevTools Protocol call failed."""
+
+
+CHROME_CANDIDATES = (
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+)
+
+
+def find_chrome_binary(explicit: str | None = None) -> str | None:
+    """Locate a Chrome/Chromium binary (explicit path wins, then known locations, then PATH)."""
+    if explicit:
+        return explicit if Path(explicit).is_file() else None
+    for candidate in CHROME_CANDIDATES:
+        if Path(candidate).is_file():
+            return candidate
+    for name in ("google-chrome", "chromium", "chromium-browser", "chrome"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+@dataclass
+class ChromeProcess:
+    """A launched Chrome with its page-level CDP endpoint."""
+
+    process: subprocess.Popen
+    endpoint: str
+    profile_dir: Path
+    temporary_profile: bool = True
+
+    def close(self) -> None:
+        """Terminate Chrome and drop a temporary profile directory."""
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=5)
+        if self.temporary_profile:
+            shutil.rmtree(self.profile_dir, ignore_errors=True)
+
+
+def launch_chrome(
+    *,
+    binary: str | None = None,
+    profile_dir: Path | str | None = None,
+    headless: bool = True,
+    target_url: str = "about:blank",
+    timeout: float = 15.0,
+) -> ChromeProcess:
+    """Launch Chrome with remote debugging and return its page CDP endpoint.
+
+    ``profile_dir`` keeps cookies/logins across runs; without it a temporary
+    profile is created and removed on close.
+    """
+    chrome = find_chrome_binary(binary)
+    if chrome is None:
+        raise CDPError("Chrome/Chromium was not found; pass an explicit binary path")
+    temporary = profile_dir is None
+    profile = Path(profile_dir) if profile_dir is not None else Path(tempfile.mkdtemp(prefix="hex-chrome-"))
+    profile.mkdir(parents=True, exist_ok=True)
+    args = [chrome]
+    if headless:
+        args.append("--headless=new")
+    args += [
+        "--remote-debugging-port=0",
+        f"--user-data-dir={profile}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-sync",
+        "--metrics-recording-only",
+        target_url,
+    ]
+    process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    lines: list[str] = []
+
+    def _read_stderr() -> None:
+        if process.stderr is None:
+            return
+        for line in process.stderr:
+            lines.append(line)
+            if len(lines) > 200:
+                del lines[:100]
+
+    threading.Thread(target=_read_stderr, name="chrome-stderr", daemon=True).start()
+    port: int | None = None
+    deadline = time.monotonic() + timeout
+    try:
+        while time.monotonic() < deadline and port is None:
+            for line in list(lines):
+                match = re.search(r"DevTools listening on ws://127\.0\.0\.1:(\d+)/", line)
+                if match:
+                    port = int(match.group(1))
+                    break
+            if port is None:
+                time.sleep(0.05)
+        if port is None:
+            raise CDPError("Chrome did not expose a DevTools endpoint before the timeout")
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5) as response:
+            targets = json.loads(response.read().decode("utf-8"))
+        pages = [item for item in targets if isinstance(item, dict) and item.get("type") == "page"]
+        if not pages:
+            raise CDPError("Chrome exposed no page target")
+        endpoint = str(pages[0].get("webSocketDebuggerUrl") or "")
+        if not endpoint:
+            raise CDPError("Chrome page target has no websocket endpoint")
+        return ChromeProcess(process=process, endpoint=endpoint, profile_dir=profile, temporary_profile=temporary)
+    except Exception:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+        if temporary:
+            shutil.rmtree(profile, ignore_errors=True)
+        raise
 
 
 class CDPSession:
