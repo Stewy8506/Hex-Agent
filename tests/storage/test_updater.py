@@ -208,3 +208,20 @@ class TestTransactionalUpdater(unittest.TestCase):
         )
         with self.assertRaises(UpdateError):
             self._updater().apply()
+
+    def test_zip_member_with_backslash_rejected(self) -> None:
+        self.source.mkdir(parents=True, exist_ok=True)
+        archive = self.source / "evil.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("..\\evil.txt", "pwned")
+        self._write_manifest(
+            [{"name": "tool", "version": "1.0.0", "artifact": archive.name, "sha256": _sha(archive), "kind": "zip"}]
+        )
+        with self.assertRaises(UpdateError):
+            self._updater().apply()
+
+    def test_duplicate_component_names_rejected(self) -> None:
+        component = self._component("tool", "1.0.0", {"bin/tool": "v1"})
+        self._write_manifest([component, dict(component)])
+        with self.assertRaises(ManifestError):
+            self._updater().load_manifest()
