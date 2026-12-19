@@ -298,3 +298,22 @@ def test_breaker_zero_recovery_timeout_half_opens_immediately() -> None:
     assert breaker.state == "half_open"
     assert breaker.allow()
     assert not breaker.allow()  # only one probe
+
+
+def test_fingerprint_of_missing_config_is_stable() -> None:
+    assert server_fingerprint(None) == server_fingerprint({})
+
+
+def test_mask_secrets_keeps_non_string_values() -> None:
+    masked = mask_secrets({"timeout": 30, "nested": {"API_KEY": "x"}, "API_KEY": "sk-1"})
+    assert masked["timeout"] == 30
+    assert masked["API_KEY"] == "***"
+    assert masked["nested"] == {"API_KEY": "x"}  # masking is top-level only
+
+
+def test_trust_requires_id_and_fingerprint(tmp_path) -> None:
+    store = MCPTrustStore(tmp_path / "trust.json")
+    with pytest.raises(ValueError):
+        store.trust("", "abc")
+    with pytest.raises(ValueError):
+        store.trust("srv", "")
