@@ -210,3 +210,79 @@ class TestAtomicWriteAndIcons(unittest.TestCase):
         self.assertEqual(_classify_category("x", "Postgres explorer", "runs sql queries"), "Databases")
         self.assertEqual(_classify_category("x", "widget", "generic", raw_category="databases"), "Databases")
         self.assertEqual(_classify_category("x", "widget", "generic"), "Tools & Automation")
+
+
+class TestRegistryClient(unittest.TestCase):
+    BASE = "https://registry.example"
+
+    def _client(self, transport):
+        from harness_core.extensions.marketplace import RegistryClient
+
+        with patch("harness_core.extensions.marketplace._public_addresses", return_value=["93.184.216.34"]):
+            return RegistryClient(self.BASE, transport=transport)
+
+    def test_search_url_and_invalid_cursor(self) -> None:
+        calls: list[str] = []
+
+        def transport(url, headers, timeout):
+            calls.append(url)
+            return {"servers": [], "metadata": {}}
+
+        client = self._client(transport)
+        self.assertEqual(client.search("pdf")["entries"], [])
+        self.assertTrue(calls[0].startswith(self.BASE + "/v0.1/servers?"))
+        self.assertIn("search=pdf", calls[0])
+        for cursor in ("", "x" * 5000):
+            with self.assertRaises(MarketplaceError):
+                client.search(cursor=cursor)
+
+    def test_search_rejects_invalid_payloads(self) -> None:
+        for payload in (
+            {"servers": "nope", "metadata": {}},
+            {"servers": [], "metadata": []},
+            {"servers": ["not-a-dict"], "metadata": {}},
+        ):
+            with self.assertRaises(MarketplaceError):
+                self._client(lambda url, headers, timeout, p=payload: p).search()
+
+    def test_search_skips_inactive_and_validates_cursor(self) -> None:
+        inactive = {
+            "servers": [
+                {
+                    "server": {"name": "io.example/server"},
+                    "_meta": {"io.modelcontextprotocol.registry/official": {"status": "deprecated"}},
+                }
+            ],
+            "metadata": {},
+        }
+        self.assertEqual(self._client(lambda u, h, t: inactive).search()["entries"], [])
+        bad_cursor = {"servers": [], "metadata": {"nextCursor": 5}}
+        with self.assertRaises(MarketplaceError):
+            self._client(lambda u, h, t: bad_cursor).search()
+
+    def test_detail_validation(self) -> None:
+        good = {"server": {"name": "io.example/server", "version": "1.0.0"}, "_meta": {}}
+
+        client = self._client(lambda u, h, t: good)
+        for name, version in (("Bad Name", "latest"), ("io.example/server", "1.2")):
+            with self.assertRaises(MarketplaceError):
+                client.detail(name, version)
+
+        mismatch = self._client(
+            lambda u, h, t: {"server": {"name": "io.example/other", "version": "1.0.0"}}
+        )
+        with self.assertRaises(MarketplaceError):
+            mismatch.detail("io.example/server", "latest")
+
+        version_mismatch = self._client(lambda u, h, t: {"server": {"name": "io.example/server", "version": "2.0.0"}, "_meta": {}})
+        with self.assertRaises(MarketplaceError):
+            version_mismatch.detail("io.example/server", "1.0.0")
+
+        inactive = self._client(
+            lambda u, h, t: {
+                "server": {"name": "io.example/server", "version": "1.0.0"},
+                "_meta": {"io.modelcontextprotocol.registry/official": {"status": "deprecated"}},
+            }
+        )
+        with self.assertRaises(MarketplaceError):
+            inactive.detail("io.example/server", "latest")
