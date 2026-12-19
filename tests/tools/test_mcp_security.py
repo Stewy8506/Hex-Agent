@@ -332,3 +332,14 @@ def test_breaker_half_open_failure_reopens_with_a_fresh_cooldown() -> None:
     clock.now += 11  # a fresh cooldown, not a permanent lockout
     assert breaker.state == "half_open"
     assert breaker.allow()
+
+
+def test_trust_record_round_trips_and_mismatch_is_untrusted(tmp_path) -> None:
+    from harness_core.mcp_security import MCPTrustRecord
+
+    store = MCPTrustStore(tmp_path / "trust.json")
+    record = store.trust("srv", "f" * 64, allowed_tools=("read_file",), oauth_token_env="MCP_TOKEN")
+    assert MCPTrustRecord.from_dict(record.to_dict()) == record
+    assert store.is_trusted("srv", "f" * 64)
+    assert not store.is_trusted("srv", "e" * 64)
+    assert MCPTrustRecord.from_dict({}).server_id == ""
