@@ -239,3 +239,31 @@ class TestWorkflowCli(unittest.TestCase):
                 store.close()
             with redirect_stdout(buffer):
                 self.assertEqual(main(["--data-dir", str(base), "history", "cli-demo"]), 0)
+
+
+class TestWorkflowStoreValidation(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.store = WorkflowRunStore(Path(self._tmp.name) / "workflows.db")
+        self.engine = WorkflowEngine(self.store)
+        self.engine.define(_workflow())
+
+    def tearDown(self) -> None:
+        self.store.close()
+        self._tmp.cleanup()
+
+    def test_unknown_run(self) -> None:
+        with self.assertRaises(KeyError):
+            self.store.get_run("run_missing")
+
+    def test_invalid_statuses(self) -> None:
+        run = self.engine.start("demo")
+        with self.assertRaises(WorkflowError):
+            self.store.set_run_status(run["run_id"], "bogus")
+        with self.assertRaises(WorkflowError):
+            self.store.set_stage_status(run["run_id"], "collect", "bogus")
+
+    def test_approve_invalid_decision(self) -> None:
+        run = self.engine.start("demo")
+        with self.assertRaises(WorkflowError):
+            self.engine.approve(run["run_id"], "review", decision="maybe")
