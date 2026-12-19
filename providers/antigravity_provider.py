@@ -614,16 +614,21 @@ class AntigravityOAuthManager:
         self._sync_to_credentials_env(cred)
         return cred
 
+    @staticmethod
+    def _is_test_env() -> bool:
+        """True under pytest/unittest or when HEX_TESTING is set."""
+        return (
+            bool(os.environ.get("HEX_TESTING"))
+            or "unittest" in sys.modules
+            or "pytest" in sys.modules
+        )
+
     def _sync_to_credentials_env(self, cred: AntigravityCredential) -> None:
         """Propagate refreshed Antigravity token to credentials.env files and os.environ."""
         if not cred or not cred.access_token:
             return
 
-        is_test_env = (
-            bool(os.environ.get("HEX_TESTING"))
-            or "unittest" in sys.modules
-            or "pytest" in sys.modules
-        )
+        is_test_env = self._is_test_env()
 
         if not is_test_env and not self._explicit_auth_file:
             os.environ["HEX_ANTIGRAVITY_TOKEN"] = cred.access_token
