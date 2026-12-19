@@ -60,7 +60,7 @@ class DaemonInstaller:
     def generate_launchd_plist(self) -> str:
         """Generates valid Apple XML plist format for macOS launchd."""
         prog_args = [self.config.python_path, "-m", "harness_core.client.cli", *self.config.hex_args]
-        prog_args_xml = "\n".join(f"        <string>{arg}</string>" for arg in prog_args)
+        prog_args_xml = "\n".join(f"        <string>{escape(str(arg))}</string>" for arg in prog_args)
 
         env_vars = {
             "HEX_DATA_DIR": str(self.data_dir),
@@ -70,13 +70,13 @@ class DaemonInstaller:
             env_vars["HEX_CONFIG"] = str(self.config.config_dir)
 
         env_xml = "\n".join(
-            f"        <key>{k}</key>\n        <string>{v}</string>"
+            f"        <key>{escape(str(k))}</key>\n        <string>{escape(str(v))}</string>"
             for k, v in sorted(env_vars.items())
         )
 
         working_dir_xml = ""
         if self.config.working_dir:
-            working_dir_xml = f"\n    <key>WorkingDirectory</key>\n    <string>{self.config.working_dir}</string>"
+            working_dir_xml = f"\n    <key>WorkingDirectory</key>\n    <string>{escape(str(self.config.working_dir))}</string>"
 
         keep_alive_xml = ""
         if self.config.keep_alive:
@@ -92,7 +92,7 @@ class DaemonInstaller:
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>{self.config.service_name}</string>
+    <string>{escape(self.config.service_name)}</string>
     <key>ProgramArguments</key>
     <array>
 {prog_args_xml}
@@ -106,9 +106,9 @@ class DaemonInstaller:
 {env_xml}
     </dict>
     <key>StandardOutPath</key>
-    <string>{stdout_path}</string>
+    <string>{escape(str(stdout_path))}</string>
     <key>StandardErrorPath</key>
-    <string>{stderr_path}</string>
+    <string>{escape(str(stderr_path))}</string>
 </dict>
 </plist>
 """
