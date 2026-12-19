@@ -48,3 +48,28 @@ hex --help
 
 `hex doctor` reports the detected platform, architecture, sandbox backends and
 available language servers with remediation hints.
+
+## Cloud terminal backends
+
+Remote execution is available through SSH or a vendor cloud sandbox. Vendor CLI
+syntax and credentials belong to the user, so HEX reads the launcher argv from
+the environment instead of guessing a vendor invocation:
+
+| Backend | Launcher variable |
+| :--- | :--- |
+| Modal | `HEX_MODAL_SANDBOX_CMD` |
+| Daytona | `HEX_DAYTONA_SANDBOX_CMD` |
+| Vercel Sandbox | `HEX_VERCEL_SANDBOX_CMD` |
+| Any other remote CLI | `HEX_CLOUD_SANDBOX_CMD` |
+
+Each preset falls back to `HEX_CLOUD_SANDBOX_CMD`. Select with
+`HEX_SANDBOX_BACKEND=modal|daytona|vercel|remote`:
+
+```bash
+export HEX_DAYTONA_SANDBOX_CMD="daytona exec <workspace> --"
+HEX_SANDBOX_BACKEND=daytona hex run "run the test suite"
+```
+
+The launcher receives the argv HEX would otherwise run locally (appended after
+your launcher prefix); HEX still applies `shlex` quoting, the workspace
+containment check, timeouts and process-group kills.

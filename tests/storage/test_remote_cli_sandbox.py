@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from harness_core.storage.sandbox import RemoteCliSandbox, get_default_sandbox
+from harness_core.storage.sandbox import RemoteCliSandbox, get_default_sandbox, remote_sandbox_from_preset
 
 FAKE_LAUNCHER = """#!/usr/bin/env bash
 # Stand-in for a vendor sandbox CLI: runs the command locally.
@@ -75,3 +75,56 @@ class TestRemoteCliSandbox(unittest.TestCase):
         with patch.dict(os.environ, {"HEX_CLOUD_SANDBOX_CMD": ""}):
             with self.assertRaises(ValueError):
                 RemoteCliSandbox.from_env()
+
+
+class TestCloudSandboxPresets(unittest.TestCase):
+    """Vendor presets select the launcher from user-provided environment vars."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        launcher = self.tmp / "fake-cloud"
+        launcher.write_text(FAKE_LAUNCHER, encoding="utf-8")
+        launcher.chmod(launcher.stat().st_mode | stat.S_IEXEC)
+        self.launcher = str(launcher)
+        self.workspace = self.tmp / "workspace"
+        self.workspace.mkdir()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_preset_reads_its_env(self) -> None:
+        with patch.dict(os.environ, {"HEX_DAYTONA_SANDBOX_CMD": self.launcher}):
+            sandbox = remote_sandbox_from_preset("daytona")
+        self.assertEqual(sandbox.launcher, [self.launcher])
+
+    def test_preset_falls_back_to_generic_env(self) -> None:
+        with patch.dict(
+            os.environ, {"HEX_MODAL_SANDBOX_CMD": "", "HEX_CLOUD_SANDBOX_CMD": self.launcher}
+        ):
+            sandbox = remote_sandbox_from_preset("modal")
+        self.assertEqual(sandbox.launcher, [self.launcher])
+
+    def test_unknown_preset_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            remote_sandbox_from_preset("aws")
+
+    def test_missing_env_raises(self) -> None:
+        with patch.dict(
+            os.environ, {"HEX_VERCEL_SANDBOX_CMD": "", "HEX_CLOUD_SANDBOX_CMD": ""}
+        ):
+            with self.assertRaises(ValueError):
+                remote_sandbox_from_preset("vercel")
+
+    def test_factory_selects_and_runs_a_preset(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"HEX_SANDBOX_BACKEND": "daytona", "HEX_DAYTONA_SANDBOX_CMD": self.launcher},
+        ):
+            sandbox = get_default_sandbox(workspace_dir=self.workspace)
+        self.assertIsInstance(sandbox, RemoteCliSandbox)
+        result = sandbox.execute(["echo", "preset"], cwd=self.workspace)
+        self.assertEqual(result.stdout.strip(), "preset")
+
+
+

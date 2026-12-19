@@ -718,6 +718,33 @@ class RemoteCliSandbox:
         )
 
 
+# Named cloud-sandbox presets. The vendor CLI syntax and credentials belong to
+# the user, so each preset reads its launcher argv from an environment variable
+# (falling back to HEX_CLOUD_SANDBOX_CMD). HEX owns the preset names, the
+# sandbox contract and the selection, never a guessed vendor invocation.
+CLOUD_SANDBOX_PRESETS: dict[str, str] = {
+    "modal": "HEX_MODAL_SANDBOX_CMD",
+    "daytona": "HEX_DAYTONA_SANDBOX_CMD",
+    "vercel": "HEX_VERCEL_SANDBOX_CMD",
+}
+
+
+def remote_sandbox_from_preset(name: str, *, allowed_root: Path | str | None = None) -> RemoteCliSandbox:
+    """Build a RemoteCliSandbox for a named preset (launcher from the environment)."""
+    env_name = CLOUD_SANDBOX_PRESETS.get(name)
+    if env_name is None:
+        raise ValueError(
+            f"Unknown cloud sandbox preset: {name!r}; choose from {sorted(CLOUD_SANDBOX_PRESETS)}"
+        )
+    raw = os.environ.get(env_name, "").strip() or os.environ.get("HEX_CLOUD_SANDBOX_CMD", "").strip()
+    if not raw:
+        raise ValueError(
+            f"{env_name} is not set: configure your {name} CLI launcher, e.g. "
+            f'export {env_name}="<your {name} exec command> --"'
+        )
+    return RemoteCliSandbox(raw, allowed_root=allowed_root)
+
+
 def prepare_background_command(
     command: str,
     cwd: Path | str,
@@ -764,6 +791,10 @@ def get_default_sandbox(
     if (backend == "ssh" or ssh_host) and SSHSandbox.is_available():
         logger.info("Selected SSHSandbox for remote execution on %s", ssh_host or "<HEX_SSH_HOST>")
         return SSHSandbox.from_env(allowed_root=workspace_dir)
+
+    if backend in CLOUD_SANDBOX_PRESETS:
+        logger.info("Selected RemoteCliSandbox (%s preset)", backend)
+        return remote_sandbox_from_preset(backend, allowed_root=workspace_dir)
 
     if backend in ("remote", "cloud") and RemoteCliSandbox.is_available():
         logger.info("Selected RemoteCliSandbox (cloud sandbox launcher)")
