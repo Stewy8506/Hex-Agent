@@ -804,3 +804,42 @@ class TestSchedulerMutationLocking(unittest.TestCase):
         with patch("harness_core.runtime.scheduler._tick_lock", busy_lock):
             with self.assertRaises(TimeoutError):
                 scheduler.add_job("*/5 * * * *", "goal")
+
+
+class TestSchedulerPaths(unittest.TestCase):
+    """Due-job selection and tick-skip branches."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.mkdtemp()
+        self.scheduler = TaskScheduler(Path(self._tmp) / "schedules.json")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def test_disabled_job_is_not_due(self) -> None:
+        self.scheduler.add_job("* * * * *", "goal")
+        jobs = self.scheduler.load_jobs()
+        jobs[0].enabled = False
+        self.scheduler.save_jobs(jobs)
+        self.assertEqual(self.scheduler.get_due_jobs(), [])
+
+    def test_invalid_next_run_is_treated_as_due(self) -> None:
+        job = self.scheduler.add_job("* * * * *", "goal")
+        jobs = self.scheduler.load_jobs()
+        jobs[0].next_run = "not-a-timestamp"
+        self.scheduler.save_jobs(jobs)
+        self.assertEqual([item.job_id for item in self.scheduler.get_due_jobs()], [job.job_id])
+
+    def test_compute_next_run_falls_back_on_invalid_cron(self) -> None:
+        broken = ScheduledJob(cron_expr="not a cron", goal="x")
+        self.assertTrue(self.scheduler._compute_next_run(broken, datetime.now(timezone.utc)))
+
+    def test_execute_due_jobs_skips_when_lock_is_held(self) -> None:
+        from contextlib import contextmanager
+
+        @contextmanager
+        def busy(lock_path):
+            yield False
+
+        with patch("harness_core.runtime.scheduler._tick_lock", busy):
+            self.assertEqual(self.scheduler.execute_due_jobs(MagicMock()), [])
