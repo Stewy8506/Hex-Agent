@@ -289,3 +289,21 @@ class TestStandardTurnTranscript(unittest.TestCase):
     def test_transcript_matches_fixture(self) -> None:
         fixture = FIXTURE_DIR / "standard_turn.jsonl"
         self.assertEqual(self.capture(), fixture.read_text(encoding="utf-8"))
+
+
+class TestStandardUpdateEdges(unittest.TestCase):
+    def test_tool_update_defaults_identity(self) -> None:
+        mapped = standard_update({"updateType": "tool", "tool": {"eventType": "start"}})
+        assert mapped is not None
+        self.assertEqual(mapped["toolCallId"], "tool")
+        self.assertEqual(mapped["status"], "in_progress")
+
+    def test_tool_update_without_tool_payload(self) -> None:
+        mapped = standard_update({"updateType": "tool"})
+        assert mapped is not None
+        self.assertEqual(mapped["sessionUpdate"], "tool_call_update")
+        self.assertEqual(mapped["status"], "completed")
+
+    def test_unknown_update_types_are_dropped(self) -> None:
+        self.assertIsNone(standard_update({"updateType": "status", "status": "Ready"}))
+        self.assertIsNone(standard_update({}))
